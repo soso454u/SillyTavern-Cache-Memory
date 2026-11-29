@@ -1,19 +1,19 @@
-import { selectedTableRecords } from './character-tables.js?v=1.27.42';
-import { isOutputTruncated } from './api-client.js?v=1.27.42';
-import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.42';
-import { isRejectedSummary } from './response-quality.js?v=1.27.42';
-import { memoryGenerationSettings } from './defaults.js?v=1.27.42';
-import { generationPrompt } from './generation-prompts.js?v=1.27.42';
-import { chatInheritedThrough, getAssistantMessages, messageFingerprint, replacePromptVariables } from './utils.js?v=1.27.42';
-import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.42';
-import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.42';
-import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.42';
-import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata } from './story-metadata.js?v=1.27.42';
-import { summaryVersion, aggregateVersion } from './memory-store.js?v=1.27.42';
-import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, isContinuityChange, stateId } from './active-state.js?v=1.27.42';
-import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.42';
-import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.42';
-import { getOpeningSource, getSummaryEntries, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.42';
+import { selectedTableRecords } from './character-tables.js?v=1.27.43';
+import { isOutputTruncated } from './api-client.js?v=1.27.43';
+import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.43';
+import { isRejectedSummary } from './response-quality.js?v=1.27.43';
+import { memoryGenerationSettings } from './defaults.js?v=1.27.43';
+import { generationPrompt } from './generation-prompts.js?v=1.27.43';
+import { chatInheritedThrough, getAssistantMessages, messageFingerprint, replacePromptVariables } from './utils.js?v=1.27.43';
+import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.43';
+import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.43';
+import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.43';
+import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata } from './story-metadata.js?v=1.27.43';
+import { summaryVersion, aggregateVersion } from './memory-store.js?v=1.27.43';
+import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, isContinuityChange, stateId } from './active-state.js?v=1.27.43';
+import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.43';
+import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.43';
+import { getOpeningSource, getSummaryEntries, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.43';
 
 function pad(value) {
     return String(value).padStart(3, '0');

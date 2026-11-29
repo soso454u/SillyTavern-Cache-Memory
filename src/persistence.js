@@ -1,7 +1,7 @@
-import { LocalMemoryStorage } from './local-memory-storage.js?v=1.27.42';
-import { aggregateVersion, summaryVersion, memoryContentDigest, mergeForCurrentChat, mergeMemoryStoresSafely, normalizeStore } from './memory-store.js?v=1.27.42';
-import { retryOperation, waitForRetry } from './retry.js?v=1.27.42';
-import { chatFileIdentity, memoryFromChatFile } from './chat-file.js?v=1.27.42';
+import { LocalMemoryStorage } from './local-memory-storage.js?v=1.27.43';
+import { aggregateVersion, summaryVersion, memoryContentDigest, mergeForCurrentChat, mergeMemoryStoresSafely, normalizeStore } from './memory-store.js?v=1.27.43';
+import { retryOperation, waitForRetry } from './retry.js?v=1.27.43';
+import { chatFileIdentity, memoryFromChatFile } from './chat-file.js?v=1.27.43';
 
 export const MEMORY_SAVE_STATES = Object.freeze({
     PENDING: 'pending',
@@ -518,10 +518,12 @@ export class MemoryPersistenceCoordinator {
             const raw = authority ? value?.store : value;
             const remote = normalizeRemote(clone(authority ? value?.store : value), chatId);
             if (authority) remote.sync.revision = Number(value?.revision || 0);
-            if (!String(raw?.sync?.writeId ?? '').includes(':manual:') || raw?.sync?.writerId === this.writerId) return false;
-            // An explicit upload from another client is the user's latest
-            // canonical choice. Keep this window's draft as a recoverable local
-            // snapshot, but never merge it back over that choice automatically.
+            const baseRevision = Number(entry.baseSnapshot?.sync?.revision ?? 0);
+            if (!raw?.sync?.writerId || raw.sync.writerId === this.writerId || Number(remote.sync.revision) <= baseRevision) return false;
+            // Any confirmed upload from another device is the latest canonical
+            // chat snapshot, whether it followed a manual click or auto-save.
+            // Keep this window's unsent draft recoverable, but never merge it
+            // back over the newer device version automatically.
             try { await this.rememberSnapshot(chatId, entry.snapshot, '另一窗口主动上传前的本机副本'); } catch { /* The canonical server upload still wins if local backup storage is unavailable. */ }
             if (this.pending.get(chatId) !== entry) return false;
             this.pending.delete(chatId); this.conflicts.delete(chatId);
@@ -1075,6 +1077,19 @@ export class MemoryPersistenceCoordinator {
             await this.readVerifiedBackup(chatId);
             if (!stillActive() || this.pending.get(chatId)?.sequence !== entry.sequence) continue;
             const remoteDigest = memoryContentDigest(remote);
+            const baseRevision = Number(entry.baseSnapshot?.sync?.revision ?? 0);
+            if (!entry.restore && remote.sync.writerId && remote.sync.writerId !== this.writerId
+                && Number(remote.sync.revision) > baseRevision) {
+                await this.rememberSnapshot(chatId, entry.snapshot, '另一设备最新上传前的本机副本');
+                if (!stillActive() || this.pending.get(chatId)?.sequence !== entry.sequence) continue;
+                this.pending.delete(chatId); this.conflicts.delete(chatId);
+                this.getMetadata().cache_memory = clone(remote);
+                this.baselines.set(chatId, { digest: remoteDigest, revision: remote.sync.revision,
+                    snapshot: clone(remote), authoritative: useAuthority });
+                await this.persistPending();
+                this.setState(chatId, MEMORY_SAVE_STATES.CONFIRMED, '已采用另一设备最近上传的完整记忆');
+                continue;
+            }
             const missingLocal = missingMemoryRecords(entry.baseSnapshot, entry.snapshot);
             if (!entry.restore && missingLocal.length) {
                 this.holdConflict(chatId, entry.snapshot, remote, missingLocal);
@@ -1139,6 +1154,11 @@ export class MemoryPersistenceCoordinator {
                             baseSnapshot: remoteRecovery ? { ...entry.baseSnapshot, recovery: remoteRecovery } : entry.baseSnapshot,
                             baseRevision: this.baselines.get(chatId)?.revision ?? remote.sync.revision,
                             writerId: this.writerId,
+                            // Every successful client save publishes that
+                            // client's complete current-chat snapshot. Other
+                            // windows adopt it; they do not upload stale copies.
+                            allowReplacement: !entry.restore,
+                            replaceAll: !entry.restore,
                         }), this.timeoutMs);
                     } catch (error) {
                         if (!stillActive()) return this.getState(chatId);

@@ -1,9 +1,9 @@
-import { getSummaryEntries } from './opening-source.js?v=1.27.42';
-import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.42';
-import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.42';
-import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.42';
-import { isRejectedSummary } from './response-quality.js?v=1.27.42';
-import { summaryUserSource } from './summary-source.js?v=1.27.42';
+import { getSummaryEntries } from './opening-source.js?v=1.27.43';
+import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.43';
+import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.43';
+import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.43';
+import { isRejectedSummary } from './response-quality.js?v=1.27.43';
+import { summaryUserSource } from './summary-source.js?v=1.27.43';
 
 export const STORE_VERSION = 6;
 export function summaryMatchesEntry(record, entry) {
@@ -816,9 +816,12 @@ function stableClone(value, { omitVolatile = false } = {}) {
 
 export function memoryContentDigest(value) {
     const store = value && typeof value === 'object' ? value : {};
+    // Keep the digest byte-for-byte compatible with stores created before the
+    // opening-summary preference existed. The default is enabled, so only the
+    // opt-out needs to affect content identity.
     const serialized = JSON.stringify(stableClone({
         summaryMode: store.summaryMode === 'advanced' ? 'advanced' : 'normal',
-        autoSummarizeOpening: store.autoSummarizeOpening !== false,
+        ...(store.autoSummarizeOpening === false ? { autoSummarizeOpening: false } : {}),
         summaries: store.summaries ?? {},
         checkpoints: [...(store.checkpoints ?? [])].sort((a, b) => String(a.id).localeCompare(String(b.id))),
         longMemories: [...(store.longMemories ?? [])].sort((a, b) => String(a.id).localeCompare(String(b.id))),

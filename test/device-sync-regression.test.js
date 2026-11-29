@@ -51,7 +51,7 @@ for (const authority of [false, true]) test(`idle old device adopts the newer se
     assert.equal(f.p.conflicts.size, 0);
 });
 
-for (const authority of [false, true]) test(`another client's explicit upload clears a stale pending draft in favor of that exact snapshot (authority=${authority})`, async () => {
+for (const authority of [false, true]) test(`another client's latest complete upload clears a stale pending draft in favor of that exact snapshot (authority=${authority})`, async () => {
     const f = fixture(authority), resume = f.p.pauseSaves('a');
     f.metadata.cache_memory.summaries.m1.event = 'old unsent computer edit';
     await f.p.enqueue(f.metadata.cache_memory, 'offline edit');
@@ -59,7 +59,7 @@ for (const authority of [false, true]) test(`another client's explicit upload cl
     f.remote.summaries.m2 = { messageId: 'm2', floor: 2, event: 'phone added layer', status: 'frozen', frozen: true };
     f.remote.sync.revision++;
     f.remote.sync.writerId = 'phone-writer';
-    f.remote.sync.writeId = 'phone-writer:manual:123';
+    f.remote.sync.writeId = 'phone-writer:123'; // Automatic upload after generating one new Summary.
     assert.equal(f.p.pending.has('a'), true);
     assert.equal(await f.p.adoptExternalManualUpload('a'), true);
     assert.equal(f.metadata.cache_memory.summaries.m1.event, 'phone selected version');
@@ -67,6 +67,25 @@ for (const authority of [false, true]) test(`another client's explicit upload cl
     assert.equal(f.p.pending.size, 0);
     assert.equal(f.p.conflicts.size, 0);
     resume({ retryPending: false });
+});
+
+for (const authority of [false, true]) test(`a stale auto-save adopts another device's newer full snapshot without writing back (authority=${authority})`, async () => {
+    const f = fixture(authority), resume = f.p.pauseSaves('a');
+    f.metadata.cache_memory.summaries.m1.event = '电脑离线时的旧版本';
+    await f.p.enqueue(f.metadata.cache_memory, 'offline edit');
+    const canonical = clone(f.remote);
+    canonical.summaries.m1.event = '手机最新版本';
+    canonical.summaries.m2 = { messageId: 'm2', floor: 2, event: '手机自动生成的新一层', status: 'frozen', frozen: true };
+    canonical.sync.revision++;
+    canonical.sync.writerId = 'phone-writer';
+    canonical.sync.writeId = 'phone-writer:automatic:123';
+    f.remote = canonical;
+    resume({ retryPending: false });
+    assert.equal((await f.p.flush()).state, 'confirmed');
+    assert.equal(f.metadata.cache_memory.summaries.m1.event, '手机最新版本');
+    assert.equal(f.metadata.cache_memory.summaries.m2.event, '手机自动生成的新一层');
+    assert.equal(f.writes, 0);
+    assert.equal(f.p.pending.size, 0);
 });
 
 test('unchanged activation cannot enqueue an automatic write even before the first server read', async () => {

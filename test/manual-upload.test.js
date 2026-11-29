@@ -6,8 +6,23 @@ import { CacheMemoryUI, configTemplate } from '../src/ui.js';
 import { getAssistantMessages } from '../src/utils.js';
 import { inspectMemoryImport } from '../src/memory-import.js';
 import { threeWayMerge } from '../server-plugin/cache-memory-memory/index.mjs';
+import { fnv1a } from '../src/utils.js';
 
 const clone = value => structuredClone(value);
+const stableClone = value => Array.isArray(value) ? value.map(stableClone)
+    : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, stableClone(value[key])])) : value;
+function legacyMemoryContentDigest(value) {
+    const store = value && typeof value === 'object' ? value : {};
+    const serialized = JSON.stringify(stableClone({
+        summaryMode: store.summaryMode === 'advanced' ? 'advanced' : 'normal',
+        summaries: store.summaries ?? {},
+        checkpoints: [...(store.checkpoints ?? [])].sort((a, b) => String(a.id).localeCompare(String(b.id))),
+        longMemories: [...(store.longMemories ?? [])].sort((a, b) => String(a.id).localeCompare(String(b.id))),
+        keepRegistry: store.keepRegistry ?? {}, stateOverrides: store.stateOverrides ?? {},
+        tombstones: store.tombstones ?? {}, injectionSnapshot: store.injectionSnapshot ?? null,
+    }));
+    return `${serialized.length}:${fnv1a(serialized)}`;
+}
 const gate = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 function fixture({ authority = true } = {}) {
     let id = 'synthetic-chat';
@@ -65,6 +80,17 @@ test('upload backup survives browser coordinator reload and can be restored with
     assert.equal(inspectMemoryImport(backup.store, f.id).counts.Summary, 2);
     assert.equal(reload.uploadBackup('another-chat'), null);
     assert.ok(!JSON.stringify(f.record.store).includes('upload_backup'));
+});
+
+test('preference migration keeps verified snapshots from before the opening-summary toggle readable', async () => {
+    const f = fixture(), snapshot = clone(f.metadata.cache_memory), legacyDigest = legacyMemoryContentDigest(snapshot);
+    assert.equal(memoryContentDigest(snapshot), legacyDigest, 'default-on preference must retain the legacy digest');
+    f.values.set('cache_memory_verified_backup_v1:synthetic-chat', JSON.stringify({ chatId: f.id,
+        snapshots: [{ store: snapshot, digest: legacyDigest, source: '旧版本', savedAt: '2026-11-28T00:00:00.000Z' }] }));
+    const restored = await f.p.readVerifiedBackup(f.id);
+    assert.equal(restored.snapshots[0].digest, legacyDigest);
+    const optedOut = clone(snapshot); optedOut.autoSummarizeOpening = false;
+    assert.notEqual(memoryContentDigest(optedOut), legacyDigest, 'the opt-out preference must still be part of content identity');
 });
 
 for (const failure of ['throw', 'readback', 'unavailable']) test(`backup ${failure} stops before overwriting and retains both branches`, async () => {
