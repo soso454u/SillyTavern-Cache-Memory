@@ -1,6 +1,6 @@
-import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections, SUMMARY_SECTION_NAMES } from './summary-format.js?v=1.27.43';
-import { readSection } from './continuity.js?v=1.27.43';
-import { isGeneratedFailureLine } from './response-quality.js?v=1.27.43';
+import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections, SUMMARY_SECTION_NAMES } from './summary-format.js?v=1.27.44';
+import { readSection } from './continuity.js?v=1.27.44';
+import { isGeneratedFailureLine } from './response-quality.js?v=1.27.44';
 
 // Only generated responses pass through here. Stored history and source prose stay intact.
 const EMPTY = /^(?:无|无新增|无更新|无退休|none|null|n\/a|\[\])[。.!]?$/i;

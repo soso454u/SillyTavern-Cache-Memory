@@ -1,19 +1,19 @@
-import { selectedTableRecords } from './character-tables.js?v=1.27.43';
-import { isOutputTruncated } from './api-client.js?v=1.27.43';
-import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.43';
-import { isRejectedSummary } from './response-quality.js?v=1.27.43';
-import { memoryGenerationSettings } from './defaults.js?v=1.27.43';
-import { generationPrompt } from './generation-prompts.js?v=1.27.43';
-import { chatInheritedThrough, getAssistantMessages, messageFingerprint, replacePromptVariables } from './utils.js?v=1.27.43';
-import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.43';
-import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.43';
-import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.43';
-import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata } from './story-metadata.js?v=1.27.43';
-import { summaryVersion, aggregateVersion } from './memory-store.js?v=1.27.43';
-import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, isContinuityChange, stateId } from './active-state.js?v=1.27.43';
-import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.43';
-import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.43';
-import { getOpeningSource, getSummaryEntries, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.43';
+import { selectedTableRecords } from './character-tables.js?v=1.27.44';
+import { isOutputTruncated } from './api-client.js?v=1.27.44';
+import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.44';
+import { isRejectedSummary } from './response-quality.js?v=1.27.44';
+import { memoryGenerationSettings } from './defaults.js?v=1.27.44';
+import { generationPrompt } from './generation-prompts.js?v=1.27.44';
+import { chatInheritedThrough, getAssistantMessages, messageFingerprint, replacePromptVariables } from './utils.js?v=1.27.44';
+import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.44';
+import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.44';
+import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.44';
+import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata } from './story-metadata.js?v=1.27.44';
+import { summaryVersion, aggregateVersion } from './memory-store.js?v=1.27.44';
+import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, isContinuityChange, stateId } from './active-state.js?v=1.27.44';
+import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.44';
+import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.44';
+import { getOpeningSource, getSummaryEntries, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.44';
 
 function pad(value) {
     return String(value).padStart(3, '0');
@@ -128,6 +128,7 @@ export class MemorySummarizer {
         this.aggregateDeferrals = 0;
         this.contextRevision = 0;
         this.injectionRecovery = null;
+        this.automaticBackfill = null;
     }
 
     invalidateContext() {
@@ -179,6 +180,13 @@ export class MemorySummarizer {
             assertActive();
             const latestSettings = this.getSettings();
             if (!latestSettings.enabled || !latestSettings.independentApi || latestSettings.injectionMode === 'none') return { skipped: true, remaining: 0 };
+            if (this.automaticBackfill) {
+                const pending = remaining();
+                this.onStatus(pending ? 'warning' : 'success', pending
+                    ? `旧楼层记忆正在后台补齐（${pending} 项）；本轮先使用已有记忆继续生成。`
+                    : '旧楼层记忆正在后台确认；本轮使用已有记忆继续生成。');
+                return { skipped: true, busy: true, remaining: pending };
+            }
             if (this.getPersistenceState().state === 'conflict') throw Object.assign(new Error('记忆存在跨设备冲突，未自动补全'), { code: 'SAVE_UNCONFIRMED' });
             if (!remaining()) return { skipped: true, remaining: 0 };
             if (this.aggregateDeferrals) {
@@ -338,41 +346,48 @@ export class MemorySummarizer {
             if (this.getPersistenceState().state === 'conflict') throw Object.assign(new Error('请先解决跨设备冲突'), { code: 'SAVE_UNCONFIRMED' });
         };
         assertActive();
-        // Repair holes inside the recorded history, without starting a full
-        // historical backfill when the extension is first installed mid-chat.
-        const floors = Object.values(this.store.current().summaries).map(item => item.floor).filter(Number.isFinite);
-        const firstFloor = floors.length ? Math.min(...floors) : entry.floor;
-        const pending = getAssistantMessages(this.getChat()).filter(item => item.floor >= firstFloor && item.floor < entry.floor
-            && this.summaryNeedsUpdate(item));
-        const errors = [];
-        let latest = null;
-        return this.store.withAggregateBatch(async () => {
-            this.aggregateDeferrals++;
-            try {
-                // Keep the newest floor moving even if an older floor keeps failing.
-                for (const current of [entry, ...pending]) {
-                    assertActive();
-                    try {
-                        const record = await this.summarizeEntry(current, { ...options, overwrite: false, deferAggregates: true });
-                        if (current === entry) latest = record;
-                    } catch (error) {
-                        assertActive();
-                        if (!isRetryableError(error)) throw error;
-                        errors.push(`第 ${current.floor} 层：${error.message}`);
-                    }
-                }
-            } finally { this.aggregateDeferrals--; }
+        // Keep the new turn responsive: finish its Summary on the foreground
+        // queue, then let the one-click-style repair scan all missing floors,
+        // Checkpoints and Long memories on a separate background task.
+        let latest;
+        try {
+            latest = await this.summarizeEntry(entry, { ...options, overwrite: false, deferAggregates: true });
+        } catch (error) {
             assertActive();
-            try { await this.generateDueAggregates({ signal: options.signal }); }
-            catch (error) {
-                assertActive();
-                if (!isRetryableError(error)) throw error;
-                errors.push(error.message);
-            }
-            if (errors.length) this.onStatus('warning', `本轮已继续处理；仍有待重试记忆，下次自动更新时继续：${errors.join('；')}`);
-            return latest;
-        });
+            if (!isRetryableError(error)) throw error;
+            this.onStatus('warning', `本轮摘要暂未完成；后续楼层仍可继续生成，稍后自动重试：${error.message}`);
+        }
+        assertActive();
+        this.scheduleAutomaticBackfill({ signal: options.signal });
+        return latest;
     }
+
+    scheduleAutomaticBackfill({ signal } = {}) {
+        if (this.automaticBackfill) return this.automaticBackfill;
+        const settings = this.getSettings();
+        if (!settings.enabled || !settings.autoSummarize || !settings.independentApi || this.getPersistenceState().state === 'conflict') return null;
+        const includeOpening = this.store.current().autoSummarizeOpening !== false;
+        const task = Promise.resolve().then(async () => {
+            const plan = this.getMissingMemoryPlan({ includeOpening });
+            if (!plan.summaries.length && !plan.checkpoints.length && !plan.longMemories.length) return null;
+            this.onStatus('busy', `正在后台补齐历史记忆（${plan.summaries.length + plan.checkpoints.length + plan.longMemories.length} 项）；新楼层可继续生成。`);
+            const result = await this.fillMissingMemories({ signal, includeOpening, background: true,
+                onProgress: progress => {
+                    if (progress.currentRange) this.onStatus('busy', `后台补齐 ${progress.phase} 第 ${progress.currentRange.startFloor}–${progress.currentRange.endFloor} 层；新楼层可继续生成。`);
+                } });
+            this.onStatus(result.failed ? 'warning' : 'success', result.failed
+                ? `后台补齐暂有 ${result.failed} 项失败；新楼层不受阻，后续会再检查。`
+                : `后台记忆补齐完成，新增 ${result.created} 项。`);
+            return result;
+        }).catch(error => {
+            if (!['REQUEST_ABORTED', 'CHAT_CHANGED'].includes(error.code)) this.onStatus('warning', `后台记忆补齐暂停；新楼层仍可继续生成：${error.message}`);
+            return null;
+        }).finally(() => { if (this.automaticBackfill === task) this.automaticBackfill = null; });
+        this.automaticBackfill = task;
+        return task;
+    }
+
+    waitForAutomaticBackfill() { return this.automaticBackfill ?? Promise.resolve(null); }
 
     summarySourceVersion(chat = this.getChat()) {
         return JSON.stringify(getAssistantMessages(chat).map(item => [item.messageId, item.fingerprint, summaryUserSource(chat, item).fingerprint]));
@@ -609,7 +624,7 @@ export class MemorySummarizer {
             checkpoints: missingRanges(store.checkpoints, checkpointInterval), longMemories };
     }
 
-    async fillMissingMemories({ signal, onProgress = () => {}, onlyLong = false, includeOpening = true } = {}) {
+    async fillMissingMemories({ signal, onProgress = () => {}, onlyLong = false, includeOpening = true, background = false } = {}) {
         const chatId = this.store.current().chatId, revision = this.contextRevision;
         this.store.syncMessages(this.getChat());
         const plan = this.getMissingMemoryPlan({ onlyLong, includeOpening });
@@ -660,7 +675,9 @@ export class MemorySummarizer {
                             if (phase === 'Summary') {
                                 const existing = this.store.getSummaryForEntry(entry);
                                 if (!this.summaryNeedsUpdate(entry, existing)) { result.skipped++; result.processed++; onProgress({ ...result }); continue; }
-                                record = await this.summarizeMessage(entry.messageId, { overwrite: Boolean(existing), deferAggregates: true, signal, expectedFingerprint: entry.fingerprint });
+                                record = background
+                                    ? await this.summarizeEntry(entry, { overwrite: Boolean(existing), deferAggregates: true, signal })
+                                    : await this.summarizeMessage(entry.messageId, { overwrite: Boolean(existing), deferAggregates: true, signal, expectedFingerprint: entry.fingerprint });
                             } else {
                                 const items = phase === 'Checkpoint' ? this.store.current().checkpoints : this.store.current().longMemories;
                                 const existing = items.find(item => item.startFloor === entry.startFloor && item.endFloor === entry.endFloor);

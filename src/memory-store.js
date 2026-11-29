@@ -1,9 +1,9 @@
-import { getSummaryEntries } from './opening-source.js?v=1.27.43';
-import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.43';
-import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.43';
-import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.43';
-import { isRejectedSummary } from './response-quality.js?v=1.27.43';
-import { summaryUserSource } from './summary-source.js?v=1.27.43';
+import { getSummaryEntries } from './opening-source.js?v=1.27.44';
+import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.44';
+import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.44';
+import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.44';
+import { isRejectedSummary } from './response-quality.js?v=1.27.44';
+import { summaryUserSource } from './summary-source.js?v=1.27.44';
 
 export const STORE_VERSION = 6;
 export function summaryMatchesEntry(record, entry) {

@@ -185,6 +185,7 @@ test('153-floor screenshot: automatic updates repair old holes then catch up all
     const f = screenshotFixture(), before = structuredClone(f.store.current());
     const latest = getAssistantMessages(f.chat).at(-1);
     await f.summarizer.summarizeMessage(latest.messageId, { expectedFingerprint: latest.fingerprint, recoverPending: true });
+    await f.summarizer.waitForAutomaticBackfill();
     assert.deepEqual(f.calls.filter(call => call.kind === 'Summary').map(call => Number(call.request.userContent.match(/^\[SUMMARY_SOURCE\]\n合成正文(\d+)/)[1])), [153, 107, 150]);
     assert.equal(f.calls.filter(call => call.kind === 'Checkpoint').length, 9);
     assert.equal(f.calls.filter(call => call.kind === 'Long').length, 1);
@@ -201,15 +202,17 @@ test('a repeatedly invalid old floor never blocks the latest summary and is trie
     f.summarizer.apiClient.complete = async request => /^\[SUMMARY_SOURCE\]\n合成正文150(?:\n|$)/.test(request.userContent)
         ? (f.calls.push({ kind: 'bad', request }), { content: '[SUMMARY]\n[Title]\n缺少正文' }) : complete(request);
     await f.summarizer.summarizeLatest();
+    await f.summarizer.waitForAutomaticBackfill();
     assert.equal(f.calls.filter(call => call.kind === 'bad').length, 4);
     assert.equal(f.store.current().checkpoints.length, 29);
     assert.equal(f.store.getSummaryForEntry(getAssistantMessages(f.chat).at(-1)).status, 'frozen');
     assert.equal(f.store.current().longMemories.length, 2);
     assert.equal(f.summarizer.unsavedResponses.size, 0);
-    assert.ok(f.statuses.some(([status, text]) => status === 'warning' && text.includes('下次自动更新')));
+    assert.ok(f.statuses.some(([status, text]) => status === 'warning' && /后台补齐暂有|下次自动更新/u.test(text)));
     f.chat.push({ mes: '合成正文154', gen_started: 'g154' });
     f.summarizer.apiClient.complete = complete;
     await f.summarizer.summarizeLatest();
+    await f.summarizer.waitForAutomaticBackfill();
     assert.equal(f.store.current().checkpoints.length, 30); assert.equal(f.store.current().longMemories.length, 3);
     assert.equal(f.summarizer.getMissingMemoryPlan().summaries.length, 0);
 });
@@ -227,21 +230,58 @@ test('a save interrupted by the network is retried on the next automatic update,
         }
         return commit(...args);
     };
-    await assert.rejects(f.summarizer.summarizeLatest(), { code: 'SAVE_UNCONFIRMED' });
+    await f.summarizer.summarizeLatest();
+    await f.summarizer.waitForAutomaticBackfill();
     assert.equal(f.store.getSummaryForEntry(middle), null);
     await f.summarizer.summarizeLatest();
+    await f.summarizer.waitForAutomaticBackfill();
     assert.equal(f.store.getSummaryForEntry(middle).status, 'frozen');
     assert.deepEqual(f.calls.filter(call => call.kind === 'Summary').map(call => Number(
         call.request.userContent.match(/^\[SUMMARY_SOURCE\]\n合成正文(\d+)/)?.[1])), [2]);
 });
 
-test('automatic recovery respects installation boundary and disabled automatic generation', async () => {
-    const f = fixture(153);
+test('automatic recovery fills missing floors before the oldest saved Summary', async () => {
+    const f = fixture(3), entries = getAssistantMessages(f.chat);
+    f.store.addSummary({ messageId: entries[2].messageId, floor: 3, messageIndex: entries[2].messageIndex,
+        sourceFingerprint: entries[2].fingerprint, sourceContentFingerprint: entries[2].contentFingerprint,
+        event: '已有第3层摘要', frozen: true, status: 'frozen' });
     await f.summarizer.summarizeLatest();
-    assert.equal(f.calls.length, 1); assert.equal(Object.keys(f.store.current().summaries).length, 1);
-    f.chat.push({ mes: '合成正文154', gen_started: 'g154' });
+    await f.summarizer.waitForAutomaticBackfill();
+    assert.deepEqual(f.calls.filter(call => call.kind === 'Summary').map(call =>
+        Number(call.request.userContent.match(/^\[SUMMARY_SOURCE\]\n合成正文(\d+)/)[1])), [1, 2]);
+    assert.ok(f.store.getSummaryForEntry(entries[0])); assert.ok(f.store.getSummaryForEntry(entries[1]));
+    assert.equal(f.store.getSummaryForEntry(entries[2]).event, '已有第3层摘要');
+});
+
+test('background historical repair does not block the next turn Summary request', async () => {
+    const f = fixture(3), entries = getAssistantMessages(f.chat), started = { resolve: null };
+    const held = new Promise(resolve => { started.resolve = resolve; });
+    let release;
+    const older = new Promise(resolve => { release = resolve; });
+    f.store.addSummary({ messageId: entries[2].messageId, floor: 3, messageIndex: entries[2].messageIndex,
+        sourceFingerprint: entries[2].fingerprint, sourceContentFingerprint: entries[2].contentFingerprint,
+        event: '已有第3层摘要', frozen: true, status: 'frozen' });
+    const complete = f.summarizer.apiClient.complete;
+    f.summarizer.apiClient.complete = async request => {
+        if (/^\[SUMMARY_SOURCE\]\n合成正文1(?:\n|$)/u.test(request.userContent)) { started.resolve(); await older; }
+        return complete(request);
+    };
+    await f.summarizer.summarizeLatest();
+    await held;
+    f.chat.push({ mes: '合成正文4', gen_started: 'g4' });
+    await f.summarizer.summarizeLatest();
+    assert.ok(f.store.getSummaryForEntry(getAssistantMessages(f.chat).at(-1)), 'the next floor must finish while floor 1 is still waiting');
+    release();
+    await f.summarizer.waitForAutomaticBackfill();
+});
+
+test('automatic recovery skips backfill when automatic generation is disabled', async () => {
+    const f = fixture(153);
     f.settings.autoSummarize = false;
-    await f.summarizer.summarizeLatest(); assert.equal(f.calls.length, 1);
+    await f.summarizer.summarizeLatest();
+    assert.equal(f.calls.length, 0); assert.equal(Object.keys(f.store.current().summaries).length, 0);
+    f.chat.push({ mes: '合成正文154', gen_started: 'g154' });
+    await f.summarizer.summarizeLatest(); assert.equal(f.calls.length, 0);
 });
 
 test('content retry stops before another request when cancelled, edited, or switched to a different chat revision', async () => {
