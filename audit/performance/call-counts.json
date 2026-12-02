@@ -1,0 +1,331 @@
+{
+  "baseline": "6bd56f6 / v1.27.44",
+  "runtime": "v24.15.0",
+  "platform": "darwin arm64",
+  "cpu": "Apple M5",
+  "instrumented": true,
+  "measuredAt": "2026-12-02T11:17:06.264Z",
+  "rows": [
+    {
+      "floors": 100,
+      "messages": 201,
+      "summaries": 95,
+      "chatBytes": 923178,
+      "storeBytes": 149418,
+      "metrics": {
+        "timeline": {
+          "medianMs": 4.3567919999999845,
+          "p95Ms": 4.469583,
+          "samples": 25
+        },
+        "appendRebuild": {
+          "medianMs": 4.28529199999997,
+          "p95Ms": 4.538875000000019,
+          "samples": 25
+        },
+        "timelineValidation": {
+          "medianMs": 4.331874999999968,
+          "p95Ms": 4.415624999999977,
+          "samples": 25
+        },
+        "promptHistoryFloor": {
+          "medianMs": 4.94566599999996,
+          "p95Ms": 5.128125000000068,
+          "samples": 25
+        },
+        "currentRead100": {
+          "medianMs": 0.12333399999999983,
+          "p95Ms": 0.17050000000006094,
+          "samples": 25
+        },
+        "digest": {
+          "medianMs": 0.2797499999999218,
+          "p95Ms": 0.37324999999998454,
+          "samples": 25
+        },
+        "missingPlan": {
+          "medianMs": 4.6017080000000306,
+          "p95Ms": 4.686624999999935,
+          "samples": 25
+        },
+        "injectionBusyCheck": {
+          "medianMs": 18.61500000000001,
+          "p95Ms": 23.77150000000006,
+          "samples": 25
+        },
+        "injectionCompleteCheck": {
+          "medianMs": 18.369916999999987,
+          "p95Ms": 18.452540999999883,
+          "samples": 25
+        },
+        "threeWayMerge": {
+          "medianMs": 0.906833000000006,
+          "p95Ms": 1.0820420000000013,
+          "samples": 25
+        },
+        "verifyUnchangedMock": {
+          "medianMs": 1.760124999999789,
+          "p95Ms": 2.0101250000000164,
+          "samples": 25
+        },
+        "verifyAuthorityUnchangedMock": {
+          "medianMs": 4.0412499999997635,
+          "p95Ms": 4.330665999999837,
+          "samples": 25
+        },
+        "nativeSaveMock": {
+          "medianMs": 5.302999999999884,
+          "p95Ms": 5.675124999999753,
+          "samples": 15
+        }
+      },
+      "verifyReadsForTwoUnchangedPolls": 2,
+      "queueGateHeldMs": 30,
+      "queueBlocked": true,
+      "counters": {
+        "timeline": {
+          "getAssistantMessages": 1,
+          "messageIdentity": 342,
+          "messageFingerprint": 101,
+          "messageContentFingerprint": 101
+        },
+        "missingPlan": {
+          "normalizeStore": 103,
+          "getAssistantMessages": 1,
+          "messageIdentity": 342,
+          "messageFingerprint": 101,
+          "messageContentFingerprint": 101
+        },
+        "injection": {
+          "normalizeStore": 108,
+          "messageFingerprint": 1004,
+          "messageIdentity": 1965,
+          "getAssistantMessages": 4,
+          "messageContentFingerprint": 401
+        },
+        "verify": {
+          "normalizeStore": 3,
+          "memoryContentDigest": 5
+        },
+        "verifyAuthority": {
+          "memoryContentDigest": 12,
+          "normalizeStore": 4
+        }
+      }
+    },
+    {
+      "floors": 300,
+      "messages": 601,
+      "summaries": 285,
+      "chatBytes": 2803138,
+      "storeBytes": 450622,
+      "metrics": {
+        "timeline": {
+          "medianMs": 14.161125000000084,
+          "p95Ms": 14.342208000000028,
+          "samples": 25
+        },
+        "appendRebuild": {
+          "medianMs": 13.654667000000245,
+          "p95Ms": 13.759625000000142,
+          "samples": 25
+        },
+        "timelineValidation": {
+          "medianMs": 13.785500000000411,
+          "p95Ms": 13.87195900000006,
+          "samples": 25
+        },
+        "promptHistoryFloor": {
+          "medianMs": 20.032040999999936,
+          "p95Ms": 20.16929200000004,
+          "samples": 25
+        },
+        "currentRead100": {
+          "medianMs": 0.44875000000047294,
+          "p95Ms": 0.4729589999997188,
+          "samples": 25
+        },
+        "digest": {
+          "medianMs": 0.8075410000001284,
+          "p95Ms": 1.0254580000000715,
+          "samples": 25
+        },
+        "missingPlan": {
+          "medianMs": 16.009250000000065,
+          "p95Ms": 16.127333000000363,
+          "samples": 25
+        },
+        "injectionBusyCheck": {
+          "medianMs": 59.08558300000004,
+          "p95Ms": 64.26908400000048,
+          "samples": 25
+        },
+        "injectionCompleteCheck": {
+          "medianMs": 58.76350000000002,
+          "p95Ms": 62.856165999999575,
+          "samples": 25
+        },
+        "threeWayMerge": {
+          "medianMs": 2.662624999999025,
+          "p95Ms": 2.8180000000011205,
+          "samples": 25
+        },
+        "verifyUnchangedMock": {
+          "medianMs": 5.266707999999198,
+          "p95Ms": 6.024749999998676,
+          "samples": 25
+        },
+        "verifyAuthorityUnchangedMock": {
+          "medianMs": 11.893957999998747,
+          "p95Ms": 12.60241700000006,
+          "samples": 25
+        },
+        "nativeSaveMock": {
+          "medianMs": 16.123042000001078,
+          "p95Ms": 16.61933300000055,
+          "samples": 15
+        }
+      },
+      "verifyReadsForTwoUnchangedPolls": 2,
+      "queueGateHeldMs": 30,
+      "queueBlocked": true,
+      "counters": {
+        "timeline": {
+          "getAssistantMessages": 1,
+          "messageIdentity": 1022,
+          "messageFingerprint": 301,
+          "messageContentFingerprint": 301
+        },
+        "missingPlan": {
+          "normalizeStore": 303,
+          "getAssistantMessages": 1,
+          "messageIdentity": 1022,
+          "messageFingerprint": 301,
+          "messageContentFingerprint": 301
+        },
+        "injection": {
+          "normalizeStore": 308,
+          "messageFingerprint": 3004,
+          "messageIdentity": 5885,
+          "getAssistantMessages": 4,
+          "messageContentFingerprint": 1201
+        },
+        "verify": {
+          "normalizeStore": 3,
+          "memoryContentDigest": 5
+        },
+        "verifyAuthority": {
+          "memoryContentDigest": 12,
+          "normalizeStore": 4
+        }
+      }
+    },
+    {
+      "floors": 600,
+      "messages": 1201,
+      "summaries": 570,
+      "chatBytes": 5623078,
+      "storeBytes": 902477,
+      "metrics": {
+        "timeline": {
+          "medianMs": 27.020040999999765,
+          "p95Ms": 27.644749999999476,
+          "samples": 25
+        },
+        "appendRebuild": {
+          "medianMs": 29.631416000000172,
+          "p95Ms": 34.64562500000102,
+          "samples": 25
+        },
+        "timelineValidation": {
+          "medianMs": 29.83129199999894,
+          "p95Ms": 30.395542000000205,
+          "samples": 25
+        },
+        "promptHistoryFloor": {
+          "medianMs": 54.225249999999505,
+          "p95Ms": 71.4536250000001,
+          "samples": 25
+        },
+        "currentRead100": {
+          "medianMs": 0.8413749999999709,
+          "p95Ms": 0.8792920000014419,
+          "samples": 25
+        },
+        "digest": {
+          "medianMs": 1.646082999999635,
+          "p95Ms": 1.8154590000012831,
+          "samples": 25
+        },
+        "missingPlan": {
+          "medianMs": 35.87249999999949,
+          "p95Ms": 38.559291999999914,
+          "samples": 25
+        },
+        "injectionBusyCheck": {
+          "medianMs": 125.3560839999991,
+          "p95Ms": 178.19791599999735,
+          "samples": 25
+        },
+        "injectionCompleteCheck": {
+          "medianMs": 121.79583300000013,
+          "p95Ms": 130.442665999999,
+          "samples": 25
+        },
+        "threeWayMerge": {
+          "medianMs": 5.739333000001352,
+          "p95Ms": 6.318416000001889,
+          "samples": 25
+        },
+        "verifyUnchangedMock": {
+          "medianMs": 10.89666600000055,
+          "p95Ms": 11.53150000000096,
+          "samples": 25
+        },
+        "verifyAuthorityUnchangedMock": {
+          "medianMs": 24.156832999997278,
+          "p95Ms": 25.31395799999882,
+          "samples": 25
+        },
+        "nativeSaveMock": {
+          "medianMs": 34.92499999999927,
+          "p95Ms": 42.573334000000614,
+          "samples": 15
+        }
+      },
+      "verifyReadsForTwoUnchangedPolls": 2,
+      "queueGateHeldMs": 30,
+      "queueBlocked": true,
+      "counters": {
+        "timeline": {
+          "getAssistantMessages": 1,
+          "messageIdentity": 2042,
+          "messageFingerprint": 601,
+          "messageContentFingerprint": 601
+        },
+        "missingPlan": {
+          "normalizeStore": 603,
+          "getAssistantMessages": 1,
+          "messageIdentity": 2042,
+          "messageFingerprint": 601,
+          "messageContentFingerprint": 601
+        },
+        "injection": {
+          "normalizeStore": 608,
+          "messageFingerprint": 6004,
+          "messageIdentity": 11765,
+          "getAssistantMessages": 4,
+          "messageContentFingerprint": 2401
+        },
+        "verify": {
+          "normalizeStore": 3,
+          "memoryContentDigest": 5
+        },
+        "verifyAuthority": {
+          "memoryContentDigest": 12,
+          "normalizeStore": 4
+        }
+      }
+    }
+  ]
+}

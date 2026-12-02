@@ -1,0 +1,254 @@
+{
+  "baseline": "6bd56f6 / v1.27.44",
+  "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+  "viewport": [
+    1200,
+    687
+  ],
+  "moduleImportMs": 16.600000023841858,
+  "moduleImportNote": "one localhost cold module-graph import, not full SillyTavern initialization",
+  "frameNote": "JS + forced layout + next animation frame; includes refresh interval and excludes guaranteed paint",
+  "measuredAt": "2026-12-02T11:16:02.979Z",
+  "rows": [
+    {
+      "floors": 100,
+      "metrics": {
+        "componentInit": {
+          "medianMs": 6.900000035762787,
+          "p95Ms": 8.599999964237213,
+          "samples": 7
+        },
+        "messagesUnchangedJS": {
+          "medianMs": 1.5,
+          "p95Ms": 1.600000023841858,
+          "samples": 25
+        },
+        "messagesUnchangedFrame": {
+          "medianMs": 8.300000011920929,
+          "p95Ms": 8.399999976158142,
+          "samples": 15
+        },
+        "messagesColdFrame": {
+          "medianMs": 8.300000011920929,
+          "p95Ms": 8.400000035762787,
+          "samples": 10
+        },
+        "messagesOneRecordChangedJS": {
+          "medianMs": 1.5,
+          "p95Ms": 1.800000011920929,
+          "samples": 25
+        },
+        "manager_overview_JS": {
+          "medianMs": 8.300000011920929,
+          "p95Ms": 8.5,
+          "samples": 15
+        },
+        "manager_overview_Frame": {
+          "medianMs": 9.600000023841858,
+          "p95Ms": 9.900000035762787,
+          "samples": 10
+        },
+        "manager_summaries_JS": {
+          "medianMs": 1.5,
+          "p95Ms": 1.800000011920929,
+          "samples": 15
+        },
+        "manager_summaries_Frame": {
+          "medianMs": 8.300000011920929,
+          "p95Ms": 8.400000035762787,
+          "samples": 10
+        },
+        "manager_long_JS": {
+          "medianMs": 1.300000011920929,
+          "p95Ms": 1.4000000357627869,
+          "samples": 15
+        },
+        "manager_long_Frame": {
+          "medianMs": 8.399999976158142,
+          "p95Ms": 8.5,
+          "samples": 10
+        },
+        "indexedDBWriteRead": {
+          "medianMs": 0.9000000357627869,
+          "p95Ms": 1.0999999642372131,
+          "samples": 15
+        },
+        "verifyWithPrivateIDBMock": {
+          "medianMs": 3.099999964237213,
+          "p95Ms": 5.800000011920929,
+          "samples": 15
+        }
+      },
+      "renderWork": {
+        "summaryKeyEnumerations": 101,
+        "summaryValueEnumerations": 11,
+        "widgetReplacements": 0,
+        "storeReads": 1
+      },
+      "rendersFor100TextTokens": 0,
+      "widgetsAfterDestroy": 0,
+      "unchangedPollReads": 2,
+      "privateDatabaseDeleted": true
+    },
+    {
+      "floors": 300,
+      "metrics": {
+        "componentInit": {
+          "medianMs": 12.399999976158142,
+          "p95Ms": 17.30000001192093,
+          "samples": 7
+        },
+        "messagesUnchangedJS": {
+          "medianMs": 5.300000011920929,
+          "p95Ms": 5.5,
+          "samples": 25
+        },
+        "messagesUnchangedFrame": {
+          "medianMs": 8.300000011920929,
+          "p95Ms": 8.5,
+          "samples": 15
+        },
+        "messagesColdFrame": {
+          "medianMs": 13.599999964237213,
+          "p95Ms": 13.800000011920929,
+          "samples": 10
+        },
+        "messagesOneRecordChangedJS": {
+          "medianMs": 5.400000035762787,
+          "p95Ms": 5.5,
+          "samples": 25
+        },
+        "manager_overview_JS": {
+          "medianMs": 24,
+          "p95Ms": 24.599999964237213,
+          "samples": 15
+        },
+        "manager_overview_Frame": {
+          "medianMs": 26,
+          "p95Ms": 26.69999998807907,
+          "samples": 10
+        },
+        "manager_summaries_JS": {
+          "medianMs": 4.100000023841858,
+          "p95Ms": 4.200000047683716,
+          "samples": 15
+        },
+        "manager_summaries_Frame": {
+          "medianMs": 8.300000011920929,
+          "p95Ms": 8.400000035762787,
+          "samples": 10
+        },
+        "manager_long_JS": {
+          "medianMs": 3.5,
+          "p95Ms": 3.800000011920929,
+          "samples": 15
+        },
+        "manager_long_Frame": {
+          "medianMs": 8.399999976158142,
+          "p95Ms": 10.399999976158142,
+          "samples": 10
+        },
+        "indexedDBWriteRead": {
+          "medianMs": 1.5,
+          "p95Ms": 1.800000011920929,
+          "samples": 15
+        },
+        "verifyWithPrivateIDBMock": {
+          "medianMs": 7.199999988079071,
+          "p95Ms": 11.700000047683716,
+          "samples": 15
+        }
+      },
+      "renderWork": {
+        "summaryKeyEnumerations": 301,
+        "summaryValueEnumerations": 31,
+        "widgetReplacements": 0,
+        "storeReads": 1
+      },
+      "rendersFor100TextTokens": 0,
+      "widgetsAfterDestroy": 0,
+      "unchangedPollReads": 2,
+      "privateDatabaseDeleted": true
+    },
+    {
+      "floors": 600,
+      "metrics": {
+        "componentInit": {
+          "medianMs": 24.899999976158142,
+          "p95Ms": 28.599999964237213,
+          "samples": 7
+        },
+        "messagesUnchangedJS": {
+          "medianMs": 13.400000035762787,
+          "p95Ms": 13.699999988079071,
+          "samples": 25
+        },
+        "messagesUnchangedFrame": {
+          "medianMs": 13.600000023841858,
+          "p95Ms": 14,
+          "samples": 15
+        },
+        "messagesColdFrame": {
+          "medianMs": 30.100000023841858,
+          "p95Ms": 30.69999998807907,
+          "samples": 10
+        },
+        "messagesOneRecordChangedJS": {
+          "medianMs": 13.400000035762787,
+          "p95Ms": 13.600000023841858,
+          "samples": 25
+        },
+        "manager_overview_JS": {
+          "medianMs": 50.89999997615814,
+          "p95Ms": 51.89999997615814,
+          "samples": 15
+        },
+        "manager_overview_Frame": {
+          "medianMs": 52.80000001192093,
+          "p95Ms": 53.5,
+          "samples": 10
+        },
+        "manager_summaries_JS": {
+          "medianMs": 8.799999952316284,
+          "p95Ms": 9,
+          "samples": 15
+        },
+        "manager_summaries_Frame": {
+          "medianMs": 10.699999988079071,
+          "p95Ms": 13.5,
+          "samples": 10
+        },
+        "manager_long_JS": {
+          "medianMs": 7.100000023841858,
+          "p95Ms": 7.399999976158142,
+          "samples": 15
+        },
+        "manager_long_Frame": {
+          "medianMs": 8.699999988079071,
+          "p95Ms": 13.800000011920929,
+          "samples": 10
+        },
+        "indexedDBWriteRead": {
+          "medianMs": 2.699999988079071,
+          "p95Ms": 3.800000011920929,
+          "samples": 15
+        },
+        "verifyWithPrivateIDBMock": {
+          "medianMs": 14.699999988079071,
+          "p95Ms": 21.799999952316284,
+          "samples": 15
+        }
+      },
+      "renderWork": {
+        "summaryKeyEnumerations": 601,
+        "summaryValueEnumerations": 61,
+        "widgetReplacements": 0,
+        "storeReads": 1
+      },
+      "rendersFor100TextTokens": 0,
+      "widgetsAfterDestroy": 0,
+      "unchangedPollReads": 2,
+      "privateDatabaseDeleted": true
+    }
+  ]
+}

@@ -1,0 +1,194 @@
+{
+  "baseline": "6bd56f6 / v1.27.44",
+  "rows": [
+    {
+      "floors": 100,
+      "samples": [
+        {
+          "entryReturnMs": 3,
+          "readyMs": 43.89999997615814
+        },
+        {
+          "entryReturnMs": 3.599999964237213,
+          "readyMs": 38.5
+        },
+        {
+          "entryReturnMs": 3,
+          "readyMs": 34.89999997615814
+        },
+        {
+          "entryReturnMs": 3,
+          "readyMs": 35
+        },
+        {
+          "entryReturnMs": 2.800000011920929,
+          "readyMs": 33.5
+        },
+        {
+          "entryReturnMs": 2.800000011920929,
+          "readyMs": 33.39999997615814
+        },
+        {
+          "entryReturnMs": 2.600000023841858,
+          "readyMs": 33.60000002384186
+        }
+      ],
+      "entryReturn": {
+        "medianMs": 3,
+        "p95Ms": 3.599999964237213,
+        "samples": 7
+      },
+      "ready": {
+        "medianMs": 34.89999997615814,
+        "p95Ms": 43.89999997615814,
+        "samples": 7
+      },
+      "requests": [
+        "/api/plugins/cache-memory-memory/status",
+        "/api/chats/get",
+        "/api/plugins/cache-memory-memory/status",
+        "/api/chats/get",
+        "/api/plugins/cache-memory-memory/status",
+        "/api/chats/get",
+        "/api/plugins/cache-memory-memory/status",
+        "/api/chats/get",
+        "/api/plugins/cache-memory-memory/status",
+        "/api/chats/get",
+        "/api/plugins/cache-memory-memory/status",
+        "/api/chats/get",
+        "/api/plugins/cache-memory-memory/status",
+        "/api/chats/get",
+        "/api/plugins/cache-memory-memory/status",
+        "/api/chats/get"
+      ],
+      "privateDatabaseDeleted": true,
+      "note": "Real index.js, synthetic host adapters and mocked native server; warm dependency graph, 1 warmup + 7 samples; excludes actual ST boot and real network latency"
+    },
+    {
+      "floors": 300,
+      "samples": [
+        {
+          "entryReturnMs": 3.5,
+          "readyMs": 94.89999997615814
+        },
+        {
+          "entryReturnMs": 3.399999976158142,
+          "readyMs": 89.39999997615814
+        },
+        {
+          "entryReturnMs": 3.600000023841858,
+          "readyMs": 89.5
+        },
+        {
+          "entryReturnMs": 3.899999976158142,
+          "readyMs": 100.39999997615814
+        },
+        {
+          "entryReturnMs": 3.399999976158142,
+          "readyMs": 88
+        },
+        {
+          "entryReturnMs": 3.300000011920929,
+          "readyMs": 89.20000004768372
+        },
+        {
+          "entryReturnMs": 3.399999976158142,
+          "readyMs": 89.69999998807907
+        }
+      ],
+      "entryReturn": {
+        "medianMs": 3.399999976158142,
+        "p95Ms": 3.899999976158142,
+        "samples": 7
+      },
+      "ready": {
+        "medianMs": 89.5,
+        "p95Ms": 100.39999997615814,
+        "samples": 7
+      },
+      "requests": [
+        "/api/plugins/cache-memory-memory/status",
+        "/api/chats/get",
+        "/api/plugins/cache-memory-memory/status",
+        "/api/chats/get",
+        "/api/plugins/cache-memory-memory/status",
+        "/api/chats/get",
+        "/api/plugins/cache-memory-memory/status",
+        "/api/chats/get",
+        "/api/plugins/cache-memory-memory/status",
+        "/api/chats/get",
+        "/api/plugins/cache-memory-memory/status",
+        "/api/chats/get",
+        "/api/plugins/cache-memory-memory/status",
+        "/api/chats/get",
+        "/api/plugins/cache-memory-memory/status",
+        "/api/chats/get"
+      ],
+      "privateDatabaseDeleted": true,
+      "note": "Real index.js, synthetic host adapters and mocked native server; warm dependency graph, 1 warmup + 7 samples; excludes actual ST boot and real network latency"
+    },
+    {
+      "floors": 600,
+      "samples": [
+        {
+          "entryReturnMs": 3.700000047683716,
+          "readyMs": 183.4000000357628
+        },
+        {
+          "entryReturnMs": 3.100000023841858,
+          "readyMs": 181.5
+        },
+        {
+          "entryReturnMs": 3.199999988079071,
+          "readyMs": 181.80000001192093
+        },
+        {
+          "entryReturnMs": 3.099999964237213,
+          "readyMs": 201.29999995231628
+        },
+        {
+          "entryReturnMs": 3.199999988079071,
+          "readyMs": 179.80000001192093
+        },
+        {
+          "entryReturnMs": 3,
+          "readyMs": 181.0999999642372
+        },
+        {
+          "entryReturnMs": 3,
+          "readyMs": 176.80000001192093
+        }
+      ],
+      "entryReturn": {
+        "medianMs": 3.100000023841858,
+        "p95Ms": 3.700000047683716,
+        "samples": 7
+      },
+      "ready": {
+        "medianMs": 181.5,
+        "p95Ms": 201.29999995231628,
+        "samples": 7
+      },
+      "requests": [
+        "/api/plugins/cache-memory-memory/status",
+        "/api/chats/get",
+        "/api/plugins/cache-memory-memory/status",
+        "/api/chats/get",
+        "/api/plugins/cache-memory-memory/status",
+        "/api/chats/get",
+        "/api/plugins/cache-memory-memory/status",
+        "/api/chats/get",
+        "/api/plugins/cache-memory-memory/status",
+        "/api/chats/get",
+        "/api/plugins/cache-memory-memory/status",
+        "/api/chats/get",
+        "/api/plugins/cache-memory-memory/status",
+        "/api/chats/get",
+        "/api/plugins/cache-memory-memory/status",
+        "/api/chats/get"
+      ],
+      "privateDatabaseDeleted": true,
+      "note": "Real index.js, synthetic host adapters and mocked native server; warm dependency graph, 1 warmup + 7 samples; excludes actual ST boot and real network latency"
+    }
+  ]
+}
