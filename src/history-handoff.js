@@ -1,9 +1,9 @@
-import { summaryStoryBlock, summaryUserSource } from './summary-source.js?v=1.27.44';
-import { isUsableMemory } from './continuity.js?v=1.27.44';
-import { summaryVersionMatches } from './memory-store.js?v=1.27.44';
-import { getAssistantMessages, isNormalAssistant, messageFingerprint, messageIdentity } from './utils.js?v=1.27.44';
-import { getOpeningSource, getSummaryEntries, publishedOpeningCoverage } from './opening-source.js?v=1.27.44';
-import { isRejectedSummary } from './response-quality.js?v=1.27.44';
+import { summaryStoryBlock, summaryUserSource } from './summary-source.js?v=1.27.45';
+import { isUsableMemory } from './continuity.js?v=1.27.45';
+import { summaryVersionMatches } from './memory-store.js?v=1.27.45';
+import { getAssistantMessages, isNormalAssistant, messageFingerprint, messageIdentity } from './utils.js?v=1.27.45';
+import { getOpeningSource, getSummaryEntries, publishedOpeningCoverage } from './opening-source.js?v=1.27.45';
+import { isRejectedSummary } from './response-quality.js?v=1.27.45';
 
 export const RECENT_RAW_FLOORS = 5;
 
@@ -71,12 +71,22 @@ export function promptHistoryFloor(coreChat, chat, summaries = {}) {
     const sourceFor = promptSourceResolver(chat);
     const available = new Set(coreChat.map(sourceFor));
     const entries = getAssistantMessages(chat);
+    const byMessage = new Map(), bySource = new Map(), byContent = new Map();
+    for (const row of Object.values(summaries)) {
+        if (!Number.isInteger(row.floor)) continue;
+        for (const [index, key] of [[byMessage, row.messageId], [bySource, row.sourceMessageKey], [byContent, row.sourceContentFingerprint]]) {
+            const rows = index.get(key) ?? [];
+            rows.push(row); index.set(key, rows);
+        }
+    }
     // A loaded tail may start at historical floor 101, not floor 1. Use only
     // unique, body-verified anchors with a consistent offset; never infer an
     // absolute floor from the highest saved record alone.
     const offsets = new Set();
     for (const entry of entries) {
-        const matches = Object.values(summaries).filter(row => Number.isInteger(row.floor)
+        const candidates = new Set([...(byMessage.get(entry.messageId) ?? []), ...(bySource.get(entry.sourceMessageKey) ?? []),
+            ...(byContent.get(entry.contentFingerprint) ?? [])]);
+        const matches = [...candidates].filter(row => Number.isInteger(row.floor)
             && (row.messageId === entry.messageId || row.sourceMessageKey === entry.sourceMessageKey || row.sourceContentFingerprint === entry.contentFingerprint)
             && (row.sourceContentFingerprint === entry.contentFingerprint || row.sourceFingerprint === entry.fingerprint));
         const floors = new Set(matches.map(row => row.floor));

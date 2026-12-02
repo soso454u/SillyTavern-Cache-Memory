@@ -1,0 +1,418 @@
+{
+  "baseline": "b04f358 / v1.27.44 (production code identical to measured 6bd56f6)",
+  "candidate": "v1.27.45",
+  "measuredAt": "2026-12-02T11:34:07.386Z",
+  "environment": {
+    "node": "v24.15.0",
+    "cpu": "Apple M5",
+    "browser": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "viewport": [
+      1200,
+      687
+    ]
+  },
+  "notes": [
+    "Reuse the existing pre-optimization synthetic baselines; unchanged data and sampling.",
+    "Warm fingerprints are intentionally measured; timelines still check every message's source inputs. Not an O(1) history index.",
+    "Manager metrics measure repeated unchanged refreshes, now preserving existing page nodes. Message cold-frame metrics include layout and refresh interval.",
+    "No real chat, model API or network backend. IDB uses private synthetic databases; persistent digest bytes, backups and readback checks are unchanged."
+  ],
+  "rows": [
+    {
+      "floors": 100,
+      "node": {
+        "timeline": {
+          "before": {
+            "medianMs": 1.2725839999999948,
+            "p95Ms": 1.4242500000000007,
+            "samples": 25
+          },
+          "after": {
+            "medianMs": 0.039166999999999064,
+            "p95Ms": 0.062041999999998154,
+            "samples": 25
+          }
+        },
+        "appendRebuild": {
+          "before": {
+            "medianMs": 1.2715000000000032,
+            "p95Ms": 1.3370419999999967,
+            "samples": 25
+          },
+          "after": {
+            "medianMs": 0.028624999999998124,
+            "p95Ms": 0.05970900000000512,
+            "samples": 25
+          }
+        },
+        "missingPlan": {
+          "before": {
+            "medianMs": 1.5736670000000004,
+            "p95Ms": 1.655208000000016,
+            "samples": 25
+          },
+          "after": {
+            "medianMs": 0.10787499999999994,
+            "p95Ms": 0.14337499999999892,
+            "samples": 25
+          }
+        },
+        "injectionCompleteCheck": {
+          "before": {
+            "medianMs": 6.24670900000001,
+            "p95Ms": 13.679708000000005,
+            "samples": 25
+          },
+          "after": {
+            "medianMs": 0.210125000000005,
+            "p95Ms": 0.2534160000000014,
+            "samples": 25
+          }
+        },
+        "promptHistoryFloor": {
+          "before": {
+            "medianMs": 1.930250000000001,
+            "p95Ms": 2.045792000000006,
+            "samples": 25
+          },
+          "after": {
+            "medianMs": 0.14920800000000156,
+            "p95Ms": 0.208750000000002,
+            "samples": 25
+          }
+        }
+      },
+      "browser": {
+        "messagesUnchangedJS": {
+          "before": {
+            "medianMs": 1.5,
+            "p95Ms": 1.600000023841858,
+            "samples": 25
+          },
+          "after": {
+            "medianMs": 0.30000001192092896,
+            "p95Ms": 1.300000011920929,
+            "samples": 25
+          }
+        },
+        "messagesOneRecordChangedJS": {
+          "before": {
+            "medianMs": 1.5,
+            "p95Ms": 1.800000011920929,
+            "samples": 25
+          },
+          "after": {
+            "medianMs": 0.30000001192092896,
+            "p95Ms": 0.5999999642372131,
+            "samples": 25
+          }
+        },
+        "messagesColdFrame": {
+          "before": {
+            "medianMs": 8.300000011920929,
+            "p95Ms": 8.400000035762787,
+            "samples": 10
+          },
+          "after": {
+            "medianMs": 8.300000011920929,
+            "p95Ms": 8.400000035762787,
+            "samples": 10
+          }
+        },
+        "manager_overview_JS": {
+          "before": {
+            "medianMs": 8.300000011920929,
+            "p95Ms": 8.5,
+            "samples": 15
+          },
+          "after": {
+            "medianMs": 0.30000001192092896,
+            "p95Ms": 0.40000003576278687,
+            "samples": 15
+          }
+        }
+      },
+      "renderWork": {
+        "summaryKeyEnumerations": 0,
+        "summaryValueEnumerations": 0,
+        "widgetReplacements": 0,
+        "storeReads": 1
+      },
+      "noChangeAndInvalidationChecks": true,
+      "unchangedPollReads": 2,
+      "privateDatabaseDeleted": true,
+      "callCounts": {
+        "warmTimelineFnv1a": 0,
+        "missingPlanNormalizations": 2,
+        "authorityVerifyDigests": 11
+      }
+    },
+    {
+      "floors": 300,
+      "node": {
+        "timeline": {
+          "before": {
+            "medianMs": 4.04099999999994,
+            "p95Ms": 4.495499999999993,
+            "samples": 25
+          },
+          "after": {
+            "medianMs": 0.08716600000002472,
+            "p95Ms": 0.10895800000002964,
+            "samples": 25
+          }
+        },
+        "appendRebuild": {
+          "before": {
+            "medianMs": 3.864124999999831,
+            "p95Ms": 4.0305419999999685,
+            "samples": 25
+          },
+          "after": {
+            "medianMs": 0.07362499999999272,
+            "p95Ms": 0.09025000000002592,
+            "samples": 25
+          }
+        },
+        "missingPlan": {
+          "before": {
+            "medianMs": 6.776458000000048,
+            "p95Ms": 8.91012499999988,
+            "samples": 25
+          },
+          "after": {
+            "medianMs": 0.27762500000000045,
+            "p95Ms": 0.30162500000000136,
+            "samples": 25
+          }
+        },
+        "injectionCompleteCheck": {
+          "before": {
+            "medianMs": 20.74945800000023,
+            "p95Ms": 30.45791599999984,
+            "samples": 25
+          },
+          "after": {
+            "medianMs": 0.6193749999999909,
+            "p95Ms": 0.6481249999999363,
+            "samples": 25
+          }
+        },
+        "promptHistoryFloor": {
+          "before": {
+            "medianMs": 9.936208000000079,
+            "p95Ms": 10.081666000000041,
+            "samples": 25
+          },
+          "after": {
+            "medianMs": 0.36504200000001674,
+            "p95Ms": 0.7192920000000527,
+            "samples": 25
+          }
+        }
+      },
+      "browser": {
+        "messagesUnchangedJS": {
+          "before": {
+            "medianMs": 5.300000011920929,
+            "p95Ms": 5.5,
+            "samples": 25
+          },
+          "after": {
+            "medianMs": 0.699999988079071,
+            "p95Ms": 0.800000011920929,
+            "samples": 25
+          }
+        },
+        "messagesOneRecordChangedJS": {
+          "before": {
+            "medianMs": 5.400000035762787,
+            "p95Ms": 5.5,
+            "samples": 25
+          },
+          "after": {
+            "medianMs": 0.6000000238418579,
+            "p95Ms": 0.7000000476837158,
+            "samples": 25
+          }
+        },
+        "messagesColdFrame": {
+          "before": {
+            "medianMs": 13.599999964237213,
+            "p95Ms": 13.800000011920929,
+            "samples": 10
+          },
+          "after": {
+            "medianMs": 9.200000047683716,
+            "p95Ms": 9.900000035762787,
+            "samples": 10
+          }
+        },
+        "manager_overview_JS": {
+          "before": {
+            "medianMs": 24,
+            "p95Ms": 24.599999964237213,
+            "samples": 15
+          },
+          "after": {
+            "medianMs": 0.6000000238418579,
+            "p95Ms": 1.5,
+            "samples": 15
+          }
+        }
+      },
+      "renderWork": {
+        "summaryKeyEnumerations": 0,
+        "summaryValueEnumerations": 0,
+        "widgetReplacements": 0,
+        "storeReads": 1
+      },
+      "noChangeAndInvalidationChecks": true,
+      "unchangedPollReads": 2,
+      "privateDatabaseDeleted": true,
+      "callCounts": {
+        "warmTimelineFnv1a": 0,
+        "missingPlanNormalizations": 2,
+        "authorityVerifyDigests": 11
+      }
+    },
+    {
+      "floors": 600,
+      "node": {
+        "timeline": {
+          "before": {
+            "medianMs": 10.285499999999956,
+            "p95Ms": 22.65966600000047,
+            "samples": 25
+          },
+          "after": {
+            "medianMs": 0.10379100000000108,
+            "p95Ms": 0.13700000000017099,
+            "samples": 25
+          }
+        },
+        "appendRebuild": {
+          "before": {
+            "medianMs": 8.938707999999679,
+            "p95Ms": 12.749749999999949,
+            "samples": 25
+          },
+          "after": {
+            "medianMs": 0.10341600000015205,
+            "p95Ms": 0.10604100000000471,
+            "samples": 25
+          }
+        },
+        "missingPlan": {
+          "before": {
+            "medianMs": 16.571125000000393,
+            "p95Ms": 17.104584000000614,
+            "samples": 25
+          },
+          "after": {
+            "medianMs": 0.5541670000000067,
+            "p95Ms": 0.59962500000006,
+            "samples": 25
+          }
+        },
+        "injectionCompleteCheck": {
+          "before": {
+            "medianMs": 44.359958999999435,
+            "p95Ms": 77.58549999999923,
+            "samples": 25
+          },
+          "after": {
+            "medianMs": 1.2747909999998228,
+            "p95Ms": 1.4060839999999644,
+            "samples": 25
+          }
+        },
+        "promptHistoryFloor": {
+          "before": {
+            "medianMs": 34.18108299999949,
+            "p95Ms": 35.46820900000057,
+            "samples": 25
+          },
+          "after": {
+            "medianMs": 0.7033340000000408,
+            "p95Ms": 0.8939580000001115,
+            "samples": 25
+          }
+        }
+      },
+      "browser": {
+        "messagesUnchangedJS": {
+          "before": {
+            "medianMs": 13.400000035762787,
+            "p95Ms": 13.699999988079071,
+            "samples": 25
+          },
+          "after": {
+            "medianMs": 1.199999988079071,
+            "p95Ms": 1.800000011920929,
+            "samples": 25
+          }
+        },
+        "messagesOneRecordChangedJS": {
+          "before": {
+            "medianMs": 13.400000035762787,
+            "p95Ms": 13.600000023841858,
+            "samples": 25
+          },
+          "after": {
+            "medianMs": 1.199999988079071,
+            "p95Ms": 1.5,
+            "samples": 25
+          }
+        },
+        "messagesColdFrame": {
+          "before": {
+            "medianMs": 30.100000023841858,
+            "p95Ms": 30.69999998807907,
+            "samples": 10
+          },
+          "after": {
+            "medianMs": 17.80000001192093,
+            "p95Ms": 18.80000001192093,
+            "samples": 10
+          }
+        },
+        "manager_overview_JS": {
+          "before": {
+            "medianMs": 50.89999997615814,
+            "p95Ms": 51.89999997615814,
+            "samples": 15
+          },
+          "after": {
+            "medianMs": 1.199999988079071,
+            "p95Ms": 1.600000023841858,
+            "samples": 15
+          }
+        }
+      },
+      "renderWork": {
+        "summaryKeyEnumerations": 0,
+        "summaryValueEnumerations": 0,
+        "widgetReplacements": 0,
+        "storeReads": 1
+      },
+      "noChangeAndInvalidationChecks": true,
+      "unchangedPollReads": 2,
+      "privateDatabaseDeleted": true,
+      "callCounts": {
+        "warmTimelineFnv1a": 0,
+        "missingPlanNormalizations": 2,
+        "authorityVerifyDigests": 11
+      }
+    }
+  ],
+  "validation": {
+    "nodeTests": 105,
+    "nodeFailures": 0,
+    "messageBrowserChecks": 14,
+    "messageBrowserFailures": 0,
+    "syntaxCheck": "npm run check passed",
+    "nativeSaveInvariant": "1 save + 2 reads",
+    "sourceChangeAfterAwait": "covered by injection-completion tests"
+  }
+}

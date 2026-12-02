@@ -1,10 +1,10 @@
 // Only this localhost synthetic page is accessed. No host index, credentials or model API.
 const importStart = performance.now();
-const { CacheMemoryUI } = await import('../../src/ui.js?v=1.27.44');
+const { CacheMemoryUI } = await import('../../src/ui.js?v=1.27.45');
 const { makeFixture, measure } = await import('./fixture.mjs');
-const { LocalMemoryStorage } = await import('../../src/local-memory-storage.js?v=1.27.44');
-const { MemoryPersistenceCoordinator } = await import('../../src/persistence.js?v=1.27.44');
-const { memoryContentDigest } = await import('../../src/memory-store.js?v=1.27.44');
+const { LocalMemoryStorage } = await import('../../src/local-memory-storage.js?v=1.27.45');
+const { MemoryPersistenceCoordinator } = await import('../../src/persistence.js?v=1.27.45');
+const { memoryContentDigest } = await import('../../src/memory-store.js?v=1.27.45');
 const moduleImportMs = performance.now() - importStart;
 window.fetch = () => { throw new Error('Network API forbidden in audit'); };
 const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
@@ -76,6 +76,36 @@ window.runAudit = async () => {
             metrics[`manager_${view}_JS`] = await measure(managerRender, { warmup: 3, samples: 15 });
             metrics[`manager_${view}_Frame`] = await renderMeasure(managerRender, 10);
         }
+        // Correctness checks for the no-change guard, outside measured samples.
+        ui.managerView = 'summaries'; ui.renderManager(); ui.renderManager();
+        const content = ui.manager.querySelector('[data-manager-content]');
+        let page = content.firstChild;
+        const search = content.querySelector('[data-summary-query]'); search.focus();
+        ui.renderManager();
+        if (content.firstChild !== page || document.activeElement !== search) throw new Error('Unchanged manager lost nodes or focus');
+        const checkInvalidation = (change, restore) => {
+            page = content.firstChild; change(); ui.renderManager();
+            if (content.firstChild === page) throw new Error('Manager failed to invalidate changed presentation');
+            restore(); ui.renderManager();
+        };
+        const event = last.event;
+        checkInvalidation(() => { last.event += '合成编辑'; }, () => { last.event = event; });
+        const userText = f.chat[1].mes;
+        checkInvalidation(() => { f.chat[1].mes += '合成用户编辑'; }, () => { f.chat[1].mes = userText; });
+        checkInvalidation(() => { f.chat[1].extra = { tool_invocations: [] }; }, () => { delete f.chat[1].extra; });
+        const swipe = f.chat[10].swipe_info[1];
+        checkInvalidation(() => { swipe.extra.gen_id = 'synthetic-new-id'; }, () => { delete swipe.extra.gen_id; });
+        checkInvalidation(() => { ui.managerState.summaryQuery = '合成摘要 1'; }, () => { ui.managerState.summaryQuery = ''; });
+        const widget = document.querySelector('#chat .cache-memory-message');
+        const widgetBody = widget.lastChild;
+        ui.renderMessageMemories();
+        if (widget.lastChild !== widgetBody) throw new Error('Unchanged message rebuilt its body');
+        const activeRecord = f.metadata.cache_memory.summaries[f.entries[0].messageId];
+        const recordEvent = activeRecord.event;
+        activeRecord.event += '合成组件原地编辑'; ui.renderMessageMemories();
+        const activeWidget = document.querySelector(`[data-message-id="${f.entries[0].messageId}"]`);
+        if (!activeWidget.textContent.includes('合成组件原地编辑')) throw new Error('Message missed an in-place record edit');
+        activeRecord.event = recordEvent; ui.renderMessageMemories();
         ui.config.hidden = true;
         let renders = 0;
         const render = ui.renderMessageMemories.bind(ui);
@@ -112,9 +142,9 @@ window.runAudit = async () => {
         p.releaseJournal?.(); p.readController?.abort();
         const database = await durable.open(); database.close();
         await new Promise((resolve, reject) => { const request = indexedDB.deleteDatabase(databaseName); request.onsuccess = resolve; request.onerror = () => reject(request.error); request.onblocked = () => reject(new Error('Synthetic cleanup blocked')); });
-        rows.push({ floors, metrics, renderWork, rendersFor100TextTokens: rendersForTextTokens, widgetsAfterDestroy, unchangedPollReads, privateDatabaseDeleted: true });
+        rows.push({ floors, metrics, renderWork, noChangeAndInvalidationChecks: true, rendersFor100TextTokens: rendersForTextTokens, widgetsAfterDestroy, unchangedPollReads, privateDatabaseDeleted: true });
     }
-    const result = { baseline: '6bd56f6 / v1.27.44', userAgent: navigator.userAgent, viewport: [innerWidth, innerHeight],
+    const result = { baseline: 'b04f358 / v1.27.44', candidate: 'v1.27.45', userAgent: navigator.userAgent, viewport: [innerWidth, innerHeight],
         moduleImportMs, moduleImportNote: 'one localhost cold module-graph import, not full SillyTavern initialization',
         frameNote: 'JS + forced layout + next animation frame; includes refresh interval and excludes guaranteed paint',
         measuredAt: new Date().toISOString(), rows };

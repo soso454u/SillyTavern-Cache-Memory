@@ -1,19 +1,19 @@
-import { selectedTableRecords } from './character-tables.js?v=1.27.44';
-import { isOutputTruncated } from './api-client.js?v=1.27.44';
-import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.44';
-import { isRejectedSummary } from './response-quality.js?v=1.27.44';
-import { memoryGenerationSettings } from './defaults.js?v=1.27.44';
-import { generationPrompt } from './generation-prompts.js?v=1.27.44';
-import { chatInheritedThrough, getAssistantMessages, messageFingerprint, replacePromptVariables } from './utils.js?v=1.27.44';
-import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.44';
-import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.44';
-import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.44';
-import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata } from './story-metadata.js?v=1.27.44';
-import { summaryVersion, aggregateVersion } from './memory-store.js?v=1.27.44';
-import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, isContinuityChange, stateId } from './active-state.js?v=1.27.44';
-import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.44';
-import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.44';
-import { getOpeningSource, getSummaryEntries, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.44';
+import { selectedTableRecords } from './character-tables.js?v=1.27.45';
+import { isOutputTruncated } from './api-client.js?v=1.27.45';
+import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.45';
+import { isRejectedSummary } from './response-quality.js?v=1.27.45';
+import { memoryGenerationSettings } from './defaults.js?v=1.27.45';
+import { generationPrompt } from './generation-prompts.js?v=1.27.45';
+import { chatInheritedThrough, getAssistantMessages, replacePromptVariables } from './utils.js?v=1.27.45';
+import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.45';
+import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.45';
+import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.45';
+import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata } from './story-metadata.js?v=1.27.45';
+import { summaryVersion, aggregateVersion, indexSummaries } from './memory-store.js?v=1.27.45';
+import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, isContinuityChange, stateId } from './active-state.js?v=1.27.45';
+import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.45';
+import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.45';
+import { getOpeningSource, getSummaryEntries, captureTimeline, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.45';
 
 function pad(value) {
     return String(value).padStart(3, '0');
@@ -147,20 +147,17 @@ export class MemorySummarizer {
         const cancel = () => controller.abort();
         if (signal?.aborted) cancel();
         signal?.addEventListener('abort', cancel, { once: true });
-        const sources = () => {
-            const chat = this.getChat();
-            return JSON.stringify([chat.map(message => [message.is_user === true, message.is_system === true, messageFingerprint(message)]),
-                getAssistantMessages(chat).map(({ messageId, floor, fingerprint }) => [messageId, floor, fingerprint])]);
-        };
-        const expectedSources = sources();
+        let timeline = captureTimeline(this.getChat());
+        const expectedSources = timeline.signature;
         const assertActive = () => {
             if (chatId !== this.store.current().chatId || revision !== this.contextRevision) throw chatChangedError('注入前补全');
             if (controller.signal.aborted) throw Object.assign(new Error('注入前补全已取消'), { code: 'REQUEST_ABORTED' });
-            if (sources() !== expectedSources) throw Object.assign(new Error('补全期间聊天正文已变化，已取消旧注入'), { code: 'SOURCE_CHANGED' });
+            timeline = captureTimeline(this.getChat());
+            if (timeline.signature !== expectedSources) throw Object.assign(new Error('补全期间聊天正文已变化，已取消旧注入'), { code: 'SOURCE_CHANGED' });
         };
         const includeOpening = this.store.current().autoSummarizeOpening !== false;
         const remaining = () => {
-            const plan = this.getMissingMemoryPlan({ includeOpening });
+            const plan = this.getMissingMemoryPlan({ includeOpening, timeline });
             return plan.summaries.length + plan.checkpoints.length + plan.longMemories.length;
         };
         const recovery = { chatId, revision, controller };
@@ -190,8 +187,9 @@ export class MemorySummarizer {
             if (this.getPersistenceState().state === 'conflict') throw Object.assign(new Error('记忆存在跨设备冲突，未自动补全'), { code: 'SAVE_UNCONFIRMED' });
             if (!remaining()) return { skipped: true, remaining: 0 };
             if (this.aggregateDeferrals) {
+                const pending = remaining();
                 this.onStatus('warning', '已有记忆补全任务正在进行，本次沿用可用记忆。');
-                return { skipped: true, busy: true, remaining: remaining() };
+                return { skipped: true, busy: true, remaining: pending };
             }
             this.onStatus('busy', '正在注入前自动补全缺失记忆…');
             const result = await this.fillMissingMemories({ signal: controller.signal, includeOpening,
@@ -587,21 +585,24 @@ export class MemorySummarizer {
         return { startFloor, endFloor: startFloor + settings.checkpointInterval - 1 };
     }
 
-    getMissingMemoryPlan({ onlyLong = false, includeOpening = true } = {}) {
+    getMissingMemoryPlan({ onlyLong = false, includeOpening = true, timeline = null } = {}) {
         const settings = this.getSettings(), store = this.store.current();
-        const chat = this.getChat(), assistants = getSummaryEntries(chat);
+        const chat = timeline?.chat ?? this.getChat(), assistants = timeline?.entries ?? getSummaryEntries(chat);
+        const { byFloor } = indexSummaries(store);
         const latest = Math.max(assistants.at(-1)?.floor ?? 0, chatInheritedThrough(chat));
         const latestFloor = onlyLong ? Math.max(latest, ...store.checkpoints.filter(isUsableMemory).map(row => row.endFloor)) : latest;
         const checkpointInterval = Math.max(1, Number(settings.checkpointInterval) || 5);
         const longSpan = Math.ceil(Math.max(checkpointInterval, Number(settings.longMemoryInterval) || 50) / checkpointInterval) * checkpointInterval;
         const missingRanges = (items, interval) => {
             const ranges = [];
+            const present = new Set(items.filter(item => Number.isInteger(item.startFloor) && Number.isInteger(item.endFloor) && isUsableMemory(item))
+                .map(item => `${item.startFloor}:${item.endFloor}`));
             for (let startFloor = 1; startFloor + interval - 1 <= latestFloor; startFloor += interval) {
                 const endFloor = startFloor + interval - 1;
                 // A saved frozen aggregate is present even if a later Summary
                 // replacement marked its sources. Updating it is a separate,
                 // explicit action, not "generate missing".
-                if (!items.some(item => item.startFloor === startFloor && item.endFloor === endFloor && isUsableMemory(item))) ranges.push({ startFloor, endFloor });
+                if (!present.has(`${startFloor}:${endFloor}`)) ranges.push({ startFloor, endFloor });
             }
             return ranges;
         };
@@ -620,7 +621,8 @@ export class MemorySummarizer {
             }
             return { latestFloor, summaries: [], checkpoints: [], longMemories: ready, blockedLongMemories };
         }
-        return { latestFloor, summaries: assistants.filter(entry => (includeOpening || !entry.isOpening) && this.summaryNeedsUpdate(entry)),
+        return { latestFloor, summaries: assistants.filter(entry => (includeOpening || !entry.isOpening)
+            && this.summaryNeedsUpdate(entry, this.store.getSummaryForEntry(entry, store, byFloor), chat)),
             checkpoints: missingRanges(store.checkpoints, checkpointInterval), longMemories };
     }
 

@@ -1,11 +1,23 @@
-import { getSummaryEntries } from './opening-source.js?v=1.27.44';
-import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.44';
-import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.44';
-import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.44';
-import { isRejectedSummary } from './response-quality.js?v=1.27.44';
-import { summaryUserSource } from './summary-source.js?v=1.27.44';
+import { getSummaryEntries } from './opening-source.js?v=1.27.45';
+import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.45';
+import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.45';
+import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.45';
+import { isRejectedSummary } from './response-quality.js?v=1.27.45';
+import { summaryUserSource } from './summary-source.js?v=1.27.45';
 
 export const STORE_VERSION = 6;
+const completeSummaryIndexes = new WeakSet();
+// Complete, call-local indexes: no persistent cache of mutable memory records.
+export function indexSummaries(store) {
+    const byFloor = new Map(), keys = new Map();
+    for (const [key, item] of Object.entries(store?.summaries ?? {})) {
+        const rows = byFloor.get(item.floor) ?? [];
+        rows.push(item); byFloor.set(item.floor, rows);
+        if (!keys.has(item)) keys.set(item, key);
+    }
+    completeSummaryIndexes.add(byFloor);
+    return { byFloor, keys };
+}
 export function summaryMatchesEntry(record, entry) {
     if (!record || !entry) return false;
     return record.sourceContentFingerprint ? record.sourceContentFingerprint === entry.contentFingerprint
@@ -18,7 +30,8 @@ export function summaryForEntry(store, entry, byFloor = null) {
     // Prefer the actual current record, including a real generation failure.
     // A different stored ID alone does not make a saved floor Summary missing.
     if (direct) return direct;
-    const rows = byFloor?.get(entry.floor) ?? Object.values(summaries).filter(item => item.floor === entry.floor);
+    const rows = byFloor?.get(entry.floor) ?? (byFloor && completeSummaryIndexes.has(byFloor)
+        ? [] : Object.values(summaries).filter(item => item.floor === entry.floor));
     const usable = rows.filter(isUsableMemory);
     return usable.sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')) || String(a.messageId).localeCompare(String(b.messageId)))[0] ?? direct ?? null;
 }
@@ -267,9 +280,10 @@ export class MemoryStore {
 
     reconcileDeletion(chat) { return this.syncMessages(chat); }
 
-    changedTimelineFloor(chat) {
+    changedTimelineFloor(chat, entries = null) {
         if (!Array.isArray(chat) || !chat.length || chat.some(row => row == null)) return null;
-        const entries = getSummaryEntries(chat), byFloor = new Map(entries.map(row => [row.floor, row]));
+        entries ??= getSummaryEntries(chat);
+        const byFloor = new Map(entries.map(row => [row.floor, row]));
         const inherited = Math.max(chatFloorOffset(chat), chatInheritedThrough(chat));
         const changed = Object.values(this.current().summaries).filter(row => {
             const entry = byFloor.get(row.floor);

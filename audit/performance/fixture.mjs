@@ -1,9 +1,9 @@
 // Synthetic data only. Never imports the host entry point or reads browser storage.
-import { createEmptyStore, MemoryStore } from '../../src/memory-store.js?v=1.27.44';
-import { getAssistantMessages } from '../../src/utils.js?v=1.27.44';
-import { summaryUserSource } from '../../src/summary-source.js?v=1.27.44';
-import { normalizeSettings } from '../../src/defaults.js?v=1.27.44';
-import { MemorySummarizer } from '../../src/summarizer.js?v=1.27.44';
+import { createEmptyStore, MemoryStore } from '../../src/memory-store.js?v=1.27.45';
+import { getAssistantMessages } from '../../src/utils.js?v=1.27.45';
+import { summaryUserSource } from '../../src/summary-source.js?v=1.27.45';
+import { normalizeSettings } from '../../src/defaults.js?v=1.27.45';
+import { MemorySummarizer } from '../../src/summarizer.js?v=1.27.45';
 
 const date = '2026-01-01T00:00:00.000Z';
 export function makeFixture(floors, { complete = false } = {}) {

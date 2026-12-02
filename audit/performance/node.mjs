@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import { makeFixture, measure } from './fixture.mjs';
-import { getSummaryEntries } from '../../src/opening-source.js?v=1.27.44';
-import { memoryContentDigest, mergeMemoryStoresThreeWay } from '../../src/memory-store.js?v=1.27.44';
-import { MemoryPersistenceCoordinator } from '../../src/persistence.js?v=1.27.44';
-import { promptHistoryFloor } from '../../src/history-handoff.js?v=1.27.44';
+import { getSummaryEntries } from '../../src/opening-source.js?v=1.27.45';
+import { memoryContentDigest, mergeMemoryStoresThreeWay } from '../../src/memory-store.js?v=1.27.45';
+import { MemoryPersistenceCoordinator } from '../../src/persistence.js?v=1.27.45';
+import { promptHistoryFloor } from '../../src/history-handoff.js?v=1.27.45';
 
 // Instrumented runs count calls separately; timings from those runs are not used.
 const counted = Boolean(globalThis.__auditCounts);
@@ -92,5 +92,5 @@ for (const floors of [100, 300, 600]) {
         metrics, verifyReadsForTwoUnchangedPolls: remoteReads - readsBefore - (counted ? 1 : 0),
         queueGateHeldMs: 30, queueBlocked: true, counters });
 }
-console.log(JSON.stringify({ baseline: '6bd56f6 / v1.27.44', runtime: process.version, platform: `${os.platform()} ${os.arch()}`,
+console.log(JSON.stringify({ baseline: 'b04f358 / v1.27.44', candidate: 'v1.27.45', runtime: process.version, platform: `${os.platform()} ${os.arch()}`,
     cpu: os.cpus()[0]?.model, instrumented: counted, measuredAt: new Date().toISOString(), rows }, null, 2));

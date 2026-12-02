@@ -1,4 +1,4 @@
-import { getSummaryEntries, displayFloor } from './src/opening-source.js?v=1.27.44';
+import { getSummaryEntries, displayFloor } from './src/opening-source.js?v=1.27.45';
 import {
     chat,
     chat_metadata,
@@ -13,23 +13,23 @@ import {
 } from '../../../../script.js';
 import { extension_settings, getContext } from '../../../extensions.js';
 import { promptManager } from '../../../openai.js';
-import { SummaryApiClient } from './src/api-client.js?v=1.27.44';
-import { ApiCacheAdapterBridge, describeApiConnection } from './src/api-cache-adapter.js?v=1.27.44';
-import { API_KEY_STORAGE_KEY, INJECTION_KEY, INJECTION_MODES, MODULE_ID, normalizeLoadedSettings, normalizeSettings } from './src/defaults.js?v=1.27.44';
-import { CacheDiagnostics, refreshSnapshot, shouldRefreshInjection } from './src/cache-control.js?v=1.27.44';
-import { CacheMemoryInjectionPublisher } from './src/injection-target.js?v=1.27.44';
-import { chatFloorOffset, chatInheritedThrough, getAssistantMessages, trimBranchTimeline, resetBranchNumbering } from './src/utils.js?v=1.27.44';
-import { MemoryStore } from './src/memory-store.js?v=1.27.44';
-import { MemorySummarizer } from './src/summarizer.js?v=1.27.44';
-import { CacheMemoryUI } from './src/ui.js?v=1.27.44';
-import { MemoryPersistenceCoordinator, readSillyTavernRemoteStore } from './src/persistence.js?v=1.27.44';
-import { MemoryServerClient } from './src/memory-server.js?v=1.27.44';
-import { filterCoveredHistory, promptHistoryFloor } from './src/history-handoff.js?v=1.27.44';
-import { chatFileIdentity } from './src/chat-file.js?v=1.27.44';
-import { captureChatFile, chatFileDownload, prepareChatBranch, saveChatBranch } from './src/chat-branch.js?v=1.27.44';
-import { memoryContentDigest } from './src/memory-store.js?v=1.27.44';
-import { BackgroundMemoryTasks } from './src/background-memory.js?v=1.27.44';
-import { hydrateHostChat } from './src/host-chat.js?v=1.27.44';
+import { SummaryApiClient } from './src/api-client.js?v=1.27.45';
+import { ApiCacheAdapterBridge, describeApiConnection } from './src/api-cache-adapter.js?v=1.27.45';
+import { API_KEY_STORAGE_KEY, INJECTION_KEY, INJECTION_MODES, MODULE_ID, normalizeLoadedSettings, normalizeSettings } from './src/defaults.js?v=1.27.45';
+import { CacheDiagnostics, refreshSnapshot, shouldRefreshInjection } from './src/cache-control.js?v=1.27.45';
+import { CacheMemoryInjectionPublisher } from './src/injection-target.js?v=1.27.45';
+import { chatFloorOffset, chatInheritedThrough, getAssistantMessages, trimBranchTimeline, resetBranchNumbering } from './src/utils.js?v=1.27.45';
+import { MemoryStore } from './src/memory-store.js?v=1.27.45';
+import { MemorySummarizer } from './src/summarizer.js?v=1.27.45';
+import { CacheMemoryUI } from './src/ui.js?v=1.27.45';
+import { MemoryPersistenceCoordinator, readSillyTavernRemoteStore } from './src/persistence.js?v=1.27.45';
+import { MemoryServerClient } from './src/memory-server.js?v=1.27.45';
+import { filterCoveredHistory, promptHistoryFloor } from './src/history-handoff.js?v=1.27.45';
+import { chatFileIdentity } from './src/chat-file.js?v=1.27.45';
+import { captureChatFile, chatFileDownload, prepareChatBranch, saveChatBranch } from './src/chat-branch.js?v=1.27.45';
+import { memoryContentDigest } from './src/memory-store.js?v=1.27.45';
+import { BackgroundMemoryTasks } from './src/background-memory.js?v=1.27.45';
+import { hydrateHostChat } from './src/host-chat.js?v=1.27.45';
 
 const LOG_PREFIX = '[Cache Memory]';
 let settings;
@@ -300,10 +300,13 @@ async function refreshChatState({ serverLoaded = false } = {}) {
         }
     }
     store.persistMigration();
-    const changedFloor = store.changedTimelineFloor(chat);
-    if (changedFloor !== null) retireTimeline(changedFloor);
-    store.syncMessages(chat);
-    observedAssistantEntries = new Map(getSummaryEntries(chat).map(entry => [entry.messageIndex, entry]));
+    let entries = store.syncMessages(chat);
+    const changedFloor = store.changedTimelineFloor(chat, entries);
+    if (changedFloor !== null) {
+        retireTimeline(changedFloor);
+        entries = store.syncMessages(chat);
+    }
+    observedAssistantEntries = new Map(entries.map(entry => [entry.messageIndex, entry]));
     if (revision !== refreshRevision || memoryChatId() !== chatId) return;
     const switched = chatId !== activeChatId;
     if (switched) {
@@ -456,10 +459,11 @@ function reconcileMessageSummary(messageIndex) {
     const index = Number(messageIndex);
     if (!Number.isInteger(index) || index < 0) return;
     const previous = observedAssistantEntries.get(index);
-    const entry = getSummaryEntries(chat).find(row => row.messageIndex === index);
+    const entries = getSummaryEntries(chat);
+    const entry = entries.find(row => row.messageIndex === index);
     if (!entry) {
         if (chat[index]?.is_user) {
-            const changedFloor = store.changedTimelineFloor(chat);
+            const changedFloor = store.changedTimelineFloor(chat, entries);
             if (changedFloor !== null) retireTimeline(changedFloor);
         }
         if (previous && !String(chat[index]?.mes ?? '').trim()) {
@@ -473,7 +477,7 @@ function reconcileMessageSummary(messageIndex) {
         || Object.values(store.current().summaries).some(row => row.floor === entry.floor
             && row.sourceContentFingerprint && row.sourceContentFingerprint !== entry.contentFingerprint);
     if (changed) retireTimeline(entry.floor);
-    observedAssistantEntries = new Map(getSummaryEntries(chat).map(row => [row.messageIndex, row]));
+    observedAssistantEntries = new Map((changed ? getSummaryEntries(chat) : entries).map(row => [row.messageIndex, row]));
     ui?.queueMessageRender(); ui?.queueManagerRender();
     if (!settings?.enabled || !settings.autoSummarize || !settings.independentApi
         || entry.isOpening && store.current().autoSummarizeOpening === false) return;
@@ -511,8 +515,8 @@ function bindEvents() {
         schedule(() => refreshChatState({ serverLoaded: true }));
     });
     bindEvent(event_types.CHAT_LOADED, () => schedule(() => refreshChatState({ serverLoaded: true })));
-    bindEvent(event_types.CHARACTER_MESSAGE_RENDERED, () => nextFrame(() => { store.syncMessages(chat); ui?.queueMessageRender(); }));
-    bindEvent(event_types.MORE_MESSAGES_LOADED, () => nextFrame(() => { store.syncMessages(chat); ui?.queueMessageRender(); }));
+    bindEvent(event_types.CHARACTER_MESSAGE_RENDERED, () => nextFrame(() => ui?.queueMessageRender()));
+    bindEvent(event_types.MORE_MESSAGES_LOADED, () => nextFrame(() => ui?.queueMessageRender()));
     bindEvent(event_types.MESSAGE_SWIPED, messageIndex => {
         const index = Number(messageIndex);
         if (!Number.isInteger(index)) return;

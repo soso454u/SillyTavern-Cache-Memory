@@ -1,4 +1,4 @@
-import { getAssistantMessages, messageIdentity, messageContentFingerprint, messageFingerprint } from './utils.js?v=1.27.44';
+import { getAssistantMessages, messageIdentity, messageContentFingerprint, messageFingerprint } from './utils.js?v=1.27.45';
 
 // Opening is an extra source of the first stage, never a permanent prompt block
 // or a renumbering of the existing assistant floors / CP5 / Long50 ranges.
@@ -17,6 +17,19 @@ export function getSummaryEntries(chat) {
     if (!opening || assistants.some(entry => entry.message === opening.message)) return assistants;
     const messageId = messageIdentity(opening.message);
     return [{ ...opening, floor: 0, messageIndex: 0, messageId, sourceMessageKey: messageId, relatedMessageIds: [], isOpening: true }, ...assistants];
+}
+
+// A synchronous view, never a cache across await. Call again after each async
+// boundary to preserve edits, floor changes and source cancellation checks.
+export function captureTimeline(chat) {
+    const entries = getSummaryEntries(chat);
+    const byIndex = new Map(entries.map(entry => [entry.messageIndex, entry]));
+    const signature = JSON.stringify([
+        chat.map((message, index) => [message.is_user === true, message.is_system === true,
+            byIndex.get(index)?.fingerprint ?? messageFingerprint(message)]),
+        entries.filter(entry => !entry.isOpening).map(({ messageId, floor, fingerprint }) => [messageId, floor, fingerprint]),
+    ]);
+    return { chat, entries, signature };
 }
 
 export function displayFloor(chat, floor) {

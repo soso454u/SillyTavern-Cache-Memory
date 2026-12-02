@@ -1,7 +1,7 @@
-import { LocalMemoryStorage } from './local-memory-storage.js?v=1.27.44';
-import { aggregateVersion, summaryVersion, memoryContentDigest, mergeForCurrentChat, mergeMemoryStoresSafely, normalizeStore } from './memory-store.js?v=1.27.44';
-import { retryOperation, waitForRetry } from './retry.js?v=1.27.44';
-import { chatFileIdentity, memoryFromChatFile } from './chat-file.js?v=1.27.44';
+import { LocalMemoryStorage } from './local-memory-storage.js?v=1.27.45';
+import { aggregateVersion, summaryVersion, memoryContentDigest, mergeForCurrentChat, mergeMemoryStoresSafely, normalizeStore } from './memory-store.js?v=1.27.45';
+import { retryOperation, waitForRetry } from './retry.js?v=1.27.45';
+import { chatFileIdentity, memoryFromChatFile } from './chat-file.js?v=1.27.45';
 
 export const MEMORY_SAVE_STATES = Object.freeze({
     PENDING: 'pending',
@@ -462,7 +462,6 @@ export class MemoryPersistenceCoordinator {
             }
             const remote = normalizeStore(clone(record.store), id);
             remote.sync.revision = Number(record.revision || 0);
-            const remoteDigest = memoryContentDigest(remote);
             // A populated metadata copy may contain records absent from the optional
             // server store (e.g. an older device still using native persistence).
             const local = normalizeStore(clone(loadedValue), id);

@@ -1,20 +1,20 @@
-import { CHARACTER_TABLES, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.44';
-import { applyUITheme } from './ui-theme.js?v=1.27.44';
-import { stageStartLabel, getSummaryEntries, displayFloor, sourceFloor } from './opening-source.js?v=1.27.44';
-import { generationPrompt } from './generation-prompts.js?v=1.27.44';
-import { bindDialogViewport, lockDialogSize, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.44';
-import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.44';
-import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.44';
-import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.44';
-import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.44';
-import { collectKeepItems, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.44';
-import { buildStructuredSummary } from './summary-format.js?v=1.27.44';
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.44';
-import { parseFloorSummary } from './summarizer.js?v=1.27.44';
-import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.44';
+import { CHARACTER_TABLES, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.45';
+import { applyUITheme } from './ui-theme.js?v=1.27.45';
+import { stageStartLabel, getSummaryEntries, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.45';
+import { generationPrompt } from './generation-prompts.js?v=1.27.45';
+import { bindDialogViewport, lockDialogSize, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.45';
+import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.45';
+import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.45';
+import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.45';
+import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.45';
+import { collectKeepItems, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.45';
+import { buildStructuredSummary } from './summary-format.js?v=1.27.45';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.45';
+import { parseFloorSummary } from './summarizer.js?v=1.27.45';
+import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.45';
 
-import { memoryHealth, summaryForEntry, summaryVersion, currentSummaryHealth, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.44';
-import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.44';
+import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, currentSummaryHealth, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.45';
+import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.45';
 
 const STYLE_ID = 'cache-memory-parent-style';
 const OWNER_KEY = '__cacheMemoryUIOwner';
@@ -76,8 +76,9 @@ export function estimateTokenCount(value) {
 
 // Diagnostics only. Matching source fingerprints cannot prove factual fidelity.
 export function summarySourceAudit(store, assistants) {
+    const { byFloor } = indexSummaries(store);
     return (assistants ?? []).map(entry => {
-        const record = summaryForEntry(store, entry);
+        const record = summaryForEntry(store, entry, byFloor);
         let status = 'matched', label = '正文版本一致';
         if (!record) { status = 'missing'; label = '没有已保存摘要'; }
         else if (record.status === 'failed') { status = 'failed'; label = '摘要生成失败'; }
@@ -106,13 +107,13 @@ function compactRanges(ranges) {
     return `${labels.join('、')}${ranges.length > labels.length ? ` 等 ${ranges.length} 段` : ''}`;
 }
 
-export function summaryHealthDetails(store, assistants) {
+export function summaryHealthDetails(store, assistants, byFloor = indexSummaries(store).byFloor) {
     const summaries = store?.summaries && typeof store.summaries === 'object' ? store.summaries : {};
     const entries = Array.isArray(assistants) ? assistants : [];
     const matched = new Set();
     const details = [];
     for (const entry of entries) {
-        const record = summaryForEntry(store, entry);
+        const record = summaryForEntry(store, entry, byFloor);
         if (record) matched.add(record);
         const health = currentSummaryHealth(record, entry);
         if (health.code !== 'valid') details.push({ floor: entry.floor, messageId: entry.messageId, isOpening: Boolean(entry.isOpening),
@@ -151,11 +152,12 @@ export function memoryOverviewStats(store, assistants, settings) {
     const latestFloor = Math.max(entries.at(-1)?.floor ?? 0, ...checkpoints.map(row => row.endFloor), ...longMemories.map(row => row.endFloor), 0);
     const checkpointRanges = completedRanges(latestFloor, checkpointInterval);
     const longRanges = completedRanges(latestFloor, longMemoryInterval);
-    const summaryDetails = summaryHealthDetails(safeStore, entries);
+    const { byFloor } = indexSummaries(safeStore);
+    const summaryDetails = summaryHealthDetails(safeStore, entries, byFloor);
     const currentIssues = summaryDetails.filter(item => item.current);
-    const usableSummaries = entries.filter(entry => currentSummaryHealth(summaryForEntry(safeStore, entry), entry).code === 'valid');
+    const usableSummaries = entries.filter(entry => currentSummaryHealth(summaryForEntry(safeStore, entry, byFloor), entry).code === 'valid');
     const generatedSummaries = entries.filter(entry => {
-        const row = summaryForEntry(safeStore, entry);
+        const row = summaryForEntry(safeStore, entry, byFloor);
         return isUsableMemory(row);
     });
     const missingCheckpointRanges = checkpointRanges.filter(([start, end]) => !checkpoints.some(item => item.startFloor === start && item.endFloor === end));
@@ -673,7 +675,7 @@ export class CacheMemoryUI {
         this.style = this.doc.createElement('link');
         this.style.id = STYLE_ID;
         this.style.rel = 'stylesheet';
-        this.style.href = new URL('../style.css?v=1.27.44', import.meta.url).href;
+        this.style.href = new URL('../style.css?v=1.27.45', import.meta.url).href;
         this.doc.head.append(this.style);
         this.themeQuery = this.root.matchMedia?.('(prefers-color-scheme: dark)');
         const changeTheme = () => this.applyTheme();
@@ -1678,14 +1680,17 @@ export class CacheMemoryUI {
                 this.messageExpanded.clear();
                 this.messageEditing = null;
             }
-            const entries = new Map(getSummaryEntries(this.getChat()).map(entry => [String(entry.messageIndex), entry]));
+            const sourceChat = this.getChat(), floorOffset = displayFloor(sourceChat, 0);
+            const entries = new Map(getSummaryEntries(sourceChat).map(entry => [String(entry.messageIndex), entry]));
+            const { byFloor, keys } = indexSummaries(store);
+            const versions = new Map();
             for (const message of chat.querySelectorAll('.mes[mesid]')) {
                 const entry = entries.get(message.getAttribute('mesid'));
                 const anchor = message.querySelector('.mes_text');
                 let widget = message.querySelector('.cache-memory-message');
                 if (!entry || !anchor) { widget?.remove(); continue; }
-                const record = summaryForEntry(store, entry);
-                const summaryId = Object.keys(store.summaries).find(id => store.summaries[id] === record) ?? entry.messageId;
+                const record = summaryForEntry(store, entry, byFloor);
+                const summaryId = keys.get(record) ?? entry.messageId;
                 const busy = this.summarizer.isSummarizing(entry.messageId, store.chatId);
                 if (widget && (widget.dataset.messageId !== entry.messageId || widget.dataset.chatId !== store.chatId)) {
                     widget.remove(); widget = null;
@@ -1706,11 +1711,16 @@ export class CacheMemoryUI {
                     }, { signal: this.controller.signal });
                 }
                 const editing = this.messageEditing?.chatId === store.chatId && this.messageEditing.messageId === entry.messageId;
-                const version = JSON.stringify([record ? summaryVersion(record) : '', record?.status, record?.error, busy, editing]);
+                const shownFloor = entry.floor + floorOffset;
+                // Exact record bytes detect in-place edits without stable-cloning
+                // and hashing every Summary on every render. Nothing is persisted.
+                if (record && !versions.has(record)) versions.set(record, JSON.stringify(record));
+                const version = JSON.stringify([versions.get(record), busy, editing, entry.floor, entry.isOpening,
+                    shownFloor]);
                 if (widget.cacheMemoryVersion !== version) {
-                    const summary = this.element('summary', '', busy ? `第${this.shownFloor(entry.floor)}层记忆 · 正在生成…`
-                        : !record ? `第${this.shownFloor(entry.floor)}层记忆 · 尚未生成`
-                        : record.status === 'failed' ? `第${this.shownFloor(entry.floor)}层记忆 · 生成失败` : `第${this.shownFloor(entry.floor)}层记忆${entry.isOpening ? ' · 开场白' : ''} · ${record.title || '未命名摘要'}`);
+                    const summary = this.element('summary', '', busy ? `第${shownFloor}层记忆 · 正在生成…`
+                        : !record ? `第${shownFloor}层记忆 · 尚未生成`
+                        : record.status === 'failed' ? `第${shownFloor}层记忆 · 生成失败` : `第${shownFloor}层记忆${entry.isOpening ? ' · 开场白' : ''} · ${record.title || '未命名摘要'}`);
                     const body = this.element('div', 'cache-memory-message-body');
                     if (editing) {
                         this.inlineEditor(body, this.summaryEditorFields(this.messageEditing.values, { includeLegacy: false }), 'message');
@@ -1944,6 +1954,28 @@ export class CacheMemoryUI {
             tab.setAttribute('aria-current', active ? 'page' : 'false');
         }
         const content = this.manager.querySelector('[data-manager-content]');
+        // Compare exact presentation inputs, not a mutable Store reference or a
+        // lossy hash. Status/backup controls above remain live on every refresh.
+        const timeline = captureTimeline(this.getChat());
+        const renderKey = JSON.stringify([
+            this.store.current(), this.getSettings(), timeline.signature,
+            chatFloorOffset(timeline.chat), chatInheritedThrough(timeline.chat),
+            timeline.chat.map(message => [message.extra?.type, message.extra?.isSmallSys, Array.isArray(message.extra?.tool_invocations)]),
+            timeline.entries.map(({ messageId, floor, messageIndex, relatedMessageIds, sourceMessageKey, isOpening }) =>
+                [messageId, floor, messageIndex, relatedMessageIds, sourceMessageKey, isOpening]),
+            this.managerView, this.managerState, this.managerEditing,
+            Object.entries(this.managerExpanded).map(([key, values]) => [key, [...values]]),
+            this.keepBatchMode, [...this.keepSelection],
+            this.characterTableView, this.characterTableEntity,
+            this.showSummaryHealthDetails, this.lastMergeReport, this.backfillDraft, this.backfill?.state, this.backfill?.active,
+            this.missingCheckpointState, this.isMissingCheckpointBackfillActive(),
+            this.importingMemory, this.restoringServerMemory, this.uploadingMemory, this.regeneratingLongId,
+            this.summaryAuditVisible, this.summaryAuditFloor, this.summaryAuditSections, this.summaryAuditRun,
+        ]);
+        if (renderKey === this.managerRenderKey && content.firstChild === this.managerRenderedPage && content.firstChild) {
+            this.renderBackfillProgress();
+            return;
+        }
         content.replaceChildren();
         if (this.managerView === 'overview') content.append(this.renderOverview());
         else if (this.managerView === 'summaries') content.append(this.renderSummaryPage());
@@ -1955,6 +1987,8 @@ export class CacheMemoryUI {
         else content.append(this.renderKeepPage());
         this.renderSummaryAudit();
         this.renderBackfillProgress();
+        this.managerRenderKey = renderKey;
+        this.managerRenderedPage = content.firstChild;
     }
 
     renderSummaryAudit() {
@@ -2635,11 +2669,15 @@ export class CacheMemoryUI {
         root.append(controls);
         const store = this.store.current();
         const chat = this.getChat(), entries = getSummaryEntries(chat);
-        let items = entries.map(entry => ({ entry, record: summaryForEntry(store, entry) }));
+        const { byFloor, keys } = indexSummaries(store);
+        let items = entries.map(entry => {
+            const record = summaryForEntry(store, entry, byFloor);
+            return { entry, record, summaryId: keys.get(record) ?? entry.messageId };
+        });
         if (chatFloorOffset(chat) || chatInheritedThrough(chat)) {
             const loadedFloors = new Set(entries.map(entry => entry.floor));
             for (const record of this.store.currentSummaries(chat)) {
-                if (!loadedFloors.has(record.floor)) items.push({ entry: record, record, sourceAvailable: false });
+                if (!loadedFloors.has(record.floor)) items.push({ entry: record, record, summaryId: keys.get(record) ?? record.messageId, sourceAvailable: false });
             }
         }
         items.sort((a, b) => a.entry.floor - b.entry.floor);
@@ -2917,9 +2955,8 @@ export class CacheMemoryUI {
         else appendAggregateReading(this, body, sections);
     }
 
-    summaryCard({ entry, record, sourceAvailable = true }, limit = this.generationSettings().summaryMaxLength) {
-        const summaries = this.store.current().summaries;
-        const summaryId = Object.keys(summaries).find(id => summaries[id] === record) ?? entry.messageId;
+    summaryCard({ entry, record, sourceAvailable = true, summaryId: indexedId }, limit = this.generationSettings().summaryMaxLength) {
+        const summaryId = indexedId ?? indexSummaries(this.store.current()).keys.get(record) ?? entry.messageId;
         const baseStatus = this.statusLabel(record);
         const count = record && record.status !== 'failed' ? [record.title, record.characters, record.event, record.state, record.open, record.quote, record.keep]
             .map(value => String(value ?? '').trim()).filter(Boolean).join('\n').length : 0;
@@ -3963,5 +4000,7 @@ export class CacheMemoryUI {
         this.doc.body.classList.remove('cache-memory-config-open');
         this.config = null;
         this.manager = null;
+        this.managerRenderKey = null;
+        this.managerRenderedPage = null;
     }
 }
