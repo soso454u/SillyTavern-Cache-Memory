@@ -1,8 +1,8 @@
-import { fnv1a } from './utils.js?v=1.27.54';
-import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.54';
-import { storyTimeForEvidence } from './story-metadata.js?v=1.27.54';
-import { isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState } from './active-state.js?v=1.27.54';
-import { isRejectedSummary } from './response-quality.js?v=1.27.54';
+import { fnv1a } from './utils.js?v=1.27.56';
+import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.56';
+import { storyTimeForEvidence } from './story-metadata.js?v=1.27.56';
+import { isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState } from './active-state.js?v=1.27.56';
+import { isRejectedSummary } from './response-quality.js?v=1.27.56';
 
 export const hasAggregateContent = item => Boolean(String(item?.content ?? '').trim() || item?.memoryKind === 'facts' && Array.isArray(item.factUpdates));
 
@@ -46,7 +46,7 @@ export function extractSummaryKeepEntries(item) {
 }
 
 export function collectKeepItems(store, throughFloor = Infinity) {
-    const state = projectActiveState(store, throughFloor, { forMemory: true }).filter(item => !item.needsReview);
+    const state = projectActiveState(store, throughFloor, { forMemory: true }).filter(item => !item.needsReview && !item.previousEra);
     return Object.entries(store?.keepRegistry ?? {}).map(([id, item]) => {
         const latest = state.find(row => row.sourceFloor > (Number(item.sourceFloor) || 0)
             && (isAtomicTrackedEntry(item.text, row) || matchesTrackedHistory(item.text, row)));

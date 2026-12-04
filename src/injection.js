@@ -1,12 +1,12 @@
-import { characterTablesEnabled, selectedTableRecords, CHARACTER_TABLES, tableForRecord } from './character-tables.js?v=1.27.54';
-import { INJECTION_MODES } from './defaults.js?v=1.27.54';
-import { checkpointHistoricalFacts, collectKeepItems, formatKeepItems, formatLongFacts, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.54';
-import { stripStructuredSections } from './summary-format.js?v=1.27.54';
-import { hasLastingResult, isContinuityChange, isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState, reconcileTrackedCheckpoint } from './active-state.js?v=1.27.54';
-import { historyPublicationLimit } from './history-handoff.js?v=1.27.54';
-import { stageStartLabel } from './opening-source.js?v=1.27.54';
-import { summaryStoryBlock } from './summary-source.js?v=1.27.54';
-import { aggregateVersion } from './memory-store.js?v=1.27.54';
+import { characterTablesEnabled, selectedTableRecords, CHARACTER_TABLES, tableForRecord } from './character-tables.js?v=1.27.56';
+import { INJECTION_MODES } from './defaults.js?v=1.27.56';
+import { checkpointHistoricalFacts, collectKeepItems, formatKeepItems, formatLongFacts, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.56';
+import { stripStructuredSections } from './summary-format.js?v=1.27.56';
+import { hasLastingResult, isContinuityChange, isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState, reconcileTrackedCheckpoint } from './active-state.js?v=1.27.56';
+import { historyPublicationLimit } from './history-handoff.js?v=1.27.56';
+import { stageStartLabel } from './opening-source.js?v=1.27.56';
+import { summaryStoryBlock } from './summary-source.js?v=1.27.56';
+import { aggregateVersion } from './memory-store.js?v=1.27.56';
 
 export function memoryReadingRules() { return '历史事件用于继承，不要求重演；当前结果以明确的新证据为准，逐人区分认知，任务完成与奖励领取分别判断。'; }
 
@@ -152,6 +152,17 @@ export function relevantSnapshotRows(store, throughFloor) {
     });
 }
 
+function hasSameNarrativeFact(row, lines) {
+    const value = canonical(row.value).replace(/[。！？]$/u, '');
+    if (value.length < 4) return false;
+    const subject = canonical(row.entity);
+    return lines.some(line => {
+        const fact = line.replace(/^(?:事件|当前状态)[:：]\s*/u, '').replace(/[。！？]$/u, '');
+        const exact = [subject + value, subject + '：' + value, canonical(continuityLine(row))].includes(fact);
+        return exact && !row.condition && row.acquisition !== 'pending';
+    });
+}
+
 // Selection is frozen with the existing publication boundary, never per turn.
 export function tableMemoryInjectionRows(store, through, narrative = '', settings) {
     const current=projectActiveState(store,through);
@@ -164,7 +175,8 @@ export function tableMemoryInjectionRows(store, through, narrative = '', setting
         .filter(row=>row.kind==='thread'||!recent.size||recent.has(row.entity)||(row.actors??[]).some(name=>recent.has(name)))
         .sort((a,b)=>Number(b.kind==='thread')-Number(a.kind==='thread')||(b.sourceFloor||0)-(a.sourceFloor||0)||a.id.localeCompare(b.id))
         .filter(row=>{
-            const key=canonical(`${row.entity} ${row.value}`),value=canonical(row.value);
+            const key = JSON.stringify([row.entity, row.key, row.value, row.condition, row.acquisition].map(canonical));
+            const value = canonical(row.value);
             if(seen.has(key)||value.length>=4&&printed.some(line=>line.includes(canonical(row.entity))&&line.includes(value)
                 &&(!row.condition||line.includes(canonical(row.condition)))
                 &&(row.acquisition!=='pending'||/未领取|尚未领取|未领/.test(line))))return false;
@@ -272,6 +284,9 @@ export function currentInjectionBlocks(store, settings, mode = settings.injectio
             text: `[CHARACTER_TABLES | 截至第${through + floorOffset}层]\n${tables.join('\n')}` });
     }
     const printed = blocks.map(row => row.text).join('\n');
+    const narrativeFacts = blocks.filter(block => block.coversHistory)
+        .map(block => ({ endFloor: block.endFloor, lines: block.text.split(/\n|(?<=[。！？])/u).map(canonical) }));
+    const alreadyWritten = row => narrativeFacts.some(block => block.endFloor >= row.sourceFloor && hasSameNarrativeFact(row, block.lines));
     const seen = new Set(printed.split('\n').map(canonical));
     const uncovered = text => {
         const key = canonical(text);
@@ -300,7 +315,7 @@ export function currentInjectionBlocks(store, settings, mode = settings.injectio
             text: heading + '\n' + lines.map(line => '- ' + line).join('\n') });
     }
     if (!['advanced', 'ensemble'].includes(store.summaryMode) && settings.activeStateEnabled !== false) {
-        const lines = relevantSnapshotRows(store, through).filter(currentTrackedValue)
+        const lines = relevantSnapshotRows(store, through).filter(row => currentTrackedValue(row) && !alreadyWritten(row))
             .map(row => {
                 displayedStates.set(row.id, row);
                 return continuityLine(row) + (row.acquisition === 'pending' ? '（尚未领取）' : '')
@@ -310,7 +325,8 @@ export function currentInjectionBlocks(store, settings, mode = settings.injectio
             text: `[TRACKED_STATE | 截至第${through + floorOffset}层]\n${lines.map(line => '- ' + line).join('\n')}` });
     }
     const tableIds = characterTablesEnabled(store,settings) ? new Set(tracked.filter(row=>!isContinuityChange(row)).map(row=>row.id)) : new Set();
-    const facts = projection.facts.filter(row=>!row.stateId||!tableIds.has(row.stateId))
+    const oldEraIds = new Set(tracked.filter(row => row.previousEra).map(row => row.id));
+    const facts = projection.facts.filter(row => !row.stateId || (!tableIds.has(row.stateId) && !oldEraIds.has(row.stateId)))
         .filter(row => row.status === 'active'
         || row.status === 'superseded' && /(?:永久|不可逆|终身|失去.{0,8}(?:右臂|左臂|双腿|视力)|摧毁|重大损失|重大债务)/u.test(row.text))
         .filter(fact => {
@@ -326,7 +342,7 @@ export function currentInjectionBlocks(store, settings, mode = settings.injectio
         for (const text of checkpointHistoricalFacts(store, through, printed)) if (uncovered(text)) facts.push('- ' + text);
         // Preserve lasting settlement results once when separating legacy CP
         // history from its current fields; ordinary finished actions stay out.
-        for (const row of tracked.filter(row => !row.needsReview && !isTrackedActive(row) && hasLastingResult(row))) {
+        for (const row of tracked.filter(row => !row.previousEra && !row.needsReview && !isTrackedActive(row) && hasLastingResult(row))) {
             const text = `${row.entity} · ${row.key}：${row.value}`;
             if (uncovered(text)) facts.push(`- ${text}（已结束，长期结果）`);
         }

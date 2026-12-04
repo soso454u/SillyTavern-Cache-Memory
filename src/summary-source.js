@@ -1,5 +1,5 @@
-import { fnv1a, isNormalAssistant } from './utils.js?v=1.27.54';
-import { parseStructuredSummary } from './summary-format.js?v=1.27.54';
+import { fnv1a, isNormalAssistant } from './utils.js?v=1.27.56';
+import { parseStructuredSummary } from './summary-format.js?v=1.27.56';
 
 export const SUMMARY_FILTER_MODES = Object.freeze({
     DEFAULT: 'default',
@@ -70,15 +70,21 @@ export function formatSummaryUserSource(source) {
     return source.messages.length ? `\n\n[CURRENT_USER_INPUT]\n${JSON.stringify(source.messages)}` : '';
 }
 
+const timeJumpPrefix = /^(?:(?:(?:时间)?(?:过去了?|转眼(?:就)?过了?))?[零〇一二两三四五六七八九十百\d]+(?:个)?(?:年|月|周|天)(?:过去了?|以后|后)|(?:时间)?(?:过去了?|转眼(?:就)?过了?)[零〇一二两三四五六七八九十百\d]+(?:个)?(?:年|月|周|天)|时间(?:已经)?过去了?(?:很久|许久|很长一段时间)|(?:one|two|three|a|an|\d+) (?:years?|months?|weeks?|days?) (?:later|(?:has |have )?passed))(?=[\s,，。.!！:：]|$)/iu;
+
+export function isLongTimeJump(text) {
+    const prefix = String(text ?? '').trim().match(timeJumpPrefix)?.[0];
+    return Boolean(prefix && /年|很久|许久|很长一段时间|years?\b/iu.test(prefix));
+}
+
 export function timeJumpEvidence(source) {
-    const jump = /^(?:(?:(?:时间)?(?:过去了?|转眼(?:就)?过了?))?[零〇一二两三四五六七八九十百\d]+(?:个)?(?:年|月|周|天)(?:过去了?|以后|后)|(?:时间)?(?:过去了?|转眼(?:就)?过了?)[零〇一二两三四五六七八九十百\d]+(?:个)?(?:年|月|周|天)|(?:one|two|three|a|an|\d+) (?:years?|months?|weeks?|days?) (?:later|(?:has |have )?passed))(?=[\s,，。.!！:：]|$)/iu;
     for (const { text } of source.messages) {
         const line = text.trim().split(/\r?\n/u)[0];
-        if (!jump.test(line)) continue;
+        if (!timeJumpPrefix.test(line)) continue;
         const beforeScene = line.split(/[,，。；;]\s*(?=今天|此刻|眼下|镜头|[Tt]oday\b|[Rr]ight now\b)/u, 1)[0];
         if (beforeScene.length <= 360) return beforeScene;
         const window = beforeScene.slice(0, 360);
-        return window.slice(0, Math.max(window.lastIndexOf('。'), window.lastIndexOf('，'), window.lastIndexOf(';'), window.lastIndexOf('.')) + 1) || line.match(jump)[0];
+        return window.slice(0, Math.max(window.lastIndexOf('。'), window.lastIndexOf('，'), window.lastIndexOf(';'), window.lastIndexOf('.')) + 1) || line.match(timeJumpPrefix)[0];
     }
     return '';
 }

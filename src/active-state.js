@@ -1,10 +1,10 @@
-import { parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.54';
-import { playerCorrectionEvidence } from './summary-source.js?v=1.27.54';
-import { fnv1a } from './utils.js?v=1.27.54';
-import { isRejectedSummary } from './response-quality.js?v=1.27.54';
+import { parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.56';
+import { playerCorrectionEvidence, isLongTimeJump } from './summary-source.js?v=1.27.56';
+import { fnv1a } from './utils.js?v=1.27.56';
+import { isRejectedSummary } from './response-quality.js?v=1.27.56';
 
 export const ACTIVE_THREAD_STATUSES = ['published', 'active', 'ready', 'unclaimed'];
-export const isTrackedActive = item => item?.kind === 'thread' ? ACTIVE_THREAD_STATUSES.includes(item.status) : item?.status === 'active';
+export const isTrackedActive = item => !item?.previousEra && (item?.kind === 'thread' ? ACTIVE_THREAD_STATUSES.includes(item.status) : item?.status === 'active');
 export const isContinuityChange = item => item.kind === 'state' && ['milestone', 'staffing', 'ownership', 'profile'].includes(item.category);
 const clean = value => String(value ?? '').trim();
 const validSummary = item => item && !isRejectedSummary(item) && item.frozen !== false && item.status !== 'failed';
@@ -311,19 +311,30 @@ export function projectActiveState(store, throughFloor = Infinity, { forMemory =
                 replay(change, { sourceId: event.checkpoint.id, sourceFloor: event.floor, needsReview: false });
         } else replay(event.change, event.source);
     }
-    return [...records.values()];
+    const latestJump = summaries.reduce((floor, row) =>
+        validSummary(row) && isLongTimeJump(row.timelineJump || row.transitionEvidence) ? Math.max(floor, row.floor) : floor, -Infinity);
+    return [...records.values()].map(row => {
+        if (row.sourceFloor >= latestJump || row.manual || !isTrackedActive(row)) return row;
+        const temporaryTask = row.kind === 'thread' && row.lifetime === 'temporary'
+            && !/债务|欠款|借款|欠债|借贷|契约|合同|仍有效|终身|长期/u.test([row.key, row.value, row.condition].join(' '));
+        const datedProfile = row.kind === 'state' && (
+            /^(?:年龄|age)$/iu.test(row.key)
+            || /(?:身份|归属|阵营|组织|affiliation)/iu.test(row.key)
+                && /[零〇一二两三四五六七八九十百\d]+岁|尚未加入|还未加入|还没加入/u.test(row.value));
+        return temporaryTask || datedProfile ? { ...row, previousEra: true } : row;
+    });
 }
 
 export function stateContext(store, throughFloor = Infinity) {
     // Ended tasks are still needed to prevent later summaries reopening them.
     return projectActiveState(store, throughFloor, { forMemory: true }).filter(item => !item.needsReview)
-        .map(({ id, kind, entity, key, value, status, condition, lifetime, acquisition, sourceFloor }) => JSON.stringify({ id, kind, entity, key, value, status, condition, lifetime, acquisition, sourceFloor })).join('\n') || '无';
+        .map(({ id, kind, entity, key, value, status, condition, lifetime, acquisition, sourceFloor, previousEra }) => JSON.stringify({ id, kind, entity, key, value, status, condition, lifetime, acquisition, sourceFloor, ...(previousEra ? { previousEra: true } : {}) })).join('\n') || '无';
 }
 
 export function activeStateVersion(store, throughFloor) {
     return fnv1a(JSON.stringify(projectActiveState(store, throughFloor, { forMemory: true }).sort((a, b) => a.id.localeCompare(b.id))
         .map(item => [item.id, item.entity, item.key, item.value, item.status, item.condition, item.lifetime, item.acquisition, item.needsReview,
-            item.sourceFloor, item.sourceId, item.evidence, item.manual, item.category, item.actors, item.evidenceStartFloor])));
+            item.sourceFloor, item.sourceId, item.evidence, item.manual, item.category, item.actors, item.evidenceStartFloor, item.previousEra || undefined])));
 }
 
 export function trackedLines(store, throughFloor, kind) {
@@ -397,7 +408,7 @@ export function reconcileTrackedCheckpoint(content, store, throughFloor, startFl
         const lines = rows.filter(item => sectionFor(item) === section && isTrackedActive(item)
             && !(item.sourceFloor < startFloor && retained.some(line => matchesTrackedFact({ text: line }, item))))
             .map(item => `- ${item.entity} · ${item.key}：${item.value}${item.acquisition === 'pending' ? '（尚未领取）' : ''}${item.condition ? `；条件：${item.condition}` : ''}`);
-        if (section === 'Current State') lines.push(...rows.filter(item => item.kind === 'thread' && !isTrackedActive(item) && item.acquisition === 'pending')
+        if (section === 'Current State') lines.push(...rows.filter(item => item.kind === 'thread' && !item.previousEra && !isTrackedActive(item) && item.acquisition === 'pending')
             .map(item => `- ${item.entity} · ${item.key}奖励：${item.value}（任务已结束，奖励尚未领取）`));
         if (!existing && !lines.length) continue;
         const replacement = `[${section}]\n${[...retained.filter(line => line.trim() && !/^无[。.]?$/.test(line.trim())), ...lines].join('\n') || '无'}`;
@@ -405,7 +416,7 @@ export function reconcileTrackedCheckpoint(content, store, throughFloor, startFl
     }
     // Keep settlement tombstones in the projection, but never in Open Threads.
     // Ordinary completed actions remain available in their original Summary.
-    const historical = rows.filter(item => (item.kind === 'state' && item.category === 'history' && isTrackedActive(item) || !isTrackedActive(item))
+    const historical = rows.filter(item => !item.previousEra && (item.kind === 'state' && item.category === 'history' && isTrackedActive(item) || !isTrackedActive(item))
         && hasLastingResult(item)).map(item => `- ${item.entity} · ${item.key}：${item.value}${!isTrackedActive(item) ? ` (${item.status}，历史结果)` : ''}`);
     if (historical.length) {
         const marker = /(^|\n)\[Story So Far\]\s*\n([\s\S]*?)(?=\n\[[^\]\n]+\]|$)/u;
@@ -454,7 +465,7 @@ export function omitRepeatedStateLines(content, previous, { omit = true } = {}) 
 }
 
 export function trackedFactUpdates(updates, store, throughFloor, existingFacts = []) {
-    const states = projectActiveState(store, throughFloor, { forMemory: true }).filter(item => item.kind === 'state' && !item.needsReview && item.acquisition !== 'pending'
+    const states = projectActiveState(store, throughFloor, { forMemory: true }).filter(item => item.kind === 'state' && !item.previousEra && !item.needsReview && item.acquisition !== 'pending'
         && (item.lifetime !== 'temporary' || !isTrackedActive(item) && existingFacts.some(fact => fact.status === 'active' && matchesTrackedFact(fact, item)))
         && !existingFacts.some(fact => fact.status === 'active' && fact.floor > item.sourceFloor && matchesTrackedFact(fact, item)));
     return [...updates.filter(update => !states.some(item => matchesTrackedFact(update, item))),

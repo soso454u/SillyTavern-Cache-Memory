@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createEmptyStore } from '../src/memory-store.js';
 import { refreshSnapshot } from '../src/cache-control.js';
-import { buildInjection, memoryReadingRules } from '../src/injection.js';
+import { buildInjection, currentInjectionBlocks, memoryReadingRules } from '../src/injection.js';
 import { normalizeSettings, INJECTION_MODES } from '../src/defaults.js';
-import { stateId } from '../src/active-state.js';
+import { stateId, projectActiveState, isTrackedActive, reconcileTrackedCheckpoint } from '../src/active-state.js';
 
 const skill = { kind: 'state', entity: '主角', key: '洞察', value: 'Lv.2', status: 'active', category: 'skill', lifetime: 'permanent', evidence: '系统确认能力升级' };
 const task = { kind: 'thread', entity: '主角', key: '送信', value: '去旧城送信', status: 'active', evidence: '系统正式发布任务' };
@@ -227,4 +227,45 @@ test('non-strict modes cover CPs by exact Long ranges and retain uncovered gaps 
         assert.match(output, /尚未覆盖的重大历史|后半段长期历史/); assert.match(output, /最新阶段/);
         assert.doesNotMatch(output, /被覆盖的阶段|RECENT_SUMMARY/);
     }
+});
+
+
+test('basic memory retains history and recurring obligations across a long jump without reviving expired context', () => {
+    const store = createEmptyStore('jump');
+    const oldAge = { ...skill, key: '身份', value: '七岁半小和尚，寺中住客', category: 'identity' };
+    const oldEscort = { ...task, key: '陪游与护送', condition: '天黑以前送回', lifetime: 'temporary', acquisition: 'pending' };
+    const debt = { ...task, key: '还清欠款', value: '欠款三十元', lifetime: 'temporary' };
+    const secret = { ...skill, key: '密信', value: '知道密信藏在账册里', category: 'knowledge' };
+    const newAge = { ...skill, key: '年龄', value: '十九岁', category: 'profile', evidence: '主角已经十九岁' };
+    store.summaries.m1 = summary(1, [oldAge, oldEscort, debt, secret]);
+    store.summaries.m6 = { ...summary(6, [newAge]), transitionEvidence: '时间过去了很久，主角已经十九岁。' };
+    store.checkpoints.push(cp(1, '[Stage Story]\n七岁半的主角接受旧城护送，当时欠款三十元。'));
+    const before = structuredClone(store);
+    const rows = projectActiveState(store);
+    const past = rows.find(row => row.key === '陪游与护送');
+    assert.equal(past.status, 'active');
+    assert.equal(past.previousEra, true);
+    assert.equal(isTrackedActive(past), false);
+    assert.equal(isTrackedActive(projectActiveState(store, 5).find(row => row.key === '陪游与护送')), true);
+    const blocks = currentInjectionBlocks(store, normalizeSettings({ injectionMode: 'rolling', recentRawFloors: 3, injectionFloor: 9 }));
+    const current = blocks.filter(block => block.type === 'continuity').map(block => block.text).join('\n');
+    assert.doesNotMatch(current, /七岁半|陪游与护送/);
+    for (const key of ['十九岁', '欠款三十元', '知道密信藏在账册里']) assert.ok(current.includes(key));
+    assert.ok(blocks.some(block => block.coversHistory && block.text.includes('七岁半的主角接受旧城护送')));
+    const legacy = reconcileTrackedCheckpoint('[Open Threads]\n- 主角 · 陪游与护送：去旧城送信', store, 6);
+    assert.doesNotMatch(legacy, /陪游与护送|任务已结束，奖励尚未领取/);
+    assert.deepEqual(store, before);
+});
+
+test('basic injection omits an exact repeated fact while retaining task conditions and distinct knowledge holders', () => {
+    const store = createEmptyStore('dedup');
+    const fact = { ...skill, entity: '守卫', key: '线索', value: '知道账册在塔楼', category: 'knowledge' };
+    const obligation = { ...task, entity: '守卫', value: '接下护送使者', condition: '必须天亮前抵达', acquisition: 'pending' };
+    store.summaries.m1 = summary(1, [fact, { ...fact, entity: '医师' }, obligation]);
+    store.checkpoints.push(cp(1, '[Stage Story]\n守卫知道账册在塔楼。守卫接下护送使者。'));
+    const blocks = currentInjectionBlocks(store, normalizeSettings({ injectionMode: 'checkpoint_boundary' }));
+    const current = blocks.filter(block => block.type === 'continuity').map(block => block.text).join('\n');
+    assert.doesNotMatch(current, /守卫 · 线索/);
+    assert.match(current, /医师 · 线索/);
+    assert.match(current, /尚未领取.*必须天亮前抵达/);
 });

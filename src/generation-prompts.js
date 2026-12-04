@@ -1,6 +1,6 @@
-import { CHARACTER_TABLES, normalizeCharacterTables } from './character-tables.js?v=1.27.54';
-import { DEFAULT_PROMPTS, withGlobalPrompt, NORMAL_SUMMARY_LENGTH_RULES } from './defaults.js?v=1.27.54';
-import { STATE_EXTRACTION_RULES } from './active-state.js?v=1.27.54';
+import { CHARACTER_TABLES, normalizeCharacterTables } from './character-tables.js?v=1.27.56';
+import { DEFAULT_PROMPTS, withGlobalPrompt, NORMAL_SUMMARY_LENGTH_RULES } from './defaults.js?v=1.27.56';
+import { STATE_EXTRACTION_RULES } from './active-state.js?v=1.27.56';
 
 const DELTA_SCHEMA = STATE_EXTRACTION_RULES.replace(
     '沿用 Summary 的 Open 和 State 叙述，在最后可附 [Changes]，值为 JSON 数组，无变化写 []。',
@@ -41,11 +41,11 @@ const CHARACTER_MEMORY_RULES = '\n【人物连续性】保留明确的长期特�
 const CONTINUITY_CHANGES = `
 以下事实沿用 [Changes] 增量数组，category 按含义选择。已确认的当前值或历史节点用 active，明确失效的当前值用 expired。
 - 人物关键资料：正文或玩家设定明确给出的性别、年龄、身份、种族、外貌、性格与能力按人物分别记录，key 使用稳定字段名（性别、年龄、身份、外貌、性格等）。性别不得由名字、代词、衣着、职业或亲属称呼推断；未知不猜，已确认值不因后文误用代词被替换。关键资料不因 NPC 暂时退场被删除。每个值必须有该人物的明确证据。
-- profile：人物年龄、长期居住、语言能力、明确形成的性格或康复进展，用姓名和稳定字段分别记录。时间跳跃时优先核对用户新设定及正文给出的变化；只记明确年龄，集体长了一岁可保留原设定，未知人物年龄不自行计算。
+- profile：人物年龄、长期居住、语言能力、明确形成的性格或康复进展，用姓名和稳定字段分别记录。时间跳跃时优先核对用户新设定及正文给出的变化；只记明确年龄，集体长了一岁可保留原设定，未知人物年龄不自行计算。基础摘要同样记录明确的新年龄、别名对应、现有阵营、身份及关键关系改变；别名归属不明时不合并，已有同一字段复用其 ID。经过很久的旧短期任务只保留历史，未交代结算时不得写成完成、失败或奖励已领取。
 - milestone：重要的已完成经历（例如首次完整叫出亲属称呼、重要物品已试穿）使用独立稳定 key。历史节点只记已发生的动作和结果；普通用品组装、待取、未开机等临时进度留在剧情。
 - staffing：总数用家庭或组织为 entity，key 固定为职责加实际字段（如“育儿嫂·实际到岗”）。个人用完整姓名为 entity、用“任职·职责”为 key，明确到岗、实际入住或离职后更新。计划和签约人数留在事件中。
 - ownership：确实影响后续的归属，用同一件物品为 entity、用“归属”为 key；只在明确取得、转让或归还后更新。借用或代管不代表所有权转移。
-只输出新确认或真实变化。CURRENT_TRACKED_STATE 是已知背景，不能当本层证据。`;
+只输出新确认或真实变化。CURRENT_TRACKED_STATE 是已知背景，不能当本层证据。previousEra:true 表示旧阶段记录，只用于历史或有证据的后续核对。`;
 
 // A single short story contract. Optional table deltas share the same existing
 // Summary response and are parsed into stateChanges, never shown as story prose.
@@ -78,7 +78,7 @@ ${tables.characters ? '【出场登记】本层实际参与场景的每位人物
     }
     // The aggregate still writes its normal story, with only a small delta.
     const continuity = prompt === DEFAULT_PROMPTS[stage] ? `\n${CONTINUITY_SOURCE_RULES}
-把同一事件的动作、回应和结果放在同一条。只在新近发生或对解释本段因果有用时提到已确认的事实；事实增量已单独保存，勿在额外档案重复列出。区分历史上的人数与当前到岗结果，不把早期数字写成当前。` : '';
+把同一事件的动作、回应和结果放在同一条。压缩前逐项核对关键因果、明确承诺及条件、未归还或未领取的结果、身份与关系转折、谁知道或隐瞒什么；不同人物的认知和不同时间的结果不可按主题合并。只在新近发生或对解释本段因果有用时提到已确认的事实；事实增量已单独保存，勿在额外档案重复列出。区分历史上的人数与当前到岗结果，不把早期数字写成当前。` : '';
     const source = stage === 'longMemory'
         ? '优先引用 NEW_SUMMARIES 的 Event、State、Open 或 TURN_FACTS，source 填数字楼层。楼层摘要没有该事实时，可引用 CHECKPOINT_STATE 中的对应阶段，source 填其 Checkpoint ID。阶段来源时间只能确定到区间，若与同区间更精确的楼层状态冲突，保留待核对。'
         : '只引用本段 NEW_SUMMARIES 的 Event、State、Open 或 TURN_FACTS，source 填数字楼层。';

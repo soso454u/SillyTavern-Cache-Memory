@@ -1,6 +1,6 @@
-import { normalizeStore, STORE_VERSION, mergeMemoryStores, applyMemoryTombstones } from './memory-store.js?v=1.27.54';
-import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.54';
-import { projectLongFacts } from './continuity.js?v=1.27.54';
+import { normalizeStore, STORE_VERSION, mergeMemoryStores, applyMemoryTombstones } from './memory-store.js?v=1.27.56';
+import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.56';
+import { projectLongFacts } from './continuity.js?v=1.27.56';
 
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 export function inspectMemoryImport(data, chatId, { assistants = [] } = {}) {

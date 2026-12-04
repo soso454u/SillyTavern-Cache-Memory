@@ -1,9 +1,9 @@
-import { getSummaryEntries } from './opening-source.js?v=1.27.54';
-import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.54';
-import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.54';
-import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.54';
-import { isRejectedSummary } from './response-quality.js?v=1.27.54';
-import { summaryUserSource } from './summary-source.js?v=1.27.54';
+import { getSummaryEntries } from './opening-source.js?v=1.27.56';
+import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.56';
+import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.56';
+import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.56';
+import { isRejectedSummary } from './response-quality.js?v=1.27.56';
+import { summaryUserSource, timeJumpEvidence, isLongTimeJump } from './summary-source.js?v=1.27.56';
 
 export const STORE_VERSION = 6;
 const completeSummaryIndexes = new WeakSet();
@@ -320,13 +320,12 @@ export class MemoryStore {
             || item.floor === entry.floor && (item.messageIndex === entry.messageIndex || summaryMatchesEntry(item, entry)));
     }
 
-    currentSummaries(chat) {
+    currentSummaries(chat, entries = getSummaryEntries(chat)) {
         const store = this.current(), byFloor = new Map();
         for (const item of Object.values(store.summaries)) {
             const rows = byFloor.get(item.floor) ?? [];
             rows.push(item); byFloor.set(item.floor, rows);
         }
-        const entries = getSummaryEntries(chat);
         const records = entries.flatMap(entry => {
             const record = this.getSummaryForEntry(entry, store, byFloor);
             return isUsableMemory(record) ? [record] : [];
@@ -373,7 +372,21 @@ export class MemoryStore {
     effectiveStore(chat) {
         const store = this.current(), byFloor = new Map();
         for (const item of Object.values(store.summaries).filter(isUsableMemory).sort((a, b) => String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')) || String(a.messageId).localeCompare(String(b.messageId)))) byFloor.set(item.floor, item);
-        for (const item of this.currentSummaries(chat)) byFloor.set(item.floor, item);
+        const entries = getSummaryEntries(chat);
+        const byEntryFloor = new Map(entries.map(entry => [entry.floor, entry]));
+        for (const item of this.currentSummaries(chat, entries)) {
+            const entry = byEntryFloor.get(item.floor);
+            // Recover legacy jumps only when the saved summary still matches both sides of this turn.
+            let record = item;
+            if (!isLongTimeJump(item.transitionEvidence) && entry && summaryMatchesEntry(item, entry) && item.userSourceFingerprint) {
+                const userSource = summaryUserSource(chat, entry);
+                if (userSource.fingerprint === item.userSourceFingerprint) {
+                    const jump = timeJumpEvidence(userSource);
+                    if (isLongTimeJump(jump)) record = { ...item, timelineJump: jump };
+                }
+            }
+            byFloor.set(record.floor, record);
+        }
         // One Summary per floor is a read-only selection. CP, Long, KEEP and
         // manual state remain usable regardless of historical source flags.
         return { ...store, summaries: Object.fromEntries([...byFloor.values()].map(item => [item.messageId, item])) };
