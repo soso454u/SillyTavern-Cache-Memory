@@ -1,7 +1,7 @@
-import { characterCardSources, characterCardFields, CHARACTER_COLUMNS } from './character-tables.js?v=1.27.49';
-import { chatFileIdentity } from './chat-file.js?v=1.27.49';
-import { stateId } from './active-state.js?v=1.27.49';
-import { fnv1a } from './utils.js?v=1.27.49';
+import { characterCardSources, characterCardFields, CHARACTER_COLUMNS } from './character-tables.js?v=1.27.50';
+import { chatFileIdentity } from './chat-file.js?v=1.27.50';
+import { stateId } from './active-state.js?v=1.27.50';
+import { fnv1a } from './utils.js?v=1.27.50';
 
 const text = value => typeof value === 'string' ? value.trim() : '';
 const enabled = row => row && row.disable !== true && row.disabled !== true && row.enabled !== false;
@@ -87,9 +87,33 @@ export async function readBoundCharacterSources({ getContext, loadHost }) {
 }
 
 export function structuredReferenceRows(references) {
-    return references.flatMap(source => characterCardFields([{ name: source.kind === 'character-card' ? source.title : '', description: source.text }])
-        .filter(row => row.entity).map(row => ({ ...row, id: stateId(row), referenceId: source.id,
-            referenceLabel: source.label, evidenceOrigin: source.kind })));
+    return references.flatMap(source => {
+        const title = source.title.replace(/^(?:【人物】|\[人物\]|人物\s*[:：])\s*/u, '').trim();
+        const name = source.kind === 'character-card' || title !== source.title
+            || (source.names?.includes(title) && !/规则|系统|任务|场景|设定集/u.test(title)) ? title : '';
+        let body = source.text.replace(/\*\*/gu, '').replace(/^\s*\|\s*(姓名|性别|年龄|身份|职业|外貌|性格)\s*\|\s*([^|]+)\|?\s*$/gmu,'$1：$2').replace(/[,，;；](?=\s*(?:性别|年龄|身份|职业|外貌|性格|能力|技能)\s*[:：])/gu, '\n');
+        try {
+            const data = JSON.parse(source.text);
+            if (data && !Array.isArray(data) && typeof data === 'object') body += '\n' + Object.entries(data)
+                .filter(([, value]) => typeof value === 'string' || typeof value === 'number').map(([key, value]) => `${({name:'姓名',gender:'性别',age:'年龄',appearance:'外貌',personality:'性格',occupation:'职业',skills:'能力'})[key] || key}：${value}`).join('\n');
+        } catch { /* Prose and tagged cards need no JSON parser. */ }
+        const rows = characterCardFields([{ name, description: body }]);
+        const add = (key, value, evidence) => { if (name && value && !rows.some(row => row.entity === name && row.key === key)) rows.push({kind:'state',entity:name,key,value,evidence,category:'identity',status:'active',lifetime:'permanent'}); };
+        const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (name) {
+            const sentence = source.text.match(new RegExp(`${escaped}[^。！？\\n]{0,160}`, 'u'))?.[0];
+            if (sentence) {
+                if(!/的|哥哥|弟弟|姐姐|妹妹|师父|师傅|父亲|母亲/u.test(sentence.split(/岁/u)[0]))add('年龄', sentence.match(/([\d零〇一二两三四五六七八九十百]+岁(?:半)?)/u)?.[1], sentence);
+                const gender=sentence.match(new RegExp(`^${escaped}(?:是|为)(?:一[名个位])?(男性|女性|男孩|女孩|男人|女人)|^${escaped}\\s*[,，]\\s*(男|女)(?=[,，\\s])`,'u'));
+                if(gender)add('性别', /女/u.test(gender[1]||gender[2])?'女':'男',gender[0]);
+            }
+            for (const [key, pattern] of [['外貌', /外貌(?:是|为|[:：])\s*([^。；，\n]+)/u], ['性格', /性格(?:是|为|[:：])?\s*([^。；，\n]+)/u]]) {
+                const match = source.text.match(pattern); if (match) add(key, match[1], match[0]);
+            }
+        }
+        return rows.filter(row => row.entity).map(row => ({ ...row, id: stateId(row), referenceId: source.id,
+            referenceLabel: source.label, evidenceOrigin: source.kind, displayOnly: true }));
+    });
 }
 
 export const CHARACTER_REFERENCE_RULES = `

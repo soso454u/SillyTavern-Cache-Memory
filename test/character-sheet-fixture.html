@@ -13,11 +13,11 @@ const references = worldReferences([{world:'合成人物书',uid:1,comment:'阿�
 {world:'合成人物书',uid:2,comment:'陆衡',key:['陆衡'],constant:false,content:'姓名：陆衡\n性别：男\n年龄：27岁\n身份：城门守卫\n性格：认真寡言'}]);
 const chat = [{name:'医师',mes:'医师与守卫在城门交还药箱。',gen_started:'fixture-g1'}];
 const data = {cache_memory:createEmptyStore('character-sheet-fixture')}; data.cache_memory.summaryMode='advanced';
-const settings = normalizeSettings(); let writes=0,calls=0;
+const settings = normalizeSettings({characterTables:{characters:true,relationships:true,knowledge:true,tasks:true}}); let writes=0,calls=0;
 const store = new MemoryStore({getChatId:()=> 'character-sheet-fixture',getMetadata:()=> data,saveMetadata(){writes++;}});
 const entry = getAssistantMessages(chat)[0];
 store.addSummary({...entry,event:'医师与守卫在城门交还药箱。',status:'frozen',frozen:true,sourceFingerprint:entry.fingerprint,sourceContentFingerprint:entry.contentFingerprint,
-stateChanges:[{kind:'state',entity:'阿岚',key:'身份',value:'旧城医师',category:'identity',status:'active',lifetime:'permanent'}, {kind:'state',entity:'帕子',key:'归属',value:'放在药箱中',category:'item',status:'active'}].map(row=>({...row,id:stateId(row),evidence:'医师与守卫在城门交还药箱。'}))});
+stateChanges:[{kind:'state',entity:'阿岚',key:'身份',value:'旧城医师',category:'identity',status:'active',lifetime:'permanent'}, {kind:'state',entity:'阿岚',key:'年龄',value:'二十岁',category:'identity',status:'active',lifetime:'permanent'}, {kind:'thread',entity:'陆衡',key:'护送',value:'正在护送医师',category:'task',status:'active',condition:'抵达城门'}, {kind:'state',entity:'阿岚',key:'与陆衡关系',value:'同行伙伴',category:'relationship',status:'active'}, {kind:'state',entity:'陆衡',key:'密道',value:'尚不知道入口',category:'knowledge',status:'active'}, {kind:'state',entity:'帕子',key:'归属',value:'放在药箱中',category:'item',status:'active'}].map(row=>({...row,id:stateId(row),evidence:'医师与守卫在城门交还药箱。'}))});
 store.current().injectionSnapshot={value:'原冻结边界字节',blocks:[]}; writes=0;
 const apiClient={complete:async()=>{calls++;return {content:JSON.stringify([
 {kind:'state',entity:'阿岚',key:'性别',value:'女性',confirmed:true,referenceId:references[0].id,evidence:'阿岚是一名女性医师'},

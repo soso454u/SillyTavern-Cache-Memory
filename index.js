@@ -1,4 +1,4 @@
-import { getSummaryEntries, getSummaryEntryAt, displayFloor } from './src/opening-source.js?v=1.27.49';
+import { getSummaryEntries, getSummaryEntryAt, displayFloor } from './src/opening-source.js?v=1.27.50';
 import {
     chat,
     chat_metadata,
@@ -13,26 +13,27 @@ import {
 } from '../../../../script.js';
 import { extension_settings, getContext } from '../../../extensions.js';
 import { promptManager } from '../../../openai.js';
-import { SummaryApiClient } from './src/api-client.js?v=1.27.49';
-import { ApiCacheAdapterBridge, describeApiConnection } from './src/api-cache-adapter.js?v=1.27.49';
-import { API_KEY_STORAGE_KEY, INJECTION_KEY, INJECTION_MODES, MODULE_ID, normalizeLoadedSettings, normalizeSettings } from './src/defaults.js?v=1.27.49';
-import { CacheDiagnostics, refreshSnapshot, shouldRefreshInjection } from './src/cache-control.js?v=1.27.49';
-import { CacheMemoryInjectionPublisher } from './src/injection-target.js?v=1.27.49';
-import { chatFloorOffset, chatInheritedThrough, getAssistantMessages, trimBranchTimeline, resetBranchNumbering } from './src/utils.js?v=1.27.49';
-import { MemoryStore } from './src/memory-store.js?v=1.27.49';
-import { MemorySummarizer } from './src/summarizer.js?v=1.27.49';
-import { CacheMemoryUI } from './src/ui.js?v=1.27.49';
-import { createMemoryVerificationScheduler, MemoryPersistenceCoordinator, readSillyTavernRemoteStore } from './src/persistence.js?v=1.27.49';
-import { MemoryServerClient } from './src/memory-server.js?v=1.27.49';
-import { filterCoveredHistory, promptHistoryFloor } from './src/history-handoff.js?v=1.27.49';
-import { chatFileIdentity } from './src/chat-file.js?v=1.27.49';
-import { captureChatFile, chatFileDownload, prepareChatBranch, saveChatBranch } from './src/chat-branch.js?v=1.27.49';
-import { memoryContentDigest } from './src/memory-store.js?v=1.27.49';
-import { BackgroundMemoryTasks } from './src/background-memory.js?v=1.27.49';
-import { hydrateHostChat, saveHostMetadata, hostMessageIndex } from './src/host-chat.js?v=1.27.49';
-import { summaryUserSource } from './src/summary-source.js?v=1.27.49';
-import { characterCardSources, normalizeCharacterTables, characterTablesEnabled } from './src/character-tables.js?v=1.27.49';
-import { CharacterReferenceTracker, cardReferences, readBoundCharacterSources } from './src/character-sources.js?v=1.27.49';
+import { SummaryApiClient } from './src/api-client.js?v=1.27.50';
+import { ApiCacheAdapterBridge, describeApiConnection } from './src/api-cache-adapter.js?v=1.27.50';
+import { API_KEY_STORAGE_KEY, INJECTION_KEY, INJECTION_MODES, MODULE_ID, normalizeLoadedSettings, normalizeSettings } from './src/defaults.js?v=1.27.50';
+import { CacheDiagnostics, refreshSnapshot, shouldRefreshInjection } from './src/cache-control.js?v=1.27.50';
+import { CacheMemoryInjectionPublisher } from './src/injection-target.js?v=1.27.50';
+import { chatFloorOffset, chatInheritedThrough, getAssistantMessages, trimBranchTimeline, resetBranchNumbering } from './src/utils.js?v=1.27.50';
+import { MemoryStore } from './src/memory-store.js?v=1.27.50';
+import { MemorySummarizer } from './src/summarizer.js?v=1.27.50';
+import { CacheMemoryUI } from './src/ui.js?v=1.27.50';
+import { createMemoryVerificationScheduler, MemoryPersistenceCoordinator, readSillyTavernRemoteStore } from './src/persistence.js?v=1.27.50';
+import { MemoryServerClient } from './src/memory-server.js?v=1.27.50';
+import { filterCoveredHistory, promptHistoryFloor } from './src/history-handoff.js?v=1.27.50';
+import { chatFileIdentity } from './src/chat-file.js?v=1.27.50';
+import { captureChatFile, chatFileDownload, prepareChatBranch, saveChatBranch } from './src/chat-branch.js?v=1.27.50';
+import { memoryContentDigest } from './src/memory-store.js?v=1.27.50';
+import { BackgroundMemoryTasks } from './src/background-memory.js?v=1.27.50';
+import { hydrateHostChat, saveHostMetadata, hostMessageIndex } from './src/host-chat.js?v=1.27.50';
+import { summaryUserSource } from './src/summary-source.js?v=1.27.50';
+import { characterCardSources, normalizeCharacterTables, characterTablesEnabled } from './src/character-tables.js?v=1.27.50';
+import { CharacterReferenceTracker, cardReferences, readBoundCharacterSources, structuredReferenceRows } from './src/character-sources.js?v=1.27.50';
+import { referenceSafeSnapshot } from './src/injection.js?v=1.27.50';
 
 const LOG_PREFIX = '[Cache Memory]';
 let settings;
@@ -275,6 +276,7 @@ function updateInjection(reason = 'manual edit', injectionFloor = promptHistoryF
     const current = store.current();
     const sourceStore = store.effectiveStore(chat);
     const result = refreshSnapshot(current, { ...settings, injectionFloor, inheritedThrough: chatInheritedThrough(chat),
+        sourceOnlyFacts: structuredReferenceRows(activeCharacterReferences()),
         summaryFloorOffset: displayFloor(chat, 0) }, reason, sourceStore);
     // Publish this format migration once through the existing confirmed save
     // queue; ordinary reloads still never upload an unchanged window snapshot.
@@ -419,6 +421,7 @@ async function prepareInjection() {
 }
 
 function applyHistorySelection(coreChat, type, snapshot, publishedValue, summaries, completion) {
+    if (snapshot) snapshot = referenceSafeSnapshot(snapshot, store.current(), structuredReferenceRows(activeCharacterReferences()));
     const result = filterCoveredHistory(coreChat, chat, snapshot, publishedValue, {
         type, summaries, historyHandoff: settings.historyHandoff, lastUserOnly: settings.lastUserOnly,
         injectionMode: settings.injectionMode, recentRawFloors: settings.recentRawFloors,
@@ -630,7 +633,7 @@ function bindEvents() {
         schedule(() => refreshChatState({ serverLoaded: true }));
     });
     bindEvent(event_types.WORLD_INFO_ACTIVATED, entries => {
-        if (!settings?.enabled || !characterTablesEnabled(chat_metadata.cache_memory, settings) || !normalizeCharacterTables(settings.characterTables).characters) return;
+        if (!settings?.enabled || !characterTablesEnabled(chat_metadata.cache_memory, settings) || !Object.values(normalizeCharacterTables(settings.characterTables)).some(Boolean)) return;
         if (characterReferences.activate(memoryChatId(), entries) && ui?.managerView === 'tables') ui.queueManagerRender();
     });
     for (const name of new Set([event_types.WORLDINFO_UPDATED, event_types.WORLDINFO_SETTINGS_UPDATED])) bindEvent(name, () => {

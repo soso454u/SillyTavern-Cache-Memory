@@ -19,40 +19,23 @@ class Element {
 const contents = node => [node.textContent, ...node.children.map(contents)].join(' ');
 const descendants = node => [node, ...node.children.flatMap(descendants)];
 
-test('all four tables have independent view buttons and counts; browsing unselected tables works with tables disabled and changes no memory/settings', async () => {
-    const data = createEmptyStore('a'), settings = normalizeSettings({ characterTables: { characters: false, knowledge: false, relationships: false, tasks: true } });
-    const changes = [
-        { kind: 'state', entity: '医师', key: '身份', value: '守卫的姐姐', category: 'identity' },
-        { kind: 'state', entity: '医师', key: '密道', value: '医师知道密道，守卫不知道', category: 'knowledge' },
-        { kind: 'thread', entity: '守卫', key: '护送', value: '先护送村民', category: 'task' },
-    ].map(row => ({ ...row, status: 'active', lifetime: 'permanent', id: stateId(row), evidence: '有效原文证据' }));
-    data.summaries.m1 = { messageId: 'm1', floor: 1, event: '医师与守卫交谈', status: 'frozen', stateChanges: changes };
-    data.injectionSnapshot = { value: '冻结内容保持', blocks: [] };
-    const before = structuredClone(data), beforeSettings = structuredClone(settings);
-    const ui = Object.assign(Object.create(CacheMemoryUI.prototype), {
-        element: (tag, _class, text) => new Element(tag, text), controller: new AbortController(), getSettings: () => settings,
-        getChat: () => [], store: { current: () => data, effectiveStore: () => data },
-        renderManager() { this.rendered = this.renderCharacterTablesPage(); },
-        updateSettings() { assert.fail('view cannot change preferences'); }, updateInjection() { assert.fail('view cannot publish a snapshot'); },
-    });
-    ui.renderManager();
-    assert.match(contents(ui.rendered), /性别[\s\S]*年龄[\s\S]*身份[\s\S]*外貌[\s\S]*性格/);
-    assert.match(contents(ui.rendered), /未记录 \/ 未知/);
-    assert.equal(descendants(ui.rendered).filter(node => node.dataset.viewCharacterTable).length, 4);
-    assert.match(contents(ui.rendered), /守卫的姐姐/); assert.doesNotMatch(contents(ui.rendered), /医师知道密道，守卫不知道/);
-    await ui.handleManagerClick({ target: { closest: selector => selector === '[data-view-character-table]' ? { dataset: { viewCharacterTable: 'knowledge' } } : null } });
-    assert.equal(ui.characterTableView, 'knowledge'); assert.match(contents(ui.rendered), /医师知道密道，守卫不知道/);
-    assert.doesNotMatch(contents(ui.rendered), /守卫的姐姐/); assert.match(contents(ui.rendered), /可查看与编辑已有记录/);
-    const view = descendants(ui.rendered).find(node => node.dataset.viewCharacterTable === 'knowledge');
-    assert.equal(view.attributes['aria-pressed'], 'true');
-    assert.deepEqual(view.children.map(node => node.textContent), ['秘密与认知', '1']);
-    assert.equal(descendants(ui.rendered).find(node => node.dataset.characterTable === 'knowledge').disabled, true);
-    const choices = descendants(ui.rendered).filter(node => node.children[1]?.dataset.viewCharacterTable);
-    assert.equal(choices.length, 4);
-    assert.ok(choices.every(card => card.children[0].children[0].dataset.characterTable === card.children[1].dataset.viewCharacterTable));
-    await ui.handleManagerClick({ target: { closest: selector => selector === '[data-view-character-table]' ? { dataset: { viewCharacterTable: 'relationships' } } : null } });
-    assert.match(contents(ui.rendered), /这张表暂无已存资料/);
-    assert.deepEqual(data, before); assert.deepEqual(settings, beforeSettings);
+test('selected tables appear together on one page without view navigation or memory mutation', () => {
+    const data=createEmptyStore('a'),settings=normalizeSettings({characterTables:{characters:true,relationships:true,knowledge:true,tasks:true}});
+    const changes=[{kind:'state',entity:'医师',key:'身份',value:'旧城医师',category:'identity'},
+        {kind:'state',entity:'医师',key:'与守卫',value:'姐弟',category:'relationship'},
+        {kind:'state',entity:'守卫',key:'密道',value:'尚不知道',category:'knowledge'},
+        {kind:'thread',entity:'守卫',key:'护送',value:'正在护送村民',category:'task'}].map(row=>({...row,id:stateId(row),status:'active',lifetime:'permanent',evidence:'有效原文证据'}));
+    data.summaries.m1={messageId:'m1',floor:1,status:'frozen',event:'医师交还钥匙',stateChanges:changes};
+    const before=structuredClone(data);
+    const ui=Object.assign(Object.create(CacheMemoryUI.prototype),{element:(tag,_class,text)=>new Element(tag,text),controller:new AbortController(),getSettings:()=>settings,getChat:()=>[],store:{current:()=>data,effectiveStore:()=>data}});
+    const root=ui.renderCharacterTablesPage();
+    assert.equal(descendants(root).filter(node=>node.dataset.recordTable).length,4);
+    assert.equal(descendants(root).filter(node=>node.dataset.viewCharacterTable).length,0);
+    assert.match(contents(root),/正在护送村民/);assert.match(contents(root),/尚不知道/);assert.match(contents(root),/姐弟/);
+    assert.match(contents(root),/完成条件/);assert.deepEqual(data,before);
+    settings.characterTables.tasks=false;
+    assert.equal(descendants(ui.renderCharacterTablesPage()).some(node=>node.dataset.recordTable==='tasks'),false);
+    assert.deepEqual(data,before);
 });
 
 function fixture(loadedFloors = 145) {

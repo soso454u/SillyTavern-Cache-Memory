@@ -1,20 +1,20 @@
-import { selectedTableRecords, normalizeCharacterTables, characterCardFields } from './character-tables.js?v=1.27.49';
-import { CHARACTER_REFERENCE_RULES, formatCharacterReferences, parseReferenceChanges, referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.49';
-import { isOutputTruncated } from './api-client.js?v=1.27.49';
-import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.49';
-import { isRejectedSummary } from './response-quality.js?v=1.27.49';
-import { memoryGenerationSettings } from './defaults.js?v=1.27.49';
-import { generationPrompt } from './generation-prompts.js?v=1.27.49';
-import { chatInheritedThrough, getAssistantMessages, replacePromptVariables } from './utils.js?v=1.27.49';
-import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.49';
-import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.49';
-import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.49';
-import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata } from './story-metadata.js?v=1.27.49';
-import { summaryVersion, aggregateVersion, indexSummaries } from './memory-store.js?v=1.27.49';
-import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, isContinuityChange, stateId } from './active-state.js?v=1.27.49';
-import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.49';
-import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.49';
-import { getOpeningSource, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.49';
+import { selectedTableRecords } from './character-tables.js?v=1.27.50';
+import { structuredReferenceRows } from './character-sources.js?v=1.27.50';
+import { isOutputTruncated } from './api-client.js?v=1.27.50';
+import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.50';
+import { isRejectedSummary } from './response-quality.js?v=1.27.50';
+import { memoryGenerationSettings } from './defaults.js?v=1.27.50';
+import { generationPrompt } from './generation-prompts.js?v=1.27.50';
+import { chatInheritedThrough, getAssistantMessages, replacePromptVariables } from './utils.js?v=1.27.50';
+import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.50';
+import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.50';
+import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.50';
+import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata } from './story-metadata.js?v=1.27.50';
+import { summaryVersion, aggregateVersion, indexSummaries } from './memory-store.js?v=1.27.50';
+import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, isContinuityChange, stateId } from './active-state.js?v=1.27.50';
+import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.50';
+import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.50';
+import { getOpeningSource, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.50';
 
 function findSummaryEntry(chat, messageId, messageIndex) {
     const entry = getSummaryEntryAt(chat, messageIndex);
@@ -147,34 +147,10 @@ export class MemorySummarizer {
 
     cancelInjectionRecovery() { this.injectionRecovery?.controller.abort(); }
 
-    processedCharacterReferences() {
-        const store = this.store.current();
-        const key = JSON.stringify([store.chatId, this.contextRevision, store.sync?.revision, store.sync?.writeId]);
-        if (this.characterReferenceCache?.key !== key) this.characterReferenceCache = { key, signatures: new Set(
-            Object.values(this.generationStore().summaries).filter(isUsableMemory).flatMap(row => row.characterReferenceSources ?? [])) };
-        return this.characterReferenceCache.signatures;
-    }
-
     async extractCharacterProfiles(references, { signal, assertActive = () => {} } = {}) {
-        const chatId = this.store.current().chatId, revision = this.contextRevision;
-        const settings = this.getSettings(), known = projectActiveState(this.generationStore());
-        const check = () => {
-            assertActive();
-            if (this.store.current().chatId !== chatId || this.contextRevision !== revision) throw chatChangedError('人物资料读取');
-            if (signal?.aborted) throw Object.assign(new Error('读取已取消'), { code: 'REQUEST_ABORTED' });
-        };
-        check();
-        const request = { systemPrompt: `只提取人物设定资料，不写剧情。输出纯 JSON 数组，无明确资料输出 []。${CHARACTER_REFERENCE_RULES}\n本次将 [Changes] 数组直接作为全部回复。`,
-            userContent: formatCharacterReferences(references) + trackedContext(known), maxTokens: settings.summaryMaxTokens, signal };
-        const responseKey = JSON.stringify([chatId, revision, request]);
-        try { return await this.completeWithRetry(request, check, responseKey, {
-            label: '角色表 · 解析角色卡与世界书', validate: result => {
-                const raw = String(result.content ?? '').replace(/^\s*```(?:json)?\s*|\s*```\s*$/gu, '');
-                let parsed; try { parsed = JSON.parse(raw); } catch { throw new Error('人物资料返回格式无效，原记忆保留'); }
-                if (!Array.isArray(parsed)) throw new Error('人物资料必须返回数组，原记忆保留');
-                return referenceCandidates(parseReferenceChanges(raw, references, known), known);
-            },
-        }); } finally { this.unsavedResponses.delete(responseKey); }
+        assertActive();
+        if (signal?.aborted) throw new Error('读取已取消');
+        return structuredReferenceRows(references);
     }
 
     completeBeforeInjection({ signal } = {}) {
@@ -450,15 +426,6 @@ export class MemorySummarizer {
         const revision = this.contextRevision;
         const targetVersions = () => JSON.stringify(this.store.summaryCandidates(entry).map(([id, item]) => [id, summaryVersion(item)]).sort());
         const expectedTargets = targetVersions();
-        const characterCards = settings.activeStateEnabled && normalizeCharacterTables(settings.characterTables).characters
-            ? this.getCharacterCards() : [];
-        const cardVersion = JSON.stringify(characterCards);
-        const latestEntry = settings.activeStateEnabled ? getAssistantMessages(this.getChat()).at(-1) : null;
-        const suppliedReferences = settings.activeStateEnabled && normalizeCharacterTables(settings.characterTables).characters
-            && entry.messageIndex === latestEntry?.messageIndex ? this.getCharacterReferences() : [];
-        const processedReferences = suppliedReferences.length ? this.processedCharacterReferences() : null;
-        const references = suppliedReferences.filter(source => !processedReferences.has(`${source.id}:${referenceSignature(source)}`));
-        const referenceVersion = references.map(source => `${source.id}:${referenceSignature(source)}`);
         let responseKey, stateInput;
         const assertContext = () => {
             if (this.store.current().chatId !== chatId || revision !== this.contextRevision) throw chatChangedError('摘要');
@@ -468,14 +435,9 @@ export class MemorySummarizer {
                 || summaryUserSource(this.getChat(), current).fingerprint !== userSource.fingerprint) {
                 throw Object.assign(new Error('请求期间原文已编辑、删除或切换备选回复，请重试本层'), { code: 'SOURCE_CHANGED' });
             }
-            if (stateInput !== undefined && trackedContext(generationTrackedRows(projectActiveState(this.generationStore(), entry.floor - 1), settings)) !== stateInput)
+            if (stateInput !== undefined && trackedContext(generationTrackedRows(projectActiveState(this.generationStore(), entry.floor - 1, { forMemory: true }), settings)) !== stateInput)
                 throw Object.assign(new Error('请求期间既有状态已变化，请重新生成本层'), { code: 'SOURCE_CHANGED' });
             if (targetVersions() !== expectedTargets) throw Object.assign(new Error('另一窗口或设备已更新本层记忆，未覆盖较新摘要'), { code: 'SOURCE_CHANGED' });
-            if (characterCards.length && JSON.stringify(this.getCharacterCards()) !== cardVersion)
-                throw Object.assign(new Error('生成期间角色卡已变化，请重试本层'), { code: 'SOURCE_CHANGED' });
-            const liveReferences = references.length ? new Set(this.getCharacterReferences().map(source => `${source.id}:${referenceSignature(source)}`)) : null;
-            if (liveReferences && referenceVersion.some(signature => !liveReferences.has(signature)))
-                throw Object.assign(new Error('生成期间人物资料来源已变化，请重试本层'), { code: 'SOURCE_CHANGED' });
         };
         this.onStatus('busy', `正在总结第 ${displayFloor(this.getChat(), entry.floor)} 层`, undefined, messageIndex);
         try {
@@ -501,15 +463,15 @@ export class MemorySummarizer {
             });
             const trackChanges = !entry.isOpening && (settings.activeStateEnabled || settings.continuityEnabled);
             const generationStore = this.generationStore();
-            const known = trackChanges ? projectActiveState(generationStore, entry.floor - 1) : [];
+            const known = trackChanges ? projectActiveState(generationStore, entry.floor - 1, { forMemory: true }) : [];
             stateInput = trackChanges ? trackedContext(generationTrackedRows(known, settings)) : undefined;
             const request = {
-                systemPrompt: systemPrompt + (references.length ? CHARACTER_REFERENCE_RULES : ''),
+                systemPrompt,
                 userContent: summarySourceWithMetadata(summarySource.text, sourceMetadata)
                     + formatSummaryUserSource(userSource)
                     + (timeJump ? '\n\n[TIME_JUMP]\n先核对本轮明确给出的年龄、语言能力、居住及照护变化，再总结当前场景。' : '')
                     + priorNormalContext(generationStore, settings, entry.floor)
-                    + (stateInput ?? '') + formatCharacterReferences(references),
+                    + (stateInput ?? ''),
                 maxTokens: settings.summaryMaxTokens,
                 signal,
             };
@@ -548,22 +510,11 @@ export class MemorySummarizer {
                 manualEdited: false,
                 frozen: true,
                 status: 'frozen',
-                ...(references.length ? { characterReferenceSources: referenceVersion } : {}),
             };
             if (trackChanges && (settings.activeStateEnabled || parsed.changes)) {
                 const changes = generationTrackedRows(parseStateChanges(parsed.changes, [summarySource.text, ...userSource.messages.map(message => message.text)], known, { advanced, corrections }), settings);
                 const selected = selectNormalChanges(changes, known);
                 if (settings.activeStateEnabled || selected.length) record.stateChanges = selected;
-            }
-            if (trackChanges && settings.activeStateEnabled && normalizeCharacterTables(settings.characterTables).characters) {
-                const proposed = referenceCandidates(parseReferenceChanges(parsed.changes, references, known), [...known, ...(record.stateChanges ?? [])]);
-                const additions = proposed.filter(row => !row.sourceConflict);
-                if (additions.length) record.stateChanges = [...(record.stateChanges ?? []), ...additions];
-                const cardRows = characterCardFields(characterCards).filter(row =>
-                    !known.some(prior => prior.entity === row.entity && prior.key === row.key)
-                    && !(record.stateChanges ?? []).some(prior => prior.entity === row.entity && prior.key === row.key));
-                if (cardRows.length) record.stateChanges = [...(record.stateChanges ?? []), ...cardRows.map(row => ({ ...row,
-                    id: stateId(row), evidenceOrigin: 'character-card' }))];
             }
             // A manual story rewrite of the same source must not erase table
             // data when tables are disabled, unselected, or unchanged. A changed
@@ -587,10 +538,6 @@ export class MemorySummarizer {
                 const saved = this.store.addSummary(record, { overwrite, entry, background: deferAggregates || this.aggregateDeferrals > 0 });
                 return saved;
             }, assertContext);
-            if (referenceVersion.length) {
-                const processed = this.processedCharacterReferences();
-                for (const signature of referenceVersion) processed.add(signature);
-            }
             this.reportSaved(chatId, `小总结 · 第 ${displayFloor(this.getChat(), entry.floor)} 层`);
             this.unsavedResponses.delete(responseKey);
             let aggregateFailure = '';
@@ -999,7 +946,7 @@ export class MemorySummarizer {
                 throw Object.assign(new Error('聚合期间来源已改变，未提交过期 Checkpoint'), { code: 'SOURCE_CHANGED' });
             }
         };
-        const known = trackedStateVersion ? projectActiveState(this.generationStore(), endFloor) : [];
+        const known = trackedStateVersion ? projectActiveState(this.generationStore(), endFloor, { forMemory: true }) : [];
         const continuity = trackedContext(generationTrackedRows(known, settings));
         const activeKeep = formatKeepItems(keeps);
         const userContent = `[PREVIOUS_CONTEXT]\n${state.content}`
@@ -1159,7 +1106,7 @@ export class MemorySummarizer {
             }
         };
         const checkpointText = sorted.map(item => `[${item.id.toUpperCase()} | 第${stageStartLabel(item)}-${item.endFloor}层]\n${checkpointEvidenceText(item)}`).join('\n\n');
-        const known = trackedStateVersion ? projectActiveState(this.generationStore(), endFloor) : [];
+        const known = trackedStateVersion ? projectActiveState(this.generationStore(), endFloor, { forMemory: true }) : [];
         const continuity = trackedContext(generationTrackedRows(known, settings));
         const userContent = `[EXISTING_LONG_FACTS]\n${priorLongFacts}${continuity}\n\n[CHECKPOINT_STATE]\n${checkpointText}`
             + (newSummaries ? `\n\n[NEW_SUMMARIES]\n${newSummaries}` : '');

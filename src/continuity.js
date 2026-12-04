@@ -1,8 +1,8 @@
-import { fnv1a } from './utils.js?v=1.27.49';
-import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.49';
-import { storyTimeForEvidence } from './story-metadata.js?v=1.27.49';
-import { isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState } from './active-state.js?v=1.27.49';
-import { isRejectedSummary } from './response-quality.js?v=1.27.49';
+import { fnv1a } from './utils.js?v=1.27.50';
+import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.50';
+import { storyTimeForEvidence } from './story-metadata.js?v=1.27.50';
+import { isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState } from './active-state.js?v=1.27.50';
+import { isRejectedSummary } from './response-quality.js?v=1.27.50';
 
 export const hasAggregateContent = item => Boolean(String(item?.content ?? '').trim() || item?.memoryKind === 'facts' && Array.isArray(item.factUpdates));
 
@@ -46,7 +46,7 @@ export function extractSummaryKeepEntries(item) {
 }
 
 export function collectKeepItems(store, throughFloor = Infinity) {
-    const state = projectActiveState(store, throughFloor).filter(item => !item.needsReview);
+    const state = projectActiveState(store, throughFloor, { forMemory: true }).filter(item => !item.needsReview);
     return Object.entries(store?.keepRegistry ?? {}).map(([id, item]) => {
         const latest = state.find(row => row.sourceFloor > (Number(item.sourceFloor) || 0)
             && (isAtomicTrackedEntry(item.text, row) || matchesTrackedHistory(item.text, row)));
@@ -109,7 +109,7 @@ export function checkpointHistoricalFacts(store, throughFloor, content = '') {
         if (!key || seen.has(key) || covered.includes(key) || covered.includes(key.replace(/^历史前因：/u, ''))) return;
         seen.add(key); facts.push(key);
     };
-    for (const row of projectActiveState(store, throughFloor)) {
+    for (const row of projectActiveState(store, throughFloor, { forMemory: true })) {
         if (row.needsReview || row.kind !== 'state' || !isTrackedActive(row) || row.lifetime === 'temporary'
             || row.acquisition === 'pending') continue;
         if (![row, ...row.history].some(old => matchesTrackedValue(content, row, old.value, old.key)))
@@ -197,7 +197,7 @@ export function projectLongFacts(store, throughFloor = Infinity, { includeTracke
     }
     // A terminal transient must also retire an old typed Long entry in the
     // projection, even though temporary states never create new Long facts.
-    const tracked = projectActiveState(store, throughFloor).filter(row => !row.needsReview);
+    const tracked = projectActiveState(store, throughFloor, { forMemory: true }).filter(row => !row.needsReview);
     for (const fact of facts.values()) {
         if (fact.status !== 'active' || fact.stateId) continue;
         const projected = reconcileLegacyAppointment(fact, tracked);

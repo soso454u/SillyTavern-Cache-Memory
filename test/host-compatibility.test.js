@@ -45,28 +45,11 @@ test('new gender deltas require explicit evidence; pronouns cannot replace a con
     for (const evidence of ['医师是女性，住在城内', '医师的性别：女']) assert.equal(parseStateChanges(JSON.stringify([{ ...row, evidence }]), evidence).length, 1);
 });
 
-test('automatic card fields share the existing summary save, preserve frozen bytes and respect a manual correction on later floors', async () => {
-    const metadata = { cache_memory: createEmptyStore('a') }, settings = normalizeSettings();
-    metadata.cache_memory.summaryMode = 'advanced';
-    const chat = [{ mes: '医师在城门交还钥匙。', gen_started: 'g1' }];
-    let calls = 0;
-    const store = new MemoryStore({ getMetadata: () => metadata, getChatId: () => 'a', saveMetadata() {} });
-    const snapshot = store.current().injectionSnapshot;
-    const summarizer = new MemorySummarizer({ store, getSettings: () => settings, getChat: () => chat,
-        getCharacterCards: () => [{ name: '医师', description: '性别：女\n年龄：26' }],
-        apiClient: { complete: async () => { calls++; return { content: '[SUMMARY]\n[Event]\n医师在城门交还钥匙。\n[Changes]\n[]' }; } } });
-    const first = await summarizer.summarizeEntry(getAssistantMessages(chat)[0], { deferAggregates: true });
-    assert.equal(calls, 1);
-    assert.equal(first.stateChanges.find(row => row.key === '性别').value, '女');
-    assert.equal(first.stateChanges.find(row => row.key === '性别').evidenceOrigin, 'character-card');
-    assert.equal(store.current().injectionSnapshot, snapshot);
-    const gender = projectActiveState(store.current()).find(row => row.key === '性别');
-    store.editTrackedState({ ...gender, sourceFloor: first.floor, value: '非二元' }, chat);
-    chat.push({ mes: '医师离开城门回到诊所。', gen_started: 'g2' });
-    await summarizer.summarizeEntry(getAssistantMessages(chat)[1], { deferAggregates: true });
-    assert.equal(calls, 2);
-    assert.equal(projectActiveState(store.current()).find(row => row.key === '性别').value, '非二元');
-    assert.equal(store.current().injectionSnapshot, snapshot);
+test('card definitions are available locally without importing them into saved story state', async () => {
+    const rows=characterCardFields([{name:'医师',description:'性别：女\n年龄：26'}]);
+    assert.equal(rows.find(row=>row.key==='性别').value,'女');
+    const store=createEmptyStore('a');
+    assert.deepEqual(projectActiveState(store),[]);
 });
 
 test('native notices remain visible outside the dialog, escape content, dismiss on tap and deduplicate repeated failures', () => {

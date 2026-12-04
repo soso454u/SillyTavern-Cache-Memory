@@ -81,19 +81,14 @@ test('world headings without an explicit person are never assigned to an unrelat
     assert.deepEqual(rows.map(row => row.entity), ['阿岚', '阿岚']); assert.ok(rows.every(row => row.evidenceOrigin === 'world-info'));
 });
 
-test('world facts share the current Summary request, unchanged sources are not resent, and reload reuses recorded extraction signatures', async () => {
-    const f = fixture(), first = getAssistantMessages(f.chat)[0];
-    const saved = await f.summarizer.summarizeEntry(first, { deferAggregates: true });
-    assert.equal(f.requests.length, 1); assert.match(f.requests[0].userContent, /CHARACTER_REFERENCES/);
-    assert.equal(saved.stateChanges[0].value, '女'); assert.equal(saved.stateChanges[0].evidenceOrigin, 'world-info');
-    assert.equal(f.store.current().injectionSnapshot.value, '冻结边界字节');
-    f.chat.push({ mes: '阿岚回到医馆整理药材。', gen_started: 'g2' });
-    await f.summarizer.summarizeEntry(getAssistantMessages(f.chat)[1], { deferAggregates: true });
-    assert.equal(f.requests.length, 2); assert.doesNotMatch(f.requests[1].userContent, /CHARACTER_REFERENCES/);
-    f.chat.push({ mes: '阿岚关上诊所的大门。', gen_started: 'g3' });
-    await f.create().summarizeEntry(getAssistantMessages(f.chat)[2], { deferAggregates: true });
-    assert.equal(f.requests.length, 3); assert.doesNotMatch(f.requests[2].userContent, /CHARACTER_REFERENCES/);
-    assert.equal(projectActiveState(f.store.current()).find(row => row.key === '性别').value, '女');
+test('local source reading costs zero model requests and does not append world definitions to summaries', async () => {
+    const f=fixture();
+    const rows=await f.summarizer.extractCharacterProfiles(references);
+    assert.equal(f.requests.length,0);assert.equal(rows.find(row=>row.key==='性别').value,'女');
+    assert.ok(rows.every(row=>row.displayOnly));
+    await f.summarizer.summarizeEntry(getAssistantMessages(f.chat)[0],{deferAggregates:true});
+    assert.equal(f.requests.length,1);assert.doesNotMatch(f.requests[0].userContent,/CHARACTER_REFERENCES/);
+    assert.equal(projectActiveState(f.store.current()).some(row=>row.evidenceOrigin==='world-info'),false);
 });
 
 test('current activated world definitions are not backdated into historical backfill and disabled tables send no world references', async () => {
@@ -109,12 +104,13 @@ test('current activated world definitions are not backdated into historical back
 test('manual natural-language parsing only produces candidates and releases response cache without saving or publishing', async () => {
     const f = fixture(), before = memoryContentDigest(f.store.current());
     const candidates = await f.summarizer.extractCharacterProfiles(references);
-    assert.equal(candidates[0].value, '女'); assert.equal(f.requests.length, 1);
+    assert.equal(candidates.find(row=>row.key==='性别').value, '女'); assert.equal(f.requests.length, 0);
     assert.equal(memoryContentDigest(f.store.current()), before); assert.equal(f.summarizer.unsavedResponses.size, 0);
 });
 
 test('saving reference candidates uses one persistence enqueue, keeps old values and stores the world-book evidence', async () => {
     const f = fixture(); await f.summarizer.summarizeEntry(getAssistantMessages(f.chat)[0], { deferAggregates: true });
+    f.store.editTrackedState({...field,value:'女',sourceFloor:1},f.chat);
     let writes = 0; f.store.saveMetadata = () => { writes++; };
     const ui = Object.assign(Object.create(CacheMemoryUI.prototype), { store: f.store, getChat: () => f.chat,
         renderManager() {}, setStatus() {}, async confirmMemoryEdit() {},
@@ -130,4 +126,26 @@ test('saving reference candidates uses one persistence enqueue, keeps old values
     const corrected = projectActiveState(f.store.current()).find(row => row.key === '性别');
     assert.equal(corrected.value, '非二元'); assert.equal(corrected.referenceLabel, '用户手动确认');
     assert.equal(f.store.current().injectionSnapshot.value, '冻结边界字节');
+});
+
+test('local parser does not attribute relatives ages or genders to the entry owner', () => {
+    const rows=structuredReferenceRows(worldReferences([{...entry,content:'阿岚的哥哥是一名男性，十九岁。'}]));
+    assert.equal(rows.some(row=>['年龄','性别'].includes(row.key)),false);
+});
+
+test('reference-only facts stay visible but never enter new or frozen memory publication; story changes remain', async () => {
+    const {currentInjectionBlocks,referenceSafeSnapshot}=await import('../src/injection.js');
+    const store=createEmptyStore('x');store.summaryMode='advanced';
+    const base={kind:'state',entity:'阿岚',key:'年龄',value:'十九岁',category:'identity',status:'active',lifetime:'permanent',evidenceOrigin:'world-info',displayOnly:true,evidence:'阿岚年龄：十九岁'};
+    const {stateId}=await import('../src/active-state.js');base.id=stateId(base);
+    store.summaries.a={messageId:'a',floor:1,status:'frozen',event:'医师交还钥匙',stateChanges:[base]};
+    store.summaries.b={messageId:'b',floor:2,status:'frozen',event:'生日后年龄二十岁',stateChanges:[{...base,value:'二十岁',displayOnly:false,evidenceOrigin:undefined,evidence:'阿岚年龄：二十岁'}]};
+    assert.equal(projectActiveState(store).find(row=>row.key==='年龄').value,'二十岁');
+    store.checkpoints=[{id:'cp',startFloor:1,endFloor:2,status:'frozen',content:'[Stage Story]\n医师完成行程。'}];
+    const blocks=currentInjectionBlocks(store,normalizeSettings({injectionMode:'checkpoint_boundary',historyHandoff:false,injectionFloor:2}));const text=blocks.map(row=>row.text).join('\n');
+    assert.match(text,/二十岁/);assert.doesNotMatch(text,/十九岁/);
+    const oldText='[CHARACTER_TABLES]\n- 阿岚 · 年龄：十九岁\n- 阿岚 · 年龄：二十岁';
+    const snapshot={value:'<CACHE_MEMORY>\n'+oldText+'\n</CACHE_MEMORY>',blocks:[{id:'tables:current',type:'table',text:oldText}]};
+    const before=structuredClone(snapshot);const safe=referenceSafeSnapshot(snapshot,store);
+    assert.doesNotMatch(safe.value,/十九岁/);assert.match(safe.value,/二十岁/);assert.deepEqual(snapshot,before);
 });

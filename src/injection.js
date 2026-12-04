@@ -1,14 +1,31 @@
-import { characterTablesEnabled, selectedTableRecords, CHARACTER_TABLES, tableForRecord } from './character-tables.js?v=1.27.49';
-import { INJECTION_MODES } from './defaults.js?v=1.27.49';
-import { checkpointHistoricalFacts, collectKeepItems, formatKeepItems, formatLongFacts, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.49';
-import { stripStructuredSections } from './summary-format.js?v=1.27.49';
-import { hasLastingResult, isContinuityChange, isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState, reconcileTrackedCheckpoint } from './active-state.js?v=1.27.49';
-import { historyPublicationLimit } from './history-handoff.js?v=1.27.49';
-import { stageStartLabel } from './opening-source.js?v=1.27.49';
-import { summaryStoryBlock } from './summary-source.js?v=1.27.49';
-import { aggregateVersion } from './memory-store.js?v=1.27.49';
+import { characterTablesEnabled, selectedTableRecords, CHARACTER_TABLES, tableForRecord } from './character-tables.js?v=1.27.50';
+import { INJECTION_MODES } from './defaults.js?v=1.27.50';
+import { checkpointHistoricalFacts, collectKeepItems, formatKeepItems, formatLongFacts, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.50';
+import { stripStructuredSections } from './summary-format.js?v=1.27.50';
+import { hasLastingResult, isContinuityChange, isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState, reconcileTrackedCheckpoint } from './active-state.js?v=1.27.50';
+import { historyPublicationLimit } from './history-handoff.js?v=1.27.50';
+import { stageStartLabel } from './opening-source.js?v=1.27.50';
+import { summaryStoryBlock } from './summary-source.js?v=1.27.50';
+import { aggregateVersion } from './memory-store.js?v=1.27.50';
 
 export function memoryReadingRules() { return '历史事件用于继承，不要求重演；当前结果以明确的新证据为准，逐人区分认知，任务完成与奖励领取分别判断。'; }
+
+export function referenceSafeSnapshot(snapshot, store, sourceRows = []) {
+    if (!snapshot) return snapshot;
+    const rows = [...Object.values(store.summaries ?? {}).flatMap(row => row.stateChanges ?? []), ...Object.values(store.stateOverrides ?? {}), ...sourceRows]
+        .filter(row => row.displayOnly || ['world-info','character-card'].includes(row.evidenceOrigin) || sourceRows.includes(row));
+    if (!rows.length) return snapshot;
+    const lines=new Set(rows.flatMap(row=>{const base=`${row.entity} · ${row.key}：${row.value}`;return [`- ${base}`,`- ${base}${row.condition?`；条件：${row.condition}`:''}${row.acquisition==='pending'?'（未领取）':''}`];}));
+    const clean=text=>String(text??'').split('\n').filter(line=>!lines.has(line.trim())).join('\n');
+    let value=snapshot.value;
+    const blocks=snapshot.blocks?.map(block=>{
+        if(block.coversHistory)return block;
+        const text=clean(block.text);if(text!==block.text)value=value.replace(block.text,text);return text===block.text?block:{...block,text};
+    });
+    // Legacy snapshots without block metadata: only the labelled table section.
+    if(!blocks)value=String(value??'').replace(/\[CHARACTER_TABLES[^\n]*\n[\s\S]*?(?=\n\[|\n<\/CACHE_MEMORY>|$)/gu,clean);
+    return value===snapshot.value?snapshot:{...snapshot,value,blocks};
+}
 
 // Original CP5 / Long50 coverage. Never inject all per-floor Summary Events.
 export function historicalStoryBlocks(store, throughFloor, includeCP = true, floorOffset = 0) {
@@ -50,7 +67,7 @@ export function historicalStoryBlocks(store, throughFloor, includeCP = true, flo
 
 export function compactInjectionBlocks(blocks, store, { published = new Set(), compactPublished = false } = {}) {
     const through = Math.max(0, ...blocks.map(block => Number(block.endFloor) || 0));
-    const rows = projectActiveState(store, through).filter(row => !row.needsReview && row.category !== 'history');
+    const rows = projectActiveState(store, through, { forMemory: true }).filter(row => !row.needsReview && row.category !== 'history');
     const facts = projectLongFacts(store, through).facts;
     const rendered = blocks.flatMap(block => block.text.split('\n').map(line => line.replace(/^\s*-\s*/, '')
         .replace(/^(?:ADD|REPLACE)\s+\S+(?:\s+\(supersedes [^)]+\))?:\s*/, '')));
@@ -127,7 +144,7 @@ export function relevantSnapshotRows(store, throughFloor) {
     const durable = /^(?:identity|relationship|knowledge|skill|attribute|reward|history|personality|preference)$/u;
     const important = /(?:伤|疾病|毒|昏迷|限制|禁令|身份|关系|认知|秘密|调查|证据|能力|技能|等级|积分|点数|余额|股份|股权|债务|契约|承诺|禁忌|任务|计划|线索|物品归属|监控|药效|影响|危险|异能)/u;
     const trivialDone = /(?:行李箱密码|便签位置|便利贴位置|临时站位|当前姿势|普通衣着|已成功开箱|已收拾完毕)/u;
-    return projectActiveState(store, throughFloor).filter(item => {
+    return projectActiveState(store, throughFloor, { forMemory: true }).filter(item => {
         if (item.needsReview || !isTrackedActive(item) || item.category === 'history' || isContinuityChange(item)) return false;
         if (item.kind === 'thread') return !/^(?:普通消息|随手问候|等待回复)$/u.test(item.key);
         if (trivialDone.test(item.key + item.value) && item.lifetime === 'temporary') return false;
@@ -157,6 +174,12 @@ function freezeStorySources(blocks, store) {
 }
 
 export function currentInjectionBlocks(store, settings, mode = settings.injectionMode) {
+    if (settings.sourceOnlyFacts?.length) {
+        const keys=new Set(settings.sourceOnlyFacts.map(row=>JSON.stringify([row.kind,row.entity,row.key,row.value])));
+        const filter=rows=>(rows??[]).filter(row=>!keys.has(JSON.stringify([row.kind,row.entity,row.key,row.value])));
+        store={...store,summaries:Object.fromEntries(Object.entries(store.summaries).map(([id,row])=>[id,{...row,stateChanges:filter(row.stateChanges)}])),
+            stateOverrides:Object.fromEntries(Object.entries(store.stateOverrides??{}).filter(([,row])=>filter([row]).length))};
+    }
     const floorOffset = settings.summaryFloorOffset ?? (Object.values(store.summaries ?? {}).some(row => row.floor === 0) ? 1 : 0);
     const useCP = checkpointModes.includes(mode);
     const rolling = mode === INJECTION_MODES.ROLLING;
@@ -234,7 +257,7 @@ export function currentInjectionBlocks(store, settings, mode = settings.injectio
         if (!key || seen.has(key)) return false;
         seen.add(key); return true;
     };
-    const tracked = projectActiveState(store, through);
+    const tracked = projectActiveState(store, through, { forMemory: true });
     const correctedHistory = row => row.category === 'milestone' && (row.playerCorrection || row.manual && row.history.length);
     const continuity = tracked.filter(row => isContinuityChange(row) && !row.needsReview
         && (isTrackedActive(row) || correctedHistory(row)) && currentTrackedValue(row));
@@ -310,7 +333,7 @@ export function renderInjectionBlocks(blocks) {
 
 export function buildInjection(store, settings) {
     if (!settings.enabled || settings.injectionMode === INJECTION_MODES.NONE) return '';
-    if (settings.strictCacheMode || settings.injectionMode === INJECTION_MODES.CHECKPOINT_SHORT_HISTORY) return store.injectionSnapshot?.value ?? '';
+    if (settings.strictCacheMode || settings.injectionMode === INJECTION_MODES.CHECKPOINT_SHORT_HISTORY) return referenceSafeSnapshot(store.injectionSnapshot,store,settings.sourceOnlyFacts)?.value ?? '';
     const blocks = currentInjectionBlocks(store, settings);
     return renderInjectionBlocks(blocks, store);
 }

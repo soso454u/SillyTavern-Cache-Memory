@@ -1,7 +1,7 @@
-import { INJECTION_MODES } from './defaults.js?v=1.27.49';
-import { buildInjection, currentInjectionBlocks, renderInjectionBlocks } from './injection.js?v=1.27.49';
-import { fnv1a } from './utils.js?v=1.27.49';
-import { compareRequests, fingerprint, inspectRequest, requestReport } from '../server-plugin/cache-memory-api-adapter/request-integrity.mjs?v=1.27.49';
+import { INJECTION_MODES } from './defaults.js?v=1.27.50';
+import { buildInjection, currentInjectionBlocks, renderInjectionBlocks, referenceSafeSnapshot } from './injection.js?v=1.27.50';
+import { fnv1a } from './utils.js?v=1.27.50';
+import { compareRequests, fingerprint, inspectRequest, requestReport } from '../server-plugin/cache-memory-api-adapter/request-integrity.mjs?v=1.27.50';
 
 export function effectiveInjectionMode(settings) {
     if ([INJECTION_MODES.ROLLING, INJECTION_MODES.CHECKPOINT_SHORT_HISTORY].includes(settings.injectionMode)) return settings.injectionMode;
@@ -29,7 +29,7 @@ export function shouldRefreshInjection(settings, reason) {
 // Publish the complete current projection only at the existing CP/Long boundary
 // or an explicit manual action; storage records are never compacted or rewritten.
 export function refreshSnapshot(store, settings, reason = 'manual edit', sourceStore = store) {
-    if (!shouldRefreshInjection(settings, reason)) return { value: store.injectionSnapshot?.value ?? '', changed: false, skipped: true };
+    if (!shouldRefreshInjection(settings, reason)) return { value: referenceSafeSnapshot(store.injectionSnapshot,sourceStore,settings.sourceOnlyFacts)?.value ?? '', changed: false, skipped: true };
     const previous = store.injectionSnapshot;
     const mode = effectiveInjectionMode(settings);
     const frozen = freezesInjection(settings);
@@ -41,7 +41,7 @@ export function refreshSnapshot(store, settings, reason = 'manual edit', sourceS
     let previousMode = previous?.mode;
     try { previousMode ??= JSON.parse(previous?.signature ?? 'null')?.[2]; } catch { /* Older snapshots may lack a signature. */ }
     if (reason === 'chat changed' && previous && frozen && settings.enabled && mode !== INJECTION_MODES.NONE && mode !== INJECTION_MODES.ROLLING
-        && (!previousMode || previousMode === mode)) return { value: previous.value, changed: false };
+        && (!previousMode || previousMode === mode)) return { value: referenceSafeSnapshot(previous,sourceStore,settings.sourceOnlyFacts).value, changed: false };
     const blocks = settings.enabled && mode !== INJECTION_MODES.NONE
         ? currentInjectionBlocks(sourceStore, settings, mode) : [];
     const value = !settings.enabled || mode === INJECTION_MODES.NONE ? '' : frozen
