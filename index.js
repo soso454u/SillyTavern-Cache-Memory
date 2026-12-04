@@ -1,4 +1,4 @@
-import { getSummaryEntries, displayFloor } from './src/opening-source.js?v=1.27.46';
+import { getSummaryEntries, getSummaryEntryAt, displayFloor } from './src/opening-source.js?v=1.27.47';
 import {
     chat,
     chat_metadata,
@@ -13,23 +13,23 @@ import {
 } from '../../../../script.js';
 import { extension_settings, getContext } from '../../../extensions.js';
 import { promptManager } from '../../../openai.js';
-import { SummaryApiClient } from './src/api-client.js?v=1.27.46';
-import { ApiCacheAdapterBridge, describeApiConnection } from './src/api-cache-adapter.js?v=1.27.46';
-import { API_KEY_STORAGE_KEY, INJECTION_KEY, INJECTION_MODES, MODULE_ID, normalizeLoadedSettings, normalizeSettings } from './src/defaults.js?v=1.27.46';
-import { CacheDiagnostics, refreshSnapshot, shouldRefreshInjection } from './src/cache-control.js?v=1.27.46';
-import { CacheMemoryInjectionPublisher } from './src/injection-target.js?v=1.27.46';
-import { chatFloorOffset, chatInheritedThrough, getAssistantMessages, trimBranchTimeline, resetBranchNumbering } from './src/utils.js?v=1.27.46';
-import { MemoryStore } from './src/memory-store.js?v=1.27.46';
-import { MemorySummarizer } from './src/summarizer.js?v=1.27.46';
-import { CacheMemoryUI } from './src/ui.js?v=1.27.46';
-import { createMemoryVerificationScheduler, MemoryPersistenceCoordinator, readSillyTavernRemoteStore } from './src/persistence.js?v=1.27.46';
-import { MemoryServerClient } from './src/memory-server.js?v=1.27.46';
-import { filterCoveredHistory, promptHistoryFloor } from './src/history-handoff.js?v=1.27.46';
-import { chatFileIdentity } from './src/chat-file.js?v=1.27.46';
-import { captureChatFile, chatFileDownload, prepareChatBranch, saveChatBranch } from './src/chat-branch.js?v=1.27.46';
-import { memoryContentDigest } from './src/memory-store.js?v=1.27.46';
-import { BackgroundMemoryTasks } from './src/background-memory.js?v=1.27.46';
-import { hydrateHostChat } from './src/host-chat.js?v=1.27.46';
+import { SummaryApiClient } from './src/api-client.js?v=1.27.47';
+import { ApiCacheAdapterBridge, describeApiConnection } from './src/api-cache-adapter.js?v=1.27.47';
+import { API_KEY_STORAGE_KEY, INJECTION_KEY, INJECTION_MODES, MODULE_ID, normalizeLoadedSettings, normalizeSettings } from './src/defaults.js?v=1.27.47';
+import { CacheDiagnostics, refreshSnapshot, shouldRefreshInjection } from './src/cache-control.js?v=1.27.47';
+import { CacheMemoryInjectionPublisher } from './src/injection-target.js?v=1.27.47';
+import { chatFloorOffset, chatInheritedThrough, getAssistantMessages, trimBranchTimeline, resetBranchNumbering } from './src/utils.js?v=1.27.47';
+import { MemoryStore } from './src/memory-store.js?v=1.27.47';
+import { MemorySummarizer } from './src/summarizer.js?v=1.27.47';
+import { CacheMemoryUI } from './src/ui.js?v=1.27.47';
+import { createMemoryVerificationScheduler, MemoryPersistenceCoordinator, readSillyTavernRemoteStore } from './src/persistence.js?v=1.27.47';
+import { MemoryServerClient } from './src/memory-server.js?v=1.27.47';
+import { filterCoveredHistory, promptHistoryFloor } from './src/history-handoff.js?v=1.27.47';
+import { chatFileIdentity } from './src/chat-file.js?v=1.27.47';
+import { captureChatFile, chatFileDownload, prepareChatBranch, saveChatBranch } from './src/chat-branch.js?v=1.27.47';
+import { memoryContentDigest } from './src/memory-store.js?v=1.27.47';
+import { BackgroundMemoryTasks } from './src/background-memory.js?v=1.27.47';
+import { hydrateHostChat } from './src/host-chat.js?v=1.27.47';
 
 const LOG_PREFIX = '[Cache Memory]';
 let settings;
@@ -38,6 +38,8 @@ let ui;
 let pendingSwipeIndex = null;
 let observedAssistantEntries = new Map();
 const pendingMessageChanges = new Set();
+const pendingMessageEdits = new Map();
+const MESSAGE_EDIT_SETTLE_MS = 32;
 let mountObserver = null;
 let runtimeController = new AbortController();
 const eventBindings = [];
@@ -128,6 +130,11 @@ function schedule(callback, delay = 0) {
     }, delay);
     timers.add(id);
     return id;
+}
+
+function cancelScheduled(id) {
+    window.clearTimeout(id);
+    timers.delete(id);
 }
 
 function nextFrame(callback) {
@@ -247,9 +254,9 @@ const summarizer = new MemorySummarizer({
     flushMemory: chatId => persistence.flush(chatId),
     commitMemory: (mutate, assertActive) => persistence.commitReplacement(store, mutate, assertActive),
     onGeneration: event => ui?.recordGeneration(event),
-    onStatus: (state, message, error) => {
+    onStatus: (state, message, error, messageIndex) => {
         if (state !== 'settled') ui?.setStatus(state, message, error);
-        ui?.queueMessageRender();
+        ui?.queueMessageRender(messageIndex);
         if (state === 'error') console.warn(LOG_PREFIX, message);
     },
 });
@@ -440,9 +447,14 @@ async function historyInterceptor(coreChat, _contextSize, abort, type) {
         if (settings.injectionMode === INJECTION_MODES.ROLLING) applyHistorySelection(coreChat, type);
         return;
     }
-    const revision = summarizer.contextRevision;
-    let completion;
-    try { completion = await prepareInjection(); }
+    let completion, revision;
+    try {
+        // A new reply can start before a just-saved edit's timer fires. Retire
+        // stale memory before the interceptor captures the generation context.
+        for (const key of pendingMessageEdits.keys()) reconcileQueuedMessageEdit(key, { beforeGeneration: true });
+        revision = summarizer.contextRevision;
+        completion = await prepareInjection();
+    }
     catch (error) {
         if (['CHAT_CHANGED', 'SOURCE_CHANGED', 'REQUEST_ABORTED'].includes(error.code)
             || runtimeController.signal.aborted || memoryChatId() !== chatId || summarizer.contextRevision !== revision) {
@@ -481,39 +493,88 @@ function invalidateTimelineWork() {
 function retireTimeline(floor, { saveBranch = true } = {}) {
     invalidateTimelineWork();
     const renumbered = floor === 0 ? (resetBranchNumbering(chat), true) : trimBranchTimeline(chat, floor);
-    store.discardTimelineFrom(floor);
+    // Publish the replacement before returning. The normal change callback
+    // would rebuild the same injection again in a microtask.
+    store.discardTimelineFrom(floor, { notify: false });
     updateInjection('timeline changed');
+    ui?.queueMessageRender();
+    ui?.queueManagerRender();
     if (renumbered && saveBranch) void getContext().saveChat?.().catch(error => ui?.setStatus('error', `分支楼层重置尚未保存：${error.message}`));
+    return renumbered;
 }
 
-function reconcileMessageSummary(messageIndex) {
+function reconcileMessageSummary(messageIndex, { autoSummarize = true } = {}) {
     const index = Number(messageIndex);
     if (!Number.isInteger(index) || index < 0) return;
     const previous = observedAssistantEntries.get(index);
-    const entries = getSummaryEntries(chat);
-    const entry = entries.find(row => row.messageIndex === index);
+    let entry = getSummaryEntryAt(chat, index), retiredFrom = null;
     if (!entry) {
-        if (chat[index]?.is_user) {
-            const changedFloor = store.changedTimelineFloor(chat, entries);
-            if (changedFloor !== null) retireTimeline(changedFloor);
-        }
+        if (chat[index]?.is_user) retiredFrom = store.changedTimelineFloor(chat);
         if (previous && !String(chat[index]?.mes ?? '').trim()) {
-            retireTimeline(previous.floor);
+            retiredFrom = Math.min(retiredFrom ?? previous.floor, previous.floor);
         }
-        observedAssistantEntries.delete(index);
-        ui?.queueMessageRender(); ui?.queueManagerRender();
+    } else if ((previous && previous.contentFingerprint !== entry.contentFingerprint)
+        || Object.values(store.current().summaries).some(row => row.floor === entry.floor
+            && row.sourceContentFingerprint && row.sourceContentFingerprint !== entry.contentFingerprint)) {
+        retiredFrom = entry.floor;
+    }
+
+    const renumbered = retiredFrom !== null && retireTimeline(retiredFrom);
+    const slotChanged = previous?.floor !== entry?.floor;
+    if (renumbered || slotChanged) {
+        observedAssistantEntries = new Map(getSummaryEntries(chat).map(row => [row.messageIndex, row]));
+        entry = observedAssistantEntries.get(index);
+    } else if (entry) observedAssistantEntries.set(index, entry);
+
+    // Timeline retirement already refreshes both views.
+    if (retiredFrom === null) {
+        ui?.queueMessageRender(slotChanged ? undefined : index);
+        if (!entry || !previous || slotChanged || previous.fingerprint !== entry.fingerprint || previous.sourceMessageKey !== entry.sourceMessageKey
+            || previous.relatedMessageIds.length !== entry.relatedMessageIds.length
+            || previous.relatedMessageIds.some((id, position) => id !== entry.relatedMessageIds[position])) ui?.queueManagerRender();
+    }
+    if (!entry || !autoSummarize || !settings?.enabled || !settings.autoSummarize || !settings.independentApi
+        || entry.isOpening && store.current().autoSummarizeOpening === false) return;
+    summarizer.summarizeMessage(entry.messageId, { messageIndex: index, expectedFingerprint: entry.fingerprint,
+        recoverPending: true, signal: runtimeController.signal })
+        .catch(error => console.warn(LOG_PREFIX, error.message));
+}
+
+function clearPendingMessageEdits() {
+    for (const { id } of pendingMessageEdits.values()) cancelScheduled(id);
+    pendingMessageEdits.clear();
+    pendingMessageChanges.clear();
+}
+
+function reconcileQueuedMessageEdit(key, { beforeGeneration = false } = {}) {
+    const { id, chatId, index, message } = pendingMessageEdits.get(key);
+    pendingMessageEdits.delete(key);
+    if (beforeGeneration) cancelScheduled(id);
+    if (memoryChatId() !== chatId) return;
+    const currentIndex = chat[index] === message ? index : message ? chat.indexOf(message) : -1;
+    if (currentIndex < 0) return;
+    if (isGenerating()) {
+        pendingMessageChanges.add(currentIndex);
+        if (!beforeGeneration) return;
+    }
+    reconcileMessageSummary(currentIndex, { autoSummarize: !beforeGeneration });
+}
+
+function queueMessageEdit(messageIndex) {
+    const chatId = memoryChatId(), index = Number(messageIndex);
+    if (!chatId || !Number.isInteger(index) || index < 0) return;
+    const key = JSON.stringify([chatId, index]);
+    const pending = pendingMessageEdits.get(key);
+    if (pending) cancelScheduled(pending.id);
+    if (isGenerating()) {
+        pendingMessageEdits.delete(key);
+        pendingMessageChanges.add(index);
         return;
     }
-    const changed = Boolean(previous && previous.contentFingerprint !== entry.contentFingerprint)
-        || Object.values(store.current().summaries).some(row => row.floor === entry.floor
-            && row.sourceContentFingerprint && row.sourceContentFingerprint !== entry.contentFingerprint);
-    if (changed) retireTimeline(entry.floor);
-    observedAssistantEntries = new Map((changed ? getSummaryEntries(chat) : entries).map(row => [row.messageIndex, row]));
-    ui?.queueMessageRender(); ui?.queueManagerRender();
-    if (!settings?.enabled || !settings.autoSummarize || !settings.independentApi
-        || entry.isOpening && store.current().autoSummarizeOpening === false) return;
-    summarizer.summarizeMessage(entry.messageId, { expectedFingerprint: entry.fingerprint, recoverPending: true, signal: runtimeController.signal })
-        .catch(error => console.warn(LOG_PREFIX, error.message));
+    // The host awaits other listeners between EDITED and UPDATED. Combine
+    // nearby notifications without blocking native formatting or saving.
+    const id = schedule(() => reconcileQueuedMessageEdit(key), MESSAGE_EDIT_SETTLE_MS);
+    pendingMessageEdits.set(key, { id, chatId, index, message: chat[index] });
 }
 
 function bindEvents() {
@@ -528,17 +589,21 @@ function bindEvents() {
     }
     bindEvent(event_types.GENERATION_ENDED, () => {
         diagnostics.clearPending();
+        const chatId = memoryChatId();
         const indices = new Set(pendingMessageChanges);
         pendingMessageChanges.clear();
         if (pendingSwipeIndex !== null) indices.add(pendingSwipeIndex);
         pendingSwipeIndex = null;
         schedule(() => {
+            if (memoryChatId() !== chatId) return;
             const latest = getAssistantMessages(chat).at(-1);
             if (latest) indices.add(latest.messageIndex);
             for (const index of indices) reconcileMessageSummary(index);
         }, 100);
     });
     bindEvent(event_types.CHAT_CHANGED, () => {
+        clearPendingMessageEdits();
+        pendingSwipeIndex = null;
         backgroundTasks?.stopIfOpened();
         diagnostics.clearPending();
         cacheDebugState = {};
@@ -549,11 +614,11 @@ function bindEvents() {
     bindEvent(event_types.CHARACTER_MESSAGE_RENDERED, () => nextFrame(() => ui?.queueMessageRender()));
     bindEvent(event_types.MORE_MESSAGES_LOADED, () => nextFrame(() => ui?.queueMessageRender()));
     bindEvent(event_types.MESSAGE_SWIPED, messageIndex => {
-        const index = Number(messageIndex);
+        const chatId = memoryChatId(), index = Number(messageIndex);
         if (!Number.isInteger(index)) return;
         pendingSwipeIndex = index;
         schedule(() => {
-            if (pendingSwipeIndex !== index || isGenerating()) return;
+            if (memoryChatId() !== chatId || pendingSwipeIndex !== index || isGenerating()) return;
             pendingSwipeIndex = null;
             reconcileMessageSummary(index);
         }, 50);
@@ -573,14 +638,7 @@ function bindEvents() {
         schedule(refreshChatState);
     });
     for (const name of [event_types.MESSAGE_EDITED, event_types.MESSAGE_UPDATED]) {
-        bindEvent(name, messageIndex => {
-            const chatId = memoryChatId(), index = Number(messageIndex);
-            schedule(() => {
-                if (memoryChatId() !== chatId || !Number.isInteger(index)) return;
-                if (isGenerating()) { pendingMessageChanges.add(index); return; }
-                reconcileMessageSummary(index);
-            });
-        });
+        bindEvent(name, queueMessageEdit);
     }
 }
 
@@ -731,6 +789,7 @@ export function onHotUnload() {
         if (typeof eventSource.off === 'function') eventSource.off(name, handler);
         else if (typeof eventSource.removeListener === 'function') eventSource.removeListener(name, handler);
     }
+    clearPendingMessageEdits();
     for (const id of timers) window.clearTimeout(id);
     for (const id of frames) cancelAnimationFrame(id);
     timers.clear();
@@ -746,7 +805,6 @@ export function onHotUnload() {
     publishedMemoryValue = null;
     ui = undefined;
     pendingSwipeIndex = null;
-    pendingMessageChanges.clear();
     observedAssistantEntries.clear();
     injectionPublisher.dispose();
     initialized = false;

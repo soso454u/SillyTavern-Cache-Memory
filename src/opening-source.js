@@ -1,4 +1,4 @@
-import { getAssistantMessages, messageIdentity, messageContentFingerprint, messageFingerprint } from './utils.js?v=1.27.46';
+import { getAssistantMessageAt, getAssistantMessages, messageIdentity, messageContentFingerprint, messageFingerprint } from './utils.js?v=1.27.47';
 
 // Opening is an extra source of the first stage, never a permanent prompt block
 // or a renumbering of the existing assistant floors / CP5 / Long50 ranges.
@@ -12,11 +12,21 @@ export function getOpeningSource(chat) {
 
 // Keep saved ranges stable for existing chats. The UI presents the extra
 // opening summary as layer 1 and shifts ordinary reply labels by one.
+function openingEntry(opening) {
+    const messageId = messageIdentity(opening.message);
+    return { ...opening, floor: 0, messageIndex: 0, messageId, sourceMessageKey: messageId, relatedMessageIds: [], isOpening: true };
+}
+
 export function getSummaryEntries(chat) {
     const assistants = getAssistantMessages(chat), opening = getOpeningSource(chat);
     if (!opening || assistants.some(entry => entry.message === opening.message)) return assistants;
-    const messageId = messageIdentity(opening.message);
-    return [{ ...opening, floor: 0, messageIndex: 0, messageId, sourceMessageKey: messageId, relatedMessageIds: [], isOpening: true }, ...assistants];
+    return [openingEntry(opening), ...assistants];
+}
+
+export function getSummaryEntryAt(chat, index) {
+    const assistant = getAssistantMessageAt(chat, index);
+    const opening = index === 0 && !assistant ? getOpeningSource(chat) : null;
+    return opening ? openingEntry(opening) : assistant;
 }
 
 // A synchronous view, never a cache across await. Call again after each async

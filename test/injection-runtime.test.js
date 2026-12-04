@@ -15,32 +15,37 @@ const storage = () => {
 };
 const source = (await readFile(new URL('../index.js', import.meta.url), 'utf8'))
     .replace(/^import[\s\S]*?from ['"][^'"]+['"];\n/gm, '').replaceAll('export function ', 'function ');
-const modules = Object.assign({}, ...await Promise.all(['defaults', 'cache-control', 'utils', 'memory-store', 'summarizer', 'persistence', 'history-handoff', 'chat-file', 'chat-branch', 'host-chat', 'opening-source']
+const modules = Object.assign({}, ...await Promise.all(['defaults', 'cache-control', 'utils', 'memory-store', 'summarizer', 'persistence', 'history-handoff', 'chat-file', 'chat-branch', 'host-chat', 'opening-source', 'summary-source']
     .map(name => import(`../src/${name}.js`))));
-async function runtimeFixture(t, { blocked = false, invalid = false, shortHistory = false, generating = true } = {}) {
+async function runtimeFixture(t, { blocked = false, invalid = false, shortHistory = false, generating = true, userTurn = false } = {}) {
     t.mock.method(console, 'info', () => {}); t.mock.method(console, 'warn', () => {});
     const chatId = JSON.stringify(['character', 'synthetic.png', 'synthetic']);
     const chat = Array.from({ length: 5 }, (_, i) => ({ mes: `运行时合成正文${i + 1}`, gen_started: `g${i}` }));
     chat[0].extra = { cache_memory_branch: { hasOpening: false } };
+    if (userTurn) chat.splice(2, 0, { mes: '合成用户输入', is_user: true });
     const settings = defaults.normalizeSettings({ autoSummarize: false, checkpointInterval: 5, longMemoryInterval: 5,
         ...(shortHistory ? { injectionMode: defaults.INJECTION_MODES.CHECKPOINT_SHORT_HISTORY } : {}) });
     let remote = createEmptyStore(chatId);
     for (const entry of getAssistantMessages(chat)) if (entry.floor !== 2) remote.summaries[entry.messageId] = {
         floor: entry.floor, messageIndex: entry.messageIndex, messageId: entry.messageId, sourceFingerprint: entry.fingerprint,
         sourceContentFingerprint: entry.contentFingerprint, event: `原合成摘要${entry.floor}`, status: 'frozen', frozen: true,
+        ...(userTurn ? { userSourceFingerprint: modules.summaryUserSource(chat, entry).fingerprint } : {}),
     };
     cache.refreshSnapshot(remote, settings, 'manual reinject');
     const metadata = { cache_memory: clone(remote) }, calls = [], publications = [], statuses = [], handlers = new Map(), hold = gate();
     const context = { chatId: 'synthetic', mainApi: 'openai', characterId: 0, characters: [{ name: 'A', avatar: 'synthetic.png' }], chatMetadata: metadata, chat,
         getRequestHeaders: () => ({ 'Content-Type': 'application/json' }), saveMetadata: async () => { remote = clone(metadata.cache_memory); } };
-    const window = Object.assign(new EventTarget(), { localStorage: storage(), sessionStorage: storage(), navigator: {}, setTimeout, clearTimeout,
+    const timers = new Map();
+    let timerId = 0;
+    const window = Object.assign(new EventTarget(), { localStorage: storage(), sessionStorage: storage(), navigator: {},
+        setTimeout: callback => { timers.set(++timerId, callback); return timerId; }, clearTimeout: id => timers.delete(id),
         fetch: async () => new Response(JSON.stringify([{ chat_metadata: { cache_memory: clone(remote) } }, ...chat])) });
     const document = Object.assign(new EventTarget(), { readyState: 'complete', visibilityState: 'visible' });
     class UI {
         constructor(options) { this.callbacks = options; }
         setStatus(...args) { statuses.push(args); }
         clearGenerationLog() {} recordGeneration() {} cancelMissingCheckpointBackfill() {} mountSettings() { return true; } bindChatActions() {} renderMemorySaveState() {}
-        refreshSummaryMode() {} queueManagerRender() {} queueMessageRender() {} destroy() {}
+        refreshSummaryMode() {} queueManagerRender() {} queueMessageRender() {} setCacheDebug() {} destroy() {}
     }
     class EmptyClient { abortAll() {} install() {} probe() { return Promise.resolve(); } uninstall() {} }
     class Server extends EmptyClient { available = false; }
@@ -60,16 +65,27 @@ async function runtimeFixture(t, { blocked = false, invalid = false, shortHistor
         }
     }
     const bindings = { ...modules, chat, chat_metadata: metadata,
-        eventSource: { on: (name, fn) => handlers.set(name, fn), off: name => handlers.delete(name) }, event_types: { GENERATION_STOPPED: 'stopped', MESSAGE_DELETED: 'deleted', MESSAGE_SWIPED: 'swiped' },
+        eventSource: { on: (name, fn) => handlers.set(name, fn), off: name => handlers.delete(name) }, event_types: {
+            GENERATION_STOPPED: 'stopped', GENERATION_ENDED: 'ended', CHAT_CHANGED: 'changed',
+            MESSAGE_DELETED: 'deleted', MESSAGE_SWIPED: 'swiped', MESSAGE_EDITED: 'edited', MESSAGE_UPDATED: 'updated',
+        },
         extension_prompt_roles: {}, extension_prompt_types: {}, getCurrentChatId: () => context.chatId, isGenerating: () => generating,
         saveSettingsDebounced() {}, setExtensionPrompt() {}, extension_settings: { [defaults.MODULE_ID]: settings }, getContext: () => context, promptManager: null,
         SummaryApiClient: Client, ApiCacheAdapterBridge: EmptyClient, CacheMemoryInjectionPublisher: Publisher, MemoryServerClient: Server, CacheMemoryUI: UI,
         window, document, requestAnimationFrame: fn => setTimeout(fn, 0), cancelAnimationFrame: clearTimeout };
-    const runtime = new Function(...Object.keys(bindings), `${source}\nreturn {store, summarizer, persistence, refreshChatState, historyInterceptor, onHotUnload, ui};`)(...Object.values(bindings));
+    const runtime = new Function(...Object.keys(bindings), `${source}\nreturn {store, summarizer, persistence, refreshChatState, historyInterceptor, onHotUnload, ui, updateSettings};`)(...Object.values(bindings));
     t.after(() => runtime.onHotUnload());
     await runtime.refreshChatState({ serverLoaded: true }); await settle();
     runtime.summarizer.retryDelay = async () => {};
-    return { ...runtime, chat, context, calls, publications, statuses, handlers, hold, get remote() { return remote; } };
+    const runTimers = () => {
+        for (const id of [...timers.keys()]) {
+            const callback = timers.get(id);
+            timers.delete(id);
+            callback?.();
+        }
+    };
+    return { ...runtime, chat, context, calls, publications, statuses, handlers, hold, runTimers,
+        setGenerating: value => { generating = value; }, get remote() { return remote; } };
 }
 
 test('actual interceptor waits, saves all layers, then publishes and filters the same prompt', async t => {
@@ -101,6 +117,107 @@ test('native deletion clears the memory suffix, aggregates and published snapsho
     f.chat.push({ mes: '删除后重写的第三层', gen_started: 'replacement-g3' });
     await f.summarizer.summarizeMessage(getAssistantMessages(f.chat).at(-1).messageId);
     assert.deepEqual(Object.values(f.remote.summaries).map(row => row.floor), [1, 2, 3]);
+});
+
+test('native save coalesces both edit events and reconciles the latest historical text once', async t => {
+    const f = await runtimeFixture(t, { generating: false });
+    await f.historyInterceptor(clone(f.chat), 10000, () => {}, 'normal');
+    const retire = t.mock.method(f.store, 'discardTimelineFrom');
+    const publications = f.publications.length;
+    f.chat[2].mes = '第一次修订';
+    f.handlers.get('edited')(2);
+    f.handlers.get('updated')('2');
+    f.chat[2].mes = '最后一次修订';
+    f.handlers.get('edited')(2);
+    f.handlers.get('updated')(2);
+    assert.equal(retire.mock.callCount(), 0);
+    f.runTimers();
+    await settle();
+    assert.deepEqual(retire.mock.calls.map(call => call.arguments[0]), [3]);
+    assert.equal(f.publications.length - publications, 1);
+    assert.deepEqual(Object.values(f.store.current().summaries).map(row => row.floor), [1, 2]);
+    assert.deepEqual(f.store.current().checkpoints, []);
+    assert.deepEqual(f.store.current().longMemories, []);
+    await f.persistence.flush();
+    assert.deepEqual(Object.values(f.remote.summaries).map(row => row.floor), [1, 2]);
+
+    // An isolated update after an ordinary whitespace-only edit still runs,
+    // but the latest content fingerprint already matches the observed slot.
+    f.chat[2].mes += ' ';
+    f.handlers.get('updated')(2);
+    f.runTimers();
+    assert.equal(retire.mock.callCount(), 1);
+
+    const original = modules.getSummaryEntryAt(f.chat, 2);
+    Object.assign(f.chat[2], { mes: '当前备选回复', gen_started: 'swipe-g3', swipe_id: 1,
+        swipes: ['最后一次修订', '当前备选回复'], swipe_info: [{ gen_started: 'g2' }, { gen_started: 'swipe-g3' }] });
+    f.handlers.get('swiped')(2);
+    f.runTimers();
+    const active = modules.getSummaryEntryAt(f.chat, 2);
+    assert.equal(active.floor, original.floor);
+    assert.notEqual(active.messageId, original.messageId);
+    assert.ok(active.relatedMessageIds.includes(original.messageId));
+    assert.deepEqual(retire.mock.calls.map(call => call.arguments[0]), [3, 3]);
+});
+
+test('a standalone user edit deferred during generation retires dependent memory after generation ends', async t => {
+    const f = await runtimeFixture(t, { userTurn: true });
+    const retire = t.mock.method(f.store, 'discardTimelineFrom');
+    f.chat[2].mes = '修改此轮用户输入';
+    f.handlers.get('edited')(2);
+    f.runTimers();
+    assert.equal(retire.mock.callCount(), 0);
+    f.setGenerating(false);
+    f.handlers.get('ended')();
+    f.runTimers();
+    assert.deepEqual(retire.mock.calls.map(call => call.arguments[0]), [3]);
+    assert.deepEqual(Object.values(f.store.current().summaries).map(row => row.floor), [1]);
+});
+
+test('generation starting immediately after save checks the edited source before preflight', async t => {
+    const f = await runtimeFixture(t, { generating: false });
+    const edited = getAssistantMessages(f.chat)[2];
+    f.chat[2].mes = '生成前立即编辑历史';
+    f.handlers.get('edited')(2);
+    f.handlers.get('updated')(2);
+    f.summarizer.completeBeforeInjection = async () => {
+        assert.equal(f.store.getSummary(edited.messageId), null);
+        return { remaining: 0 };
+    };
+    const retire = t.mock.method(f.store, 'discardTimelineFrom');
+    f.setGenerating(true);
+    await f.historyInterceptor(clone(f.chat), 10000, () => assert.fail('latest edit must not abort generation'), 'normal');
+    f.runTimers();
+    assert.deepEqual(retire.mock.calls.map(call => call.arguments[0]), [3]);
+});
+
+test('ordinary saves request one scoped refresh and one summary; switching and unloading clear queued edits', async t => {
+    const f = await runtimeFixture(t, { generating: false });
+    const render = t.mock.method(f.ui, 'queueMessageRender');
+    const manager = t.mock.method(f.ui, 'queueManagerRender');
+    f.handlers.get('updated')(3);
+    f.handlers.get('edited')(3);
+    f.runTimers();
+    assert.deepEqual(render.mock.calls.map(call => call.arguments), [[3]]);
+    assert.equal(manager.mock.callCount(), 0);
+
+    f.updateSettings({ autoSummarize: true });
+    t.mock.method(f.summarizer, 'scheduleAutomaticBackfill', () => {});
+    const summarize = t.mock.method(f.summarizer, 'summarizeMessage');
+    f.handlers.get('edited')(1);
+    f.handlers.get('updated')(1);
+    f.runTimers();
+    await f.summarizer.queue;
+    assert.equal(summarize.mock.callCount(), 1);
+    assert.deepEqual(f.calls, ['Summary']);
+
+    f.handlers.get('edited')(1);
+    f.handlers.get('changed')();
+    f.runTimers();
+    f.handlers.get('updated')(1);
+    f.onHotUnload();
+    f.runTimers();
+    assert.equal(summarize.mock.callCount(), 1);
 });
 
 test('the existing-memory repair callback retains a selected prefix and confirms its save', async t => {

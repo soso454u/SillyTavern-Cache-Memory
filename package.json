@@ -1,6 +1,6 @@
 {
   "name": "sillytavern-cache-memory",
-  "version": "1.27.46",
+  "version": "1.27.47",
   "description": "Compact rolling story memory for SillyTavern.",
   "type": "module",
   "scripts": {

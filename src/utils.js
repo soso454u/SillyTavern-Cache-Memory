@@ -77,18 +77,21 @@ function swipeMessageIds(message) {
     });
 }
 
-export function getAssistantMessages(chat) {
+function collectAssistantMessages(chat, messageIndex = null) {
     let floor = chatFloorOffset(chat);
     const inheritedThrough = chatInheritedThrough(chat);
-    return (Array.isArray(chat) ? chat : []).flatMap((message, messageIndex) => {
-        if (!isNormalAssistant(message)) return [];
-        const isUngeneratedGreeting = messageIndex === 0
+    const entries = [];
+    const end = Array.isArray(chat) ? Math.min(chat.length, (messageIndex ?? chat.length) + 1) : 0;
+    for (let index = 0; index < end; index++) {
+        const message = chat[index];
+        if (!isNormalAssistant(message)) continue;
+        const isUngeneratedGreeting = index === 0
             && message.extra?.cache_memory_branch?.hasOpening !== false
             && !message.gen_started
             && !message.gen_finished
             && !message.extra?.api
             && !message.extra?.model;
-        if (isUngeneratedGreeting) return [];
+        if (isUngeneratedGreeting) continue;
         if (inheritedThrough > 0) {
             // A copied reply keeps its original slot, including when a swipe
             // restores the saved extra from a different alternative.
@@ -99,19 +102,32 @@ export function getAssistantMessages(chat) {
         } else {
             floor += 1;
         }
+        // Earlier replies contribute to numbering. Only build the requested
+        // entry's identities and fingerprints for a single-message lookup.
+        if (messageIndex !== null && index !== messageIndex) continue;
         const relatedMessageIds = swipeMessageIds(message);
         const messageId = messageIdentity(message);
-        return [{
+        entries.push({
             floor,
-            messageIndex,
+            messageIndex: index,
             message,
             messageId,
             fingerprint: messageFingerprint(message, messageId),
             contentFingerprint: messageContentFingerprint(message),
             relatedMessageIds,
             sourceMessageKey: relatedMessageIds[0] ?? messageId,
-        }];
-    });
+        });
+    }
+    return entries;
+}
+
+export function getAssistantMessages(chat) {
+    return collectAssistantMessages(chat);
+}
+
+export function getAssistantMessageAt(chat, messageIndex) {
+    if (!Number.isInteger(messageIndex) || messageIndex < 0 || !isNormalAssistant(chat?.[messageIndex])) return undefined;
+    return collectAssistantMessages(chat, messageIndex)[0];
 }
 
 export function chatFloorOffset(chat) {

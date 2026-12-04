@@ -57,10 +57,22 @@ try {
     widget().querySelector('[data-edit-field=event]').value = '应取消的合成内容';
     widget().querySelector('[data-message-edit-cancel]').click(); await settle();
     assert('取消不修改已保存摘要', store.getSummary(entry.messageId).event === '重绘后保留的合成草稿' && !widget().querySelector('[data-edit-field]'));
-    let renders = 0; const render = ui.renderMessageMemories.bind(ui); ui.renderMessageMemories = () => { renders++; render(); };
+    const renders = [], render = ui.renderMessageMemories.bind(ui);
+    ui.renderMessageMemories = indices => { renders.push(indices ? [...indices] : null); render(indices); };
     for (let i = 0; i < 100; i++) document.querySelector('#chat .mes_text').textContent = `合成 DOM 变动 ${i}`;
-    await settle(); const firstRenders = renders; await settle();
-    assert('纯文本变动不触发消息重绘，无自触发循环', firstRenders === 0 && renders === firstRenders && document.querySelectorAll('#chat .cache-memory-message').length === 1);
+    await settle();
+    assert('纯文本变动不触发消息重绘，无自触发循环', renders.length === 0 && document.querySelectorAll('#chat .cache-memory-message').length === 1);
+    chat.push({ mes: '另一条合成正文', gen_started: 'second-synthetic-generation' });
+    document.getElementById('chat').insertAdjacentHTML('beforeend', '<div class="mes" mesid="1"><div class="mes_text">另一条合成正文</div></div>');
+    await settle();
+    renders.length = 0;
+    const otherWidget = document.querySelector('[mesid="1"] details');
+    const firstWidget = widget(), firstBlock = document.querySelector('[mesid="0"] .mes_block');
+    firstBlock.querySelector('.mes_text').outerHTML = '<div class="mes_text">替换第一条消息锚点</div>';
+    ui.queueMessageRender(0); ui.queueMessageRender(0);
+    await settle();
+    assert('锚点替换和同帧重复通知只刷新目标消息，保留原有组件', JSON.stringify(renders) === '[[0]]'
+        && otherWidget && document.querySelector('[mesid="1"] details') === otherWidget && widget() === firstWidget);
     settings.enabled = false; ui.renderMessageMemories(); await settle();
     assert('禁用后观察器不重新插入入口', !widget()); settings.enabled = true; ui.renderMessageMemories();
     document.documentElement.style.setProperty('--SmartThemeBodyColor', '#2b3d4f'); document.documentElement.style.setProperty('--SmartThemeBlurTintColor', '#f6f2eb'); document.body.style.background = '#f6f2eb';

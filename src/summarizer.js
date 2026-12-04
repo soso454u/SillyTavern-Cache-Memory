@@ -1,19 +1,24 @@
-import { selectedTableRecords } from './character-tables.js?v=1.27.46';
-import { isOutputTruncated } from './api-client.js?v=1.27.46';
-import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.46';
-import { isRejectedSummary } from './response-quality.js?v=1.27.46';
-import { memoryGenerationSettings } from './defaults.js?v=1.27.46';
-import { generationPrompt } from './generation-prompts.js?v=1.27.46';
-import { chatInheritedThrough, getAssistantMessages, replacePromptVariables } from './utils.js?v=1.27.46';
-import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.46';
-import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.46';
-import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.46';
-import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata } from './story-metadata.js?v=1.27.46';
-import { summaryVersion, aggregateVersion, indexSummaries } from './memory-store.js?v=1.27.46';
-import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, isContinuityChange, stateId } from './active-state.js?v=1.27.46';
-import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.46';
-import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.46';
-import { getOpeningSource, getSummaryEntries, captureTimeline, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.46';
+import { selectedTableRecords } from './character-tables.js?v=1.27.47';
+import { isOutputTruncated } from './api-client.js?v=1.27.47';
+import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.47';
+import { isRejectedSummary } from './response-quality.js?v=1.27.47';
+import { memoryGenerationSettings } from './defaults.js?v=1.27.47';
+import { generationPrompt } from './generation-prompts.js?v=1.27.47';
+import { chatInheritedThrough, getAssistantMessages, replacePromptVariables } from './utils.js?v=1.27.47';
+import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.47';
+import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.47';
+import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.47';
+import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata } from './story-metadata.js?v=1.27.47';
+import { summaryVersion, aggregateVersion, indexSummaries } from './memory-store.js?v=1.27.47';
+import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, isContinuityChange, stateId } from './active-state.js?v=1.27.47';
+import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.47';
+import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.47';
+import { getOpeningSource, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.47';
+
+function findSummaryEntry(chat, messageId, messageIndex) {
+    const entry = getSummaryEntryAt(chat, messageIndex);
+    return entry?.messageId === messageId ? entry : getSummaryEntries(chat).find(item => item.messageId === messageId);
+}
 
 function pad(value) {
     return String(value).padStart(3, '0');
@@ -211,7 +216,7 @@ export class MemorySummarizer {
         return recovery.promise;
     }
 
-    async completeWithRetry(request, assertActive, key, { label, retryDelay = this.retryDelay, onRetry = () => {}, validate = result => result, formatRetry = '' } = {}) {
+    async completeWithRetry(request, assertActive, key, { label, retryDelay = this.retryDelay, onRetry = () => {}, validate = result => result, formatRetry = '', messageIndex } = {}) {
         assertActive();
         if (this.unsavedResponses.has(key)) return this.unsavedResponses.get(key);
         const chatId = this.store.current().chatId, revision = this.contextRevision;
@@ -236,7 +241,7 @@ export class MemorySummarizer {
             onRetry: info => {
                 needsFormatReminder ||= Boolean(formatRetry && info.error.code === 'INVALID_MEMORY_RESPONSE');
                 report({ type: 'retry', waitMs: info.waitMs, attempt: info.attempt, maxRetries: info.maxRetries, message: info.error.message });
-                this.onStatus('busy', `${label}：${info.error.message}；${info.waitMs / 1000} 秒后重试（${info.attempt}/${info.maxRetries}）`);
+                this.onStatus('busy', `${label}：${info.error.message}；${info.waitMs / 1000} 秒后重试（${info.attempt}/${info.maxRetries}）`, undefined, messageIndex);
                 onRetry(info);
             } }).catch(error => {
                 report({ type: 'failed', message: error.message });
@@ -306,7 +311,7 @@ export class MemorySummarizer {
     async summarizeMessage(messageId, options = {}) {
         const chatId = this.store.current().chatId;
         const revision = this.contextRevision;
-        const selected = getSummaryEntries(this.getChat()).find(item => item.messageId === messageId);
+        const selected = findSummaryEntry(this.getChat(), messageId, options.messageIndex);
         const fingerprint = options.expectedFingerprint ?? selected?.fingerprint ?? '';
         // A pending old Swipe must not swallow the new current text.
         const userFingerprint = summaryUserSource(this.getChat(), selected).fingerprint;
@@ -315,7 +320,7 @@ export class MemorySummarizer {
         const pending = this.enqueue(() => {
             if (revision !== this.contextRevision || this.store.current().chatId !== chatId) throw chatChangedError('摘要');
             if (options.signal?.aborted) throw Object.assign(new Error('请求已取消'), { code: 'REQUEST_ABORTED' });
-            const entry = getSummaryEntries(this.getChat()).find(item => item.messageId === messageId);
+            const entry = findSummaryEntry(this.getChat(), messageId, options.messageIndex);
             if (!entry) throw new Error('原文不存在，无法生成');
             if (fingerprint && fingerprint !== entry.fingerprint) {
                 throw Object.assign(new Error('原文已编辑或切换备选回复，请重新选择楼层'), { code: 'SOURCE_CHANGED' });
@@ -326,10 +331,10 @@ export class MemorySummarizer {
             return options.recoverPending ? this.summarizeAutomaticEntry(entry, options) : this.summarizeEntry(entry, options);
         }).finally(() => {
             this.pendingSummaries.delete(key);
-            this.onStatus('settled', '');
+            this.onStatus('settled', '', undefined, options.messageIndex);
         });
         this.pendingSummaries.set(key, pending);
-        this.onStatus('busy', '摘要已排队');
+        this.onStatus('busy', '摘要已排队', undefined, options.messageIndex);
         return pending;
     }
 
@@ -353,7 +358,7 @@ export class MemorySummarizer {
         } catch (error) {
             assertActive();
             if (!isRetryableError(error)) throw error;
-            this.onStatus('warning', `本轮摘要暂未完成；后续楼层仍可继续生成，稍后自动重试：${error.message}`);
+            this.onStatus('warning', `本轮摘要暂未完成；后续楼层仍可继续生成，稍后自动重试：${error.message}`, undefined, options.messageIndex);
         }
         assertActive();
         this.scheduleAutomaticBackfill({ signal: options.signal });
@@ -396,7 +401,7 @@ export class MemorySummarizer {
             && record.userSourceFingerprint !== summaryUserSource(chat ?? this.getChat(), entry).fingerprint;
     }
 
-    async summarizeEntry(entry, { overwrite = false, deferAggregates = false, signal, retryDelay, onRetry } = {}) {
+    async summarizeEntry(entry, { overwrite = false, deferAggregates = false, signal, retryDelay, onRetry, messageIndex } = {}) {
         const existing = this.store.getSummaryForEntry(entry);
         // Reuse saved floor memory regardless of identity/source drift. Only
         // an explicit overwrite regenerates it; missing-floor scans do not.
@@ -416,7 +421,7 @@ export class MemorySummarizer {
         const assertContext = () => {
             if (this.store.current().chatId !== chatId || revision !== this.contextRevision) throw chatChangedError('摘要');
             if (signal?.aborted) throw Object.assign(new Error('请求已取消'), { code: 'REQUEST_ABORTED' });
-            const current = getSummaryEntries(this.getChat()).find(item => item.messageId === entry.messageId);
+            const current = findSummaryEntry(this.getChat(), entry.messageId, messageIndex);
             if (!current || current.fingerprint !== entry.fingerprint || current.floor !== entry.floor
                 || summaryUserSource(this.getChat(), current).fingerprint !== userSource.fingerprint) {
                 throw Object.assign(new Error('请求期间原文已编辑、删除或切换备选回复，请重试本层'), { code: 'SOURCE_CHANGED' });
@@ -425,7 +430,7 @@ export class MemorySummarizer {
                 throw Object.assign(new Error('请求期间既有状态已变化，请重新生成本层'), { code: 'SOURCE_CHANGED' });
             if (targetVersions() !== expectedTargets) throw Object.assign(new Error('另一窗口或设备已更新本层记忆，未覆盖较新摘要'), { code: 'SOURCE_CHANGED' });
         };
-        this.onStatus('busy', `正在总结第 ${displayFloor(this.getChat(), entry.floor)} 层`);
+        this.onStatus('busy', `正在总结第 ${displayFloor(this.getChat(), entry.floor)} 层`, undefined, messageIndex);
         try {
             assertContext();
             const systemPrompt = replacePromptVariables(generationPrompt(settings, 'summary'), {
@@ -462,7 +467,7 @@ export class MemorySummarizer {
                 signal,
             };
             responseKey = JSON.stringify([flightKey, revision, expectedTargets, request]);
-            const parsed = await this.completeWithRetry(request, assertContext, responseKey, { label: `小总结 · 第 ${displayFloor(this.getChat(), entry.floor)} 层`, retryDelay, onRetry,
+            const parsed = await this.completeWithRetry(request, assertContext, responseKey, { label: `小总结 · 第 ${displayFloor(this.getChat(), entry.floor)} 层`, retryDelay, onRetry, messageIndex,
                 formatRetry: summaryRetryInstruction(settings.prompts.summary),
                 validate: result => {
                     const cleaned = prepareMemoryResponse(result.content, 'Summary', { source: evidenceSource, prompt: settings.prompts.summary });
@@ -533,7 +538,7 @@ export class MemorySummarizer {
             }
             this.onStatus(aggregateFailure ? 'warning' : 'success', aggregateFailure
                 ? `第 ${displayFloor(this.getChat(), entry.floor)} 层摘要已冻结，但分层记忆生成失败：${aggregateFailure}`
-                : `第 ${displayFloor(this.getChat(), entry.floor)} 层摘要已冻结`);
+                : `第 ${displayFloor(this.getChat(), entry.floor)} 层摘要已冻结`, undefined, messageIndex);
             return record;
         } catch (error) {
             if (error.code === 'SAVE_UNCONFIRMED') this.reportSaved(chatId, `小总结 · 第 ${displayFloor(this.getChat(), entry.floor)} 层`, 'save-pending');
@@ -541,7 +546,7 @@ export class MemorySummarizer {
             // Network failures can arrive after a chat switch or source edit too.
             try { assertContext(); } catch (contextError) { error = contextError; }
             if (['CHAT_CHANGED', 'REQUEST_ABORTED', 'SOURCE_CHANGED', 'SAVE_UNCONFIRMED'].includes(error.code)) {
-                this.onStatus('warning', error.message);
+                this.onStatus('warning', error.message, undefined, messageIndex);
                 throw error;
             }
             if (!existing || existing.frozen === false || existing.status === 'failed') this.store.addSummary({
@@ -565,11 +570,11 @@ export class MemorySummarizer {
                 errorDiagnostics: error.diagnostics,
             }, { overwrite: true });
             const hint = error.code === 'INVALID_MEMORY_RESPONSE' ? '。可在「模型接口 → 高级生成设置 → 生成日志」查看模型输出。' : '';
-            this.onStatus('error', `第 ${displayFloor(this.getChat(), entry.floor)} 层摘要失败：${error.message}${hint}`, error);
+            this.onStatus('error', `第 ${displayFloor(this.getChat(), entry.floor)} 层摘要失败：${error.message}${hint}`, error, messageIndex);
             throw error;
         } finally {
             this.inFlight.delete(flightKey);
-            this.onStatus('settled', '');
+            this.onStatus('settled', '', undefined, messageIndex);
         }
     }
 

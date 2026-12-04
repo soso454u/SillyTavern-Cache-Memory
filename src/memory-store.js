@@ -1,9 +1,9 @@
-import { getSummaryEntries } from './opening-source.js?v=1.27.46';
-import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.46';
-import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.46';
-import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.46';
-import { isRejectedSummary } from './response-quality.js?v=1.27.46';
-import { summaryUserSource } from './summary-source.js?v=1.27.46';
+import { getSummaryEntries } from './opening-source.js?v=1.27.47';
+import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.47';
+import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.47';
+import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.47';
+import { isRejectedSummary } from './response-quality.js?v=1.27.47';
+import { summaryUserSource } from './summary-source.js?v=1.27.47';
 
 export const STORE_VERSION = 6;
 const completeSummaryIndexes = new WeakSet();
@@ -417,7 +417,7 @@ export class MemoryStore {
 
     // Later summaries and aggregates may have used the changed floor as model
     // background. Retire that suffix rather than guessing which prose mentions it.
-    discardTimelineFrom(floor) {
+    discardTimelineFrom(floor, { notify = true } = {}) {
         if (!Number.isSafeInteger(floor) || floor < 0) return false;
         const store = this.current(), deletedAt = new Date().toISOString();
         const retire = (type, id) => { store.tombstones[`${type}:${id}`] = { deletedAt, sourceFloor: floor }; };
@@ -439,7 +439,7 @@ export class MemoryStore {
         store.stateOverrides = {};
         delete store.injectionSnapshot;
         this.summaryLinks.clear();
-        this.persist('timeline changed');
+        this.persist('timeline changed', { notify });
         return true;
     }
 

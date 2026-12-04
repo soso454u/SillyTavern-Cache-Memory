@@ -1,20 +1,20 @@
-import { CHARACTER_TABLES, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.46';
-import { applyUITheme } from './ui-theme.js?v=1.27.46';
-import { stageStartLabel, getSummaryEntries, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.46';
-import { generationPrompt } from './generation-prompts.js?v=1.27.46';
-import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.46';
-import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.46';
-import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.46';
-import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.46';
-import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.46';
-import { collectKeepItems, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.46';
-import { buildStructuredSummary } from './summary-format.js?v=1.27.46';
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.46';
-import { parseFloorSummary } from './summarizer.js?v=1.27.46';
-import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.46';
+import { CHARACTER_TABLES, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.47';
+import { applyUITheme } from './ui-theme.js?v=1.27.47';
+import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.47';
+import { generationPrompt } from './generation-prompts.js?v=1.27.47';
+import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.47';
+import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.47';
+import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.47';
+import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.47';
+import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.47';
+import { collectKeepItems, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.47';
+import { buildStructuredSummary } from './summary-format.js?v=1.27.47';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.47';
+import { parseFloorSummary } from './summarizer.js?v=1.27.47';
+import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.47';
 
-import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, currentSummaryHealth, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.46';
-import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.46';
+import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, currentSummaryHealth, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.47';
+import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.47';
 
 const STYLE_ID = 'cache-memory-parent-style';
 const OWNER_KEY = '__cacheMemoryUIOwner';
@@ -628,6 +628,7 @@ export class CacheMemoryUI {
         this.wandSyncQueued = false;
         this.chatObserver = null;
         this.observedChat = null;
+        this.messageRenderTargets = new Set();
         this.messageExpanded = new Set();
         this.messageEditing = null;
         this.messageChatId = null;
@@ -675,7 +676,7 @@ export class CacheMemoryUI {
         this.style = this.doc.createElement('link');
         this.style.id = STYLE_ID;
         this.style.rel = 'stylesheet';
-        this.style.href = new URL('../style.css?v=1.27.46', import.meta.url).href;
+        this.style.href = new URL('../style.css?v=1.27.47', import.meta.url).href;
         this.doc.head.append(this.style);
         this.themeQuery = this.root.matchMedia?.('(prefers-color-scheme: dark)');
         const changeTheme = () => this.applyTheme();
@@ -1630,113 +1631,130 @@ export class CacheMemoryUI {
         }
     }
 
-    queueMessageRender() {
-        if (this.destroyed || this.messageFrame != null) return;
+    queueMessageRender(messageIndex) {
+        if (this.destroyed) return;
+        if (Number.isInteger(messageIndex) && messageIndex >= 0) this.messageRenderTargets?.add(messageIndex);
+        else this.messageRenderTargets = null;
+        if (this.messageFrame != null) return;
         this.messageFrame = this.root.requestAnimationFrame(() => {
             this.messageFrame = null;
-            this.renderMessageMemories();
+            this.renderMessageMemories(this.messageRenderTargets);
         });
     }
 
-    watchChatMessages() {
+    watchChatMessages({ queue = true } = {}) {
         const chat = this.doc.getElementById('chat');
-        if (this.destroyed || chat === this.observedChat) return;
+        if (this.destroyed || chat === this.observedChat) return false;
         this.chatObserver?.disconnect();
         this.observedChat = chat;
-        if (!chat) return;
+        if (!chat) return true;
         this.chatObserver ??= new this.root.MutationObserver(records => {
-            // Token streaming and opening our details don't change message
-            // identities. Avoid hashing the entire RP history for each token.
-            if (records.some(record => record.type === 'attributes'
-                || [...record.addedNodes, ...record.removedNodes].some(node => node.nodeType === 1
-                    && (node.matches?.('.mes, .mes_text') || node.querySelector?.('.mes, .mes_text'))))) this.queueMessageRender();
+            for (const record of records) {
+                const { target } = record;
+                // The widget sits next to .mes_text. Typing, streaming and our
+                // own DOM updates inside either element cannot move that anchor.
+                if (target.closest?.('.mes_text, .cache-memory-message')) continue;
+                if (record.type === 'attributes') {
+                    if (target.matches('.mes')) this.queueMessageRender();
+                    continue;
+                }
+                const nodes = [...record.addedNodes, ...record.removedNodes]
+                    .filter(node => node.nodeType === 1 && !node.matches('.cache-memory-message'));
+                if (nodes.some(node => node.matches('.mes') || node.querySelector('.mes'))) {
+                    this.queueMessageRender();
+                } else if (nodes.some(node => node.matches('.mes_text') || node.querySelector('.mes_text'))) {
+                    const message = target.closest?.('.mes[mesid]');
+                    if (message) this.queueMessageRender(Number(message.getAttribute('mesid')));
+                }
+            }
         });
         this.chatObserver.observe(chat, { childList: true, subtree: true, attributes: true, attributeFilter: ['mesid'] });
-        this.queueMessageRender();
+        if (queue) this.queueMessageRender();
+        return true;
     }
 
-    renderMessageMemories() {
+    renderMessageMemories(indices = null) {
         if (this.destroyed) return;
-        this.watchChatMessages();
-        // Our own DOM writes must not schedule another render. Host message
-        // replacement is observed again once this synchronous pass completes.
-        this.chatObserver?.disconnect();
-        try {
-            const chat = this.doc.getElementById('chat');
-            if (!chat) return;
-            if (!this.getSettings().enabled) {
-                chat.querySelectorAll('.cache-memory-message').forEach(element => element.remove());
-                return;
+        if (this.messageFrame != null) this.root.cancelAnimationFrame(this.messageFrame);
+        this.messageFrame = null;
+        this.messageRenderTargets = new Set();
+        if (this.watchChatMessages({ queue: false })) indices = null;
+        const chat = this.observedChat;
+        if (!chat) return;
+        if (!this.getSettings().enabled) {
+            if (!indices) chat.querySelectorAll('.cache-memory-message').forEach(element => element.remove());
+            return;
+        }
+        const store = this.store.current();
+        if (this.messageChatId !== store.chatId) {
+            this.messageChatId = store.chatId;
+            this.messageExpanded.clear();
+            this.messageEditing = null;
+            indices = null;
+        }
+        const sourceChat = this.getChat(), floorOffset = displayFloor(sourceChat, 0);
+        const entries = indices?.size === 1 ? null : new Map(getSummaryEntries(sourceChat).map(entry => [entry.messageIndex, entry]));
+        const messages = indices ? [...indices].flatMap(index => [...chat.querySelectorAll(`.mes[mesid="${index}"]`)])
+            : chat.querySelectorAll('.mes[mesid]');
+        let summaryIndex = indices ? null : indexSummaries(store);
+        const versions = new Map();
+        for (const message of messages) {
+            const index = Number(message.getAttribute('mesid'));
+            const entry = entries ? entries.get(index) : getSummaryEntryAt(sourceChat, index);
+            const anchor = message.querySelector('.mes_text');
+            let widget = message.querySelector('.cache-memory-message');
+            if (!entry || !anchor) { widget?.remove(); continue; }
+            if (!store.summaries[entry.messageId]) summaryIndex ??= indexSummaries(store);
+            const record = summaryForEntry(store, entry, summaryIndex?.byFloor);
+            const summaryId = summaryIndex?.keys.get(record) ?? entry.messageId;
+            const busy = this.summarizer.isSummarizing(entry.messageId, store.chatId);
+            if (widget && (widget.dataset.messageId !== entry.messageId || widget.dataset.chatId !== store.chatId)) {
+                widget.remove(); widget = null;
             }
-            const store = this.store.current();
-            if (this.messageChatId !== store.chatId) {
-                this.messageChatId = store.chatId;
-                this.messageExpanded.clear();
-                this.messageEditing = null;
+            if (!widget) {
+                widget = this.element('details', 'cache-memory-message');
+                widget.dataset.messageId = entry.messageId;
+                widget.dataset.chatId = store.chatId;
+                widget.open = this.messageExpanded.has(entry.messageId);
             }
-            const sourceChat = this.getChat(), floorOffset = displayFloor(sourceChat, 0);
-            const entries = new Map(getSummaryEntries(sourceChat).map(entry => [String(entry.messageIndex), entry]));
-            const { byFloor, keys } = indexSummaries(store);
-            const versions = new Map();
-            for (const message of chat.querySelectorAll('.mes[mesid]')) {
-                const entry = entries.get(message.getAttribute('mesid'));
-                const anchor = message.querySelector('.mes_text');
-                let widget = message.querySelector('.cache-memory-message');
-                if (!entry || !anchor) { widget?.remove(); continue; }
-                const record = summaryForEntry(store, entry, byFloor);
-                const summaryId = keys.get(record) ?? entry.messageId;
-                const busy = this.summarizer.isSummarizing(entry.messageId, store.chatId);
-                if (widget && (widget.dataset.messageId !== entry.messageId || widget.dataset.chatId !== store.chatId)) {
-                    widget.remove(); widget = null;
-                }
-                if (!widget) {
-                    widget = this.element('details', 'cache-memory-message');
-                    widget.dataset.messageId = entry.messageId;
-                    widget.dataset.chatId = store.chatId;
-                    widget.open = this.messageExpanded.has(entry.messageId);
-                }
-                widget.dataset.summaryId = summaryId;
-                if (widget.cacheMemoryOwner !== this) {
-                    widget.cacheMemoryOwner = this;
-                    widget.addEventListener('toggle', () => {
-                        if (this.store.current().chatId !== widget.dataset.chatId || !widget.isConnected) return;
-                        if (widget.open) this.messageExpanded.add(entry.messageId);
-                        else this.messageExpanded.delete(entry.messageId);
-                    }, { signal: this.controller.signal });
-                }
-                const editing = this.messageEditing?.chatId === store.chatId && this.messageEditing.messageId === entry.messageId;
-                const shownFloor = entry.floor + floorOffset;
-                // Exact record bytes detect in-place edits without stable-cloning
-                // and hashing every Summary on every render. Nothing is persisted.
-                if (record && !versions.has(record)) versions.set(record, JSON.stringify(record));
-                const version = JSON.stringify([versions.get(record), busy, editing, entry.floor, entry.isOpening,
-                    shownFloor]);
-                if (widget.cacheMemoryVersion !== version) {
-                    const summary = this.element('summary', '', busy ? `第${shownFloor}层记忆 · 正在生成…`
-                        : !record ? `第${shownFloor}层记忆 · 尚未生成`
-                        : record.status === 'failed' ? `第${shownFloor}层记忆 · 生成失败` : `第${shownFloor}层记忆${entry.isOpening ? ' · 开场白' : ''} · ${record.title || '未命名摘要'}`);
-                    const body = this.element('div', 'cache-memory-message-body');
-                    if (editing) {
-                        this.inlineEditor(body, this.summaryEditorFields(this.messageEditing.values, { includeLegacy: false }), 'message');
-                    } else {
-                        if (record?.status === 'failed') body.append(this.line('错误', formatSummaryFailure(record)));
-                        else if (record) body.append(this.line('剧情日期/时间｜地点', `${record.storyTime || '未提供'}｜${record.location || '未提供'}`),
-                            this.line('人物', record.characters), this.line('事件', record.event));
-                        const actions = this.element('div', 'cache-memory-actions');
-                        actions.innerHTML = `
-                            <button type="button" class="menu_button" data-memory-action="regenerate" ${busy ? 'disabled' : ''}>${!record ? '生成本层记忆' : record.status === 'failed' ? '重试' : '重新生成'}</button>
-                            ${record && record.status !== 'failed' ? `<button type="button" class="menu_button" data-memory-action="edit" ${busy ? 'disabled' : ''}>编辑</button>` : ''}
-                            ${record ? `<button type="button" class="menu_button" data-memory-action="delete" ${busy ? 'disabled' : ''}>删除</button>` : ''}`;
-                        body.append(actions);
-                    }
-                    widget.replaceChildren(summary, body);
-                    widget.cacheMemoryVersion = version;
-                }
-                if (anchor.nextElementSibling !== widget) anchor.insertAdjacentElement('afterend', widget);
+            widget.dataset.summaryId = summaryId;
+            if (widget.cacheMemoryOwner !== this) {
+                widget.cacheMemoryOwner = this;
+                widget.addEventListener('toggle', () => {
+                    if (this.store.current().chatId !== widget.dataset.chatId || !widget.isConnected) return;
+                    if (widget.open) this.messageExpanded.add(entry.messageId);
+                    else this.messageExpanded.delete(entry.messageId);
+                }, { signal: this.controller.signal });
             }
-        } finally {
-            if (!this.destroyed && this.observedChat?.isConnected) this.chatObserver?.observe(this.observedChat,
-                { childList: true, subtree: true, attributes: true, attributeFilter: ['mesid'] });
+            const editing = this.messageEditing?.chatId === store.chatId && this.messageEditing.messageId === entry.messageId;
+            const shownFloor = entry.floor + floorOffset;
+            // Exact record bytes detect in-place edits without stable-cloning
+            // and hashing every Summary on every render. Nothing is persisted.
+            if (record && !versions.has(record)) versions.set(record, JSON.stringify(record));
+            const version = JSON.stringify([versions.get(record), busy, editing, entry.floor, entry.isOpening,
+                shownFloor]);
+            if (widget.cacheMemoryVersion !== version) {
+                const summary = this.element('summary', '', busy ? `第${shownFloor}层记忆 · 正在生成…`
+                    : !record ? `第${shownFloor}层记忆 · 尚未生成`
+                    : record.status === 'failed' ? `第${shownFloor}层记忆 · 生成失败` : `第${shownFloor}层记忆${entry.isOpening ? ' · 开场白' : ''} · ${record.title || '未命名摘要'}`);
+                const body = this.element('div', 'cache-memory-message-body');
+                if (editing) {
+                    this.inlineEditor(body, this.summaryEditorFields(this.messageEditing.values, { includeLegacy: false }), 'message');
+                } else {
+                    if (record?.status === 'failed') body.append(this.line('错误', formatSummaryFailure(record)));
+                    else if (record) body.append(this.line('剧情日期/时间｜地点', `${record.storyTime || '未提供'}｜${record.location || '未提供'}`),
+                        this.line('人物', record.characters), this.line('事件', record.event));
+                    const actions = this.element('div', 'cache-memory-actions');
+                    actions.innerHTML = `
+                        <button type="button" class="menu_button" data-memory-action="regenerate" ${busy ? 'disabled' : ''}>${!record ? '生成本层记忆' : record.status === 'failed' ? '重试' : '重新生成'}</button>
+                        ${record && record.status !== 'failed' ? `<button type="button" class="menu_button" data-memory-action="edit" ${busy ? 'disabled' : ''}>编辑</button>` : ''}
+                        ${record ? `<button type="button" class="menu_button" data-memory-action="delete" ${busy ? 'disabled' : ''}>删除</button>` : ''}`;
+                    body.append(actions);
+                }
+                widget.replaceChildren(summary, body);
+                widget.cacheMemoryVersion = version;
+            }
+            if (anchor.nextElementSibling !== widget) anchor.insertAdjacentElement('afterend', widget);
         }
     }
 
