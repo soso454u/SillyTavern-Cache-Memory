@@ -746,3 +746,19 @@ body.cache-memory-config-open { overflow: hidden; }
     .cache-memory-record-table th:last-child { width: 23%; }
     .cache-memory-record-groups { padding-inline: 8px; }
 }
+
+/* Table memory: compact readable rows, with details kept inside each person. */
+.cache-memory-tracker-help { margin: 10px 0 16px; color: var(--cm-muted); font-size: 12px; line-height: 1.6; }
+.cache-memory-roster-table th:first-child { position: static; width: 18%; }
+.cache-memory-roster-table th:nth-child(2) { width: 18%; }
+.cache-memory-roster-table td { padding: 9px 10px; }
+.cache-memory-roster-table td p { margin: 0 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cache-memory-roster-table td:nth-child(2) { color: var(--cm-muted); font-size: 11px; }
+.cache-memory-person-detail > summary { cursor: pointer; color: var(--cm-teal-dark); font-size: 11px; }
+.cache-memory-person-detail .cache-memory-character-sheet { margin-top: 10px; }
+.cache-memory-character-tables > .cache-memory-table-controls { padding: 8px 0; }
+@media (max-width: 600px) {
+    .cache-memory-roster-table th:first-child { width: 20%; }
+    .cache-memory-roster-table th:nth-child(2) { width: 20%; }
+    .cache-memory-roster-table td { padding: 7px 6px; }
+}

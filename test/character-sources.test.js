@@ -144,7 +144,7 @@ test('reference-only facts stay visible but never enter new or frozen memory pub
     assert.equal(projectActiveState(store).find(row=>row.key==='年龄').value,'二十岁');
     store.checkpoints=[{id:'cp',startFloor:1,endFloor:2,status:'frozen',content:'[Stage Story]\n医师完成行程。'}];
     const blocks=currentInjectionBlocks(store,normalizeSettings({injectionMode:'checkpoint_boundary',historyHandoff:false,injectionFloor:2}));const text=blocks.map(row=>row.text).join('\n');
-    assert.match(text,/二十岁/);assert.doesNotMatch(text,/十九岁/);
+    assert.doesNotMatch(text,/十九岁|二十岁/);assert.equal(projectActiveState(store).find(row=>row.key==='年龄').value,'二十岁');
     const oldText='[CHARACTER_TABLES]\n- 阿岚 · 年龄：十九岁\n- 阿岚 · 年龄：二十岁';
     const snapshot={value:'<CACHE_MEMORY>\n'+oldText+'\n</CACHE_MEMORY>',blocks:[{id:'tables:current',type:'table',text:oldText}]};
     const before=structuredClone(snapshot);const safe=referenceSafeSnapshot(snapshot,store);

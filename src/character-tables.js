@@ -8,7 +8,7 @@ export const CHARACTER_TABLES = Object.freeze([
 ]);
 export function normalizeCharacterTables(value = {}) {
     return Object.fromEntries(CHARACTER_TABLES.map(table => [table.key,
-        typeof value?.[table.key] === 'boolean' ? value[table.key] : table.key === 'characters']));
+        typeof value?.[table.key] === 'boolean' ? value[table.key] : true]));
 }
 export function tableForRecord(item) {
     if (item.kind === 'thread' || ['task', 'plan', 'promise'].includes(item.category)) return 'tasks';
@@ -73,5 +73,22 @@ export function characterCardFields(cards) {
         // Contradictory definitions require review; don't choose the last one.
         return rows.filter(row => !rows.some(peer => peer.entity === row.entity && peer.key === row.key && peer.value !== row.value))
             .filter((row, index, all) => all.findIndex(peer => peer.entity === row.entity && peer.key === row.key) === index);
+    });
+}
+
+
+// Appearance rows share the existing saved deltas but never enter prompt memory.
+export function parseCharacterAppearances(raw, story) {
+    let rows;
+    try { rows=JSON.parse(String(raw??'').replace(/^\s*```(?:json)?\s*|\s*```\s*$/gu,'')); } catch { return []; }
+    if(!Array.isArray(rows))return [];
+    const seen=new Set();
+    return rows.slice(0,96).flatMap(row=>{
+        if(row?.category!=='appearance'||row.kind!=='state'||row.confirmed!==true||row.appeared!==true)return [];
+        const entity=String(row.entity??'').trim(),evidence=String(row.evidence??'').trim();
+        if(!entity||entity.length>40||seen.has(entity)||evidence.length<4||!evidence.includes(entity)||!story.includes(evidence)
+            || /未出场|没出场|尚未出现|不在场|并未到场/u.test(evidence))return [];
+        seen.add(entity);
+        return [{kind:'state',entity,key:'最近出场',value:'本轮出场',category:'appearance',status:'active',lifetime:'permanent',evidence,confirmed:true,displayOnly:true}];
     });
 }

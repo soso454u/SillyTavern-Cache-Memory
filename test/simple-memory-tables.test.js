@@ -23,7 +23,7 @@ function fixture(mode = 'normal', preferences = {}) {
     const chat = [{ name: '医师', mes: source, gen_started: 'x' }], metadata = {}, requests = [];
     const store = new MemoryStore({ getMetadata: () => metadata, getChatId: () => 'a', saveMetadata() {} });
     store.setSummaryMode(mode);
-    const config = normalizeSettings({ ...settings, characterTables: preferences });
+    const config = normalizeSettings({ ...settings, characterTables: {characters:true,relationships:false,knowledge:false,tasks:false,...preferences} });
     const summarizer = new MemorySummarizer({ store, getChat: () => chat, getSettings: () => config, apiClient: { complete: async request => {
         requests.push(request);
         return { content: `[SUMMARY]\n[Title]\n桥边的承诺\n[Characters]\n医师、守卫\n[Event]\n医师拦住独自修桥的弟弟，将通行证交给他：“天亮前回来。”守卫答应先护送村民再修桥。\n[Changes]\n${JSON.stringify([identity, relation, knowledge, task])}` };
@@ -34,7 +34,7 @@ function fixture(mode = 'normal', preferences = {}) {
 test('ordinary memory defaults to no tables and enabling tables cannot replace story prompts or length budgets', () => {
     const normal = memoryGenerationSettings(settings, 'normal'), advanced = memoryGenerationSettings(settings, 'advanced');
     assert.equal(normal.activeStateEnabled, false); assert.equal(advanced.activeStateEnabled, true);
-    assert.deepEqual(normal.characterTables, { characters: true, relationships: false, knowledge: false, tasks: false });
+    assert.deepEqual(normal.characterTables, { characters: true, relationships: true, knowledge: true, tasks: true });
     for (const stage of ['summary', 'checkpoint', 'longMemory']) {
         assert.equal(normal.prompts[stage], advanced.prompts[stage]);
         assert.equal(normal[`${stage}MaxLength`], advanced[`${stage}MaxLength`]);
@@ -60,7 +60,7 @@ test('old official long templates migrate, user custom story templates survive b
 });
 
 test('all four tables can be independently selected; choosing none leaves only continuity extraction', () => {
-    assert.deepEqual(normalizeCharacterTables({ characters: false, knowledge: true }), { characters: false, relationships: false, knowledge: true, tasks: false });
+    assert.deepEqual(normalizeCharacterTables({ characters: false, knowledge: true }), { characters: false, relationships: true, knowledge: true, tasks: true });
     assert.equal(tableForRecord(relation), 'relationships'); assert.equal(tableForRecord(knowledge), 'knowledge'); assert.equal(tableForRecord(task), 'tasks');
     const empty = memoryGenerationSettings({ ...settings, characterTables: Object.fromEntries(Object.keys(allTables).map(key => [key, false])) }, 'advanced');
     assert.equal(empty.activeStateEnabled, false);
@@ -124,8 +124,8 @@ test('table injection is a separate selected block and turning tables off preser
     const original = structuredClone(store);
     const blocks = currentInjectionBlocks(store, settings);
     assert.equal(blocks.filter(row => row.type === 'checkpoint').length, 1);
-    assert.match(blocks.find(row => row.type === 'table').text, /人物档案[\s\S]*旧城医师/);
-    assert.doesNotMatch(blocks.find(row => row.type === 'table').text, /与守卫关系|密道认知|护送/);
+    assert.doesNotMatch(blocks.find(row => row.type === 'table').text, /旧城医师/);
+    assert.match(blocks.find(row => row.type === 'table').text, /与守卫关系|密道认知|护送/);
     assert.doesNotMatch(blocks.find(row => row.type === 'checkpoint').text, /旧城医师|密道认知/);
     store.summaryMode = 'normal';
     assert.equal(currentInjectionBlocks(store, settings).some(row => row.type === 'table'), false);
@@ -193,7 +193,7 @@ for (const tables of [false, true]) test(`55-floor end-to-end story pipeline kee
     const blocks = store.current().injectionSnapshot.blocks;
     assert.equal(blocks.filter(row => row.type === 'checkpoint').length, 1);
     assert.equal(blocks.filter(row => row.type === 'long-story').length, 1);
-    assert.equal(blocks.filter(row => row.type === 'table').length, tables ? 1 : 0);
+    assert.equal(blocks.filter(row => row.type === 'table').length, 0);
     const stats = memoryOverviewStats(store.current(), getAssistantMessages(chat), config);
     assert.equal(stats.injectedCheckpoints, 1);
     const frozen = store.current().injectionSnapshot.value;

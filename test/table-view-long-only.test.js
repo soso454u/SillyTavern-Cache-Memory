@@ -10,6 +10,7 @@ import { refreshSnapshot } from '../src/cache-control.js';
 
 class Element {
     constructor(tag, text = '') { this.tag = tag; this.textContent = text ?? ''; this.children = []; this.dataset = {}; this.attributes = {}; }
+    get childElementCount() { return this.children.length; }
     prepend(...children) { this.children.unshift(...children); }
     append(...children) { this.children.push(...children); }
     setAttribute(key, value) { this.attributes[key] = value; }
@@ -19,9 +20,10 @@ class Element {
 const contents = node => [node.textContent, ...node.children.map(contents)].join(' ');
 const descendants = node => [node, ...node.children.flatMap(descendants)];
 
-test('selected tables appear together on one page without view navigation or memory mutation', () => {
+test('all tracking tables stay visible when individual automatic recording is paused', () => {
     const data=createEmptyStore('a'),settings=normalizeSettings({characterTables:{characters:true,relationships:true,knowledge:true,tasks:true}});
     const changes=[{kind:'state',entity:'医师',key:'身份',value:'旧城医师',category:'identity'},
+        {kind:'state',entity:'帕子',key:'归属',value:'药箱中',category:'item'},
         {kind:'state',entity:'医师',key:'与守卫',value:'姐弟',category:'relationship'},
         {kind:'state',entity:'守卫',key:'密道',value:'尚不知道',category:'knowledge'},
         {kind:'thread',entity:'守卫',key:'护送',value:'正在护送村民',category:'task'}].map(row=>({...row,id:stateId(row),status:'active',lifetime:'permanent',evidence:'有效原文证据'}));
@@ -29,12 +31,12 @@ test('selected tables appear together on one page without view navigation or mem
     const before=structuredClone(data);
     const ui=Object.assign(Object.create(CacheMemoryUI.prototype),{element:(tag,_class,text)=>new Element(tag,text),controller:new AbortController(),getSettings:()=>settings,getChat:()=>[],store:{current:()=>data,effectiveStore:()=>data}});
     const root=ui.renderCharacterTablesPage();
-    assert.equal(descendants(root).filter(node=>node.dataset.recordTable).length,4);
+    assert.equal(descendants(root).filter(node=>node.dataset.recordTable).length,3);
     assert.equal(descendants(root).filter(node=>node.dataset.viewCharacterTable).length,0);
     assert.match(contents(root),/正在护送村民/);assert.match(contents(root),/尚不知道/);assert.match(contents(root),/姐弟/);
-    assert.match(contents(root),/完成条件/);assert.deepEqual(data,before);
+    assert.doesNotMatch(contents(root),/帕子/);assert.match(contents(root),/自动记录/);assert.deepEqual(data,before);
     settings.characterTables.tasks=false;
-    assert.equal(descendants(ui.renderCharacterTablesPage()).some(node=>node.dataset.recordTable==='tasks'),false);
+    assert.equal(descendants(ui.renderCharacterTablesPage()).some(node=>node.dataset.recordTable==='tasks'),true);
     assert.deepEqual(data,before);
 });
 

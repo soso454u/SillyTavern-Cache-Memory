@@ -1,6 +1,6 @@
-import { CHARACTER_TABLES, normalizeCharacterTables } from './character-tables.js?v=1.27.52';
-import { DEFAULT_PROMPTS, withGlobalPrompt, NORMAL_SUMMARY_LENGTH_RULES } from './defaults.js?v=1.27.52';
-import { STATE_EXTRACTION_RULES } from './active-state.js?v=1.27.52';
+import { CHARACTER_TABLES, normalizeCharacterTables } from './character-tables.js?v=1.27.53';
+import { DEFAULT_PROMPTS, withGlobalPrompt, NORMAL_SUMMARY_LENGTH_RULES } from './defaults.js?v=1.27.53';
+import { STATE_EXTRACTION_RULES } from './active-state.js?v=1.27.53';
 
 const DELTA_SCHEMA = STATE_EXTRACTION_RULES.replace(
     '沿用 Summary 的 Open 和 State 叙述，在最后可附 [Changes]，值为 JSON 数组，无变化写 []。',
@@ -58,7 +58,8 @@ export function generationPrompt(settings, stage) {
         ? `\n【角色表格，仅更新已勾选项目】\n${selected.map(table => `${table.label}：${table.description}；${({ characters: 'state 类别 identity/skill/attribute/item/effect/history/personality/preference', relationships: 'state 类别 relationship', knowledge: 'state 类别 knowledge，entity 必须是知情者', tasks: '任务或承诺用 kind:thread，计划可用 state 类别 plan' })[table.key]}`).join('\n')}
 角色表格仅维护上述勾选项目。共用的剧情连续性事实仍按下文增量规则处理。${settings.prompts.state ?? ''}
 ${DELTA_SCHEMA}
-[Changes] 只写本层新确认或明确变化的字段；不回显整张表，不在 Event 重复表格，沿用已配置的可见字段。角色知识以知情者为 entity。正文中的关键动作、原话与结果仍需在 Event 完整表达，不能用表格代替故事。`
+${tables.characters ? '【出场登记】本层实际参与场景的每位人物都记录一次出场，包括没有新资料的NPC。用 kind:state、entity:剧情中的姓名或稳定称呼、key:最近出场、value:本轮出场、category:appearance、status:active、lifetime:permanent、confirmed:true、appeared:true、evidence:本层含该人物称呼的连续原文至少4字。只有被提及、回忆、假设、尚未到场的人不登记；不由此推断身份、关系、性格或离场。无名NPC保留有依据且能区分的称呼，不把不同场景的同职业人物强行合并。出场登记每层可重复，其他字段仍只写新增或变化。' : ''}
+[Changes] 除出场登记外，只写本层新确认或明确变化的字段；不回显整张表，不在 Event 重复表格，沿用已配置的可见字段。角色知识以知情者为 entity。正文中的关键动作、原话与结果仍需在 Event 完整表达，不能用表格代替故事。`
         : '';
     const normalRules = settings.summaryMode === 'normal' && settings.continuityEnabled
         ? `\n${settings.prompts.state ?? ''}${NORMAL_STATE_EXTRACTION_RULES}` : '';
