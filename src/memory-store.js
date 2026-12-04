@@ -1,9 +1,9 @@
-import { getSummaryEntries } from './opening-source.js?v=1.27.45';
-import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.45';
-import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.45';
-import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.45';
-import { isRejectedSummary } from './response-quality.js?v=1.27.45';
-import { summaryUserSource } from './summary-source.js?v=1.27.45';
+import { getSummaryEntries } from './opening-source.js?v=1.27.46';
+import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.46';
+import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.46';
+import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.46';
+import { isRejectedSummary } from './response-quality.js?v=1.27.46';
+import { summaryUserSource } from './summary-source.js?v=1.27.46';
 
 export const STORE_VERSION = 6;
 const completeSummaryIndexes = new WeakSet();
@@ -528,11 +528,13 @@ export class MemoryStore {
         }
     }
 
-    editTrackedState(updates) {
+    editTrackedState(updates, chat) {
         const store = this.current();
-        const tracked = projectActiveState(store);
+        const projection = chat ? this.effectiveStore(chat) : store;
+        const tracked = projectActiveState(projection);
         const existing = tracked.find(item => updates.id ? item.id === updates.id : stateId(item) === stateId(updates));
-        const source = Object.values(store.summaries).find(item => item.floor === Number(updates.sourceFloor) && summaryIsCurrent(item));
+        if (updates.id && !existing) throw new Error('该记录已变化，请重新打开后编辑');
+        const source = Object.values(projection.summaries).find(item => item.floor === Number(updates.sourceFloor) && summaryIsCurrent(item));
         if (!source) throw new Error('请选择具有已生成摘要的来源楼层');
         const item = { ...existing, ...structuredClone(updates), entity: String(updates.entity ?? existing?.entity ?? '').trim(), key: String(updates.key ?? existing?.key ?? '').trim() };
         if (!item.entity || !item.key || !String(item.value ?? '').trim()) throw new Error('人物身份、事项/技能名称和当前进度/数值不能为空');
@@ -542,12 +544,23 @@ export class MemoryStore {
         const subject = stateId(item);
         if (tracked.some(row => row.id !== existing?.id && stateId(row) === subject)) throw new Error('该人物已有同名事项，请编辑现有记录');
         item.id = existing?.id ?? subject;
-        item.sourceId = source.messageId; item.sourceFingerprint = source.sourceFingerprint;
+        item.sourceFloor = source.floor; item.sourceId = source.messageId; item.sourceFingerprint = source.sourceFingerprint;
+        // The selected floor is evidence. Replay the correction after the
+        // generated state that was already available when the user saved it.
+        const latest = (rows, getFloor) => rows.reduce((floor, row) => Math.max(floor, Number(getFloor(row)) || 0), 0);
+        const overrides = Object.values(store.stateOverrides);
+        item.appliedFloor = Math.max(source.floor, existing?.sourceFloor ?? 0,
+            latest(Object.values(projection.summaries).filter(summaryIsCurrent), row => row.floor),
+            latest(projection.checkpoints.filter(isUsableMemory), row => row.endFloor),
+            latest(projection.longMemories.filter(isUsableMemory), row => row.endFloor),
+            latest(overrides.filter(row => row.id === item.id), row => row.appliedFloor ?? row.sourceFloor));
         item.originSourceId = source.messageId; // Explicit correction re-anchors reviewed evidence.
         item.manual = true; item.evidence = '用户手动确认';
-        item.sequence = Math.max(0, ...Object.values(store.stateOverrides).map(row => Number(row.sequence) || 0)) + 1;
+        item.sequence = latest(overrides, row => row.sequence) + 1;
         delete item.history;
         delete item.reviewConflicts;
+        delete item.reviewOnly;
+        delete item.needsReview;
         store.stateOverrides[`${item.id}:${item.sequence}`] = item;
         for (const aggregate of [...store.checkpoints, ...store.longMemories]) {
             if (aggregate.endFloor < source.floor) continue;
@@ -693,24 +706,18 @@ export class MemoryStore {
         const key = String(id ?? '');
         const value = String(text ?? '').trim();
         if (!key || !value) return null;
-        for (const memory of store.longMemories) {
-            const update = memory.factUpdates?.find(item => item.id === key && item.action !== 'retire');
-            if (!update) continue;
-            const previousText = String(update.text ?? '');
-            update.text = value;
-            if (previousText && String(memory.content ?? '').includes(previousText)) {
-                memory.content = memory.content.replace(previousText, value);
-            }
-            Object.assign(memory, {
-                manualEdited: true,
-                frozen: true,
-                status: 'manual-edited',
-                editedAt: new Date().toISOString(),
-            });
-            this.persist('manual edit');
-            return { ...update };
+        const fact = projectLongFacts(store).facts.find(item => item.id === key);
+        const memory = fact && store.longMemories.find(item => item.id === fact.sourceId);
+        const update = memory?.factUpdates?.findLast(item => item.id === key && item.action !== 'retire');
+        if (!update) return null;
+        const previousText = String(update.text ?? '');
+        update.text = value;
+        if (previousText && String(memory.content ?? '').includes(previousText)) {
+            memory.content = memory.content.replace(previousText, () => value);
         }
-        return null;
+        Object.assign(memory, { manualEdited: true, frozen: true, status: 'manual-edited', editedAt: new Date().toISOString() });
+        this.persist('manual edit');
+        return { ...update };
     }
 
     updateAggregate(type, id, updates) {

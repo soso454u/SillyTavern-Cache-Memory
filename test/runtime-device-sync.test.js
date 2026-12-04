@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import * as defaults from '../src/defaults.js';
 import * as cache from '../src/cache-control.js';
 import { MemoryStore, createEmptyStore, memoryContentDigest } from '../src/memory-store.js';
-import { MemoryPersistenceCoordinator, readSillyTavernRemoteStore } from '../src/persistence.js';
+import { createMemoryVerificationScheduler, MemoryPersistenceCoordinator, readSillyTavernRemoteStore } from '../src/persistence.js';
 import { captureChatFile, chatFileDownload, prepareChatBranch, saveChatBranch } from '../src/chat-branch.js';
 import { chatFileIdentity } from '../src/chat-file.js';
 import { chatInheritedThrough, getAssistantMessages } from '../src/utils.js';
@@ -50,9 +50,13 @@ for (const { injectionMode, strictCacheMode, historyHandoff, lastUserOnly, impor
     class EmptyClient {async completeBeforeInjection(){return {remaining:0};}abortAll(){}install(){}probe(){return Promise.resolve();}uninstall(){}invalidateContext(){}}
     class Server extends EmptyClient {available=false;}
     class Publisher {publish(value){published.push(value);return {};}dispose(){}}
+    let scheduledVerification;
+    const createScheduler = options => createMemoryVerificationScheduler({ ...options,
+        setTimer: callback => (scheduledVerification = callback),
+        clearTimer: callback => { if (scheduledVerification === callback) scheduledVerification = null; } });
     const bindings = {chat, chat_metadata:metadata, eventSource:{on:(name, fn)=>handlers.set(name,fn), off:name=>handlers.delete(name)}, event_types:{CHAT_CHANGED:'changed', CHAT_LOADED:'loaded'}, extension_prompt_roles:{}, extension_prompt_types:{}, getCurrentChatId:()=> 'synthetic', isGenerating:()=>false, saveSettingsDebounced:()=>{}, setExtensionPrompt:()=>{}, extension_settings:{[defaults.MODULE_ID]:settings}, getContext:()=>context, promptManager:null,
         SummaryApiClient:EmptyClient, ApiCacheAdapterBridge:EmptyClient, CacheMemoryInjectionPublisher:Publisher, MemoryStore, MemorySummarizer:EmptyClient, CacheMemoryUI:UI, MemoryPersistenceCoordinator, readSillyTavernRemoteStore, chatFileIdentity, captureChatFile, chatFileDownload, prepareChatBranch, saveChatBranch, memoryContentDigest, MemoryServerClient:Server, chatInheritedThrough, getAssistantMessages, getSummaryEntries, displayFloor, trimBranchTimeline, hydrateHostChat, window, document,
-        requestAnimationFrame:fn=>setTimeout(fn,0), cancelAnimationFrame:clearTimeout,
+        createMemoryVerificationScheduler: createScheduler, requestAnimationFrame:fn=>setTimeout(fn,0), cancelAnimationFrame:clearTimeout,
         API_KEY_STORAGE_KEY:defaults.API_KEY_STORAGE_KEY, INJECTION_KEY:defaults.INJECTION_KEY, INJECTION_MODES:defaults.INJECTION_MODES, MODULE_ID:defaults.MODULE_ID, normalizeLoadedSettings:defaults.normalizeLoadedSettings, normalizeSettings:defaults.normalizeSettings,
         CacheDiagnostics:cache.CacheDiagnostics, refreshSnapshot:cache.refreshSnapshot, shouldRefreshInjection:cache.shouldRefreshInjection, filterCoveredHistory, promptHistoryFloor};
     const runtime = new Function(...Object.keys(bindings), `${source}\nreturn {store, persistence, refreshChatState, onHotUnload, updateSettings, ui};`)(...Object.values(bindings));
@@ -87,7 +91,7 @@ for (const { injectionMode, strictCacheMode, historyHandoff, lastUserOnly, impor
         assert.deepEqual(runtime.store.current().injectionSnapshot,snapshotBefore);
         runtime.updateSettings({lastUserOnly});
         remote.checkpoints[0].content='服务器最新重大历史';cache.refreshSnapshot(remote, { ...settings, summaryFloorOffset: displayFloor(chat, 0) },'manual reinject');
-        window.dispatchEvent(new Event('focus'));await settle();
+        window.dispatchEvent(new Event('focus')); assert.ok(scheduledVerification); scheduledVerification(); await settle();
         assert.equal(writes,imported ? 1 : 0);assert.equal(published.at(-1),remote.injectionSnapshot.value);
         handlers.get('loaded')();await new Promise(resolve=>setTimeout(resolve,5));await settle();assert.equal(writes,imported ? 1 : 0);
         runtime.store.updateSummary(getAssistantMessages(chat)[0].messageId,{event:'用户实际修改'});

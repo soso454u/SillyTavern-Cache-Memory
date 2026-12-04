@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MemoryPersistenceCoordinator } from '../src/persistence.js';
-import { createEmptyStore, memoryContentDigest } from '../src/memory-store.js';
+import { createEmptyStore, memoryContentDigest, MemoryStore } from '../src/memory-store.js';
+import { projectLongFacts } from '../src/continuity.js';
 
 const clone = value => structuredClone(value);
 const row = event => ({ messageId: 'm1', floor: 1, event, status: 'frozen', frozen: true });
@@ -86,6 +87,84 @@ for (const authority of [false, true]) test(`a stale auto-save adopts another de
     assert.equal(f.metadata.cache_memory.summaries.m2.event, '手机自动生成的新一层');
     assert.equal(f.writes, 0);
     assert.equal(f.p.pending.size, 0);
+});
+
+for (const authority of [false, true]) test(`manual edits survive a newer disjoint auto-save and stop on same-record conflicts (authority=${authority})`, async () => {
+    for (const conflicting of [false, true]) {
+        const f = fixture(authority), resume = f.p.pauseSaves('a');
+        const store = new MemoryStore({ getChatId: () => 'a', getMetadata: () => f.metadata, saveMetadata: (value, reason) => f.p.enqueue(value, reason) });
+        store.updateSummary('m1', { event: '电脑手动修改' });
+        // Derived updates may replace the queued reason before it is written.
+        f.metadata.cache_memory.injectionSnapshot = { value: 'derived', blocks: [] };
+        await f.p.enqueue(f.metadata.cache_memory, 'injection snapshot');
+        f.remote.summaries.m2 = { ...row('手机生成的下一层'), messageId: 'm2', floor: 2 };
+        if (conflicting) f.remote.summaries.m1.event = '手机修改了同一条';
+        Object.assign(f.remote.sync, { revision: 1, writerId: 'phone', writeId: 'phone:automatic:1' });
+        resume({ retryPending: false });
+        const state = await f.p.verify('a', { background: true });
+        if (conflicting) {
+            assert.equal(state.state, 'conflict');
+            assert.equal(f.p.conflictBundle().local.summaries.m1.event, '电脑手动修改');
+            assert.equal(f.writes, 0);
+        } else {
+            assert.equal(state.state, 'confirmed');
+            assert.equal(f.remote.summaries.m1.event, '电脑手动修改');
+            assert.equal(f.remote.summaries.m2.event, '手机生成的下一层');
+            assert.ok(f.writes > 0);
+        }
+    }
+});
+
+test('a long fact edit changes the currently displayed source and survives a server reload', async () => {
+    const f = fixture();
+    const makeLong = (floor, text, action) => ({ id: `long-${floor}`, startFloor: floor, endFloor: floor,
+        memoryKind: 'facts', status: 'frozen', frozen: true, content: text,
+        factUpdates: [{ id: 'fact-one', ...(action === 'replace' ? { previousId: 'fact-one' } : {}), action, text }] });
+    f.remote.longMemories = [makeLong(1, '旧事实', 'add'), makeLong(2, '当前事实', 'replace')];
+    await f.p.loadLatest();
+    const store = new MemoryStore({ getChatId: () => 'a', getMetadata: () => f.metadata, saveMetadata: (value, reason) => f.p.enqueue(value, reason) });
+    assert.equal(store.updateFact('fact-one', '$& 与手动修正').text, '$& 与手动修正');
+    assert.equal((await f.p.flush()).state, 'confirmed');
+    await f.p.loadLatest();
+    assert.equal(f.remote.longMemories[0].content, '旧事实');
+    assert.equal(f.remote.longMemories[1].content, '$& 与手动修正');
+    assert.equal(projectLongFacts(store.current()).facts[0].text, '$& 与手动修正');
+});
+
+for (const authority of [false, true]) test(`unchanged background checks reuse the verified baseline and keep detecting changed remote data (authority=${authority})`, async () => {
+    const f = fixture(authority);
+    assert.equal((await f.p.loadLatest()).state, 'confirmed');
+    let backupReads = 0;
+    const readBackup = f.p.readVerifiedBackup.bind(f.p);
+    f.p.readVerifiedBackup = id => { backupReads++; return readBackup(id); };
+    await f.p.verify('a', { background: true });
+    assert.equal(backupReads, 0);
+    f.remote.summaries.m1.event = '远端新内容';
+    f.remote.sync.revision++;
+    assert.equal((await f.p.verify('a', { background: true })).state, 'confirmed');
+    assert.ok(backupReads > 0);
+    assert.equal(f.metadata.cache_memory.summaries.m1.event, '远端新内容');
+});
+
+test('pausing verification aborts only the background read and releases its lock', async () => {
+    const f = fixture();
+    let readSignal, finish;
+    f.p.readRemoteStore = (_, { signal }) => new Promise((resolve, reject) => {
+        readSignal = signal;
+        finish = () => resolve(clone(f.remote));
+        signal.addEventListener('abort', () => reject(new Error('read cancelled')), { once: true });
+    });
+    const background = f.p.verify('a', { background: true });
+    await Promise.resolve();
+    f.p.cancelBackgroundRead();
+    assert.equal(readSignal.aborted, true);
+    await background;
+    const manual = f.p.reread();
+    await Promise.resolve();
+    f.p.cancelBackgroundRead();
+    assert.equal(readSignal.aborted, false);
+    finish();
+    assert.equal((await manual).state, 'confirmed');
 });
 
 test('unchanged activation cannot enqueue an automatic write even before the first server read', async () => {

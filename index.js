@@ -1,4 +1,4 @@
-import { getSummaryEntries, displayFloor } from './src/opening-source.js?v=1.27.45';
+import { getSummaryEntries, displayFloor } from './src/opening-source.js?v=1.27.46';
 import {
     chat,
     chat_metadata,
@@ -13,23 +13,23 @@ import {
 } from '../../../../script.js';
 import { extension_settings, getContext } from '../../../extensions.js';
 import { promptManager } from '../../../openai.js';
-import { SummaryApiClient } from './src/api-client.js?v=1.27.45';
-import { ApiCacheAdapterBridge, describeApiConnection } from './src/api-cache-adapter.js?v=1.27.45';
-import { API_KEY_STORAGE_KEY, INJECTION_KEY, INJECTION_MODES, MODULE_ID, normalizeLoadedSettings, normalizeSettings } from './src/defaults.js?v=1.27.45';
-import { CacheDiagnostics, refreshSnapshot, shouldRefreshInjection } from './src/cache-control.js?v=1.27.45';
-import { CacheMemoryInjectionPublisher } from './src/injection-target.js?v=1.27.45';
-import { chatFloorOffset, chatInheritedThrough, getAssistantMessages, trimBranchTimeline, resetBranchNumbering } from './src/utils.js?v=1.27.45';
-import { MemoryStore } from './src/memory-store.js?v=1.27.45';
-import { MemorySummarizer } from './src/summarizer.js?v=1.27.45';
-import { CacheMemoryUI } from './src/ui.js?v=1.27.45';
-import { MemoryPersistenceCoordinator, readSillyTavernRemoteStore } from './src/persistence.js?v=1.27.45';
-import { MemoryServerClient } from './src/memory-server.js?v=1.27.45';
-import { filterCoveredHistory, promptHistoryFloor } from './src/history-handoff.js?v=1.27.45';
-import { chatFileIdentity } from './src/chat-file.js?v=1.27.45';
-import { captureChatFile, chatFileDownload, prepareChatBranch, saveChatBranch } from './src/chat-branch.js?v=1.27.45';
-import { memoryContentDigest } from './src/memory-store.js?v=1.27.45';
-import { BackgroundMemoryTasks } from './src/background-memory.js?v=1.27.45';
-import { hydrateHostChat } from './src/host-chat.js?v=1.27.45';
+import { SummaryApiClient } from './src/api-client.js?v=1.27.46';
+import { ApiCacheAdapterBridge, describeApiConnection } from './src/api-cache-adapter.js?v=1.27.46';
+import { API_KEY_STORAGE_KEY, INJECTION_KEY, INJECTION_MODES, MODULE_ID, normalizeLoadedSettings, normalizeSettings } from './src/defaults.js?v=1.27.46';
+import { CacheDiagnostics, refreshSnapshot, shouldRefreshInjection } from './src/cache-control.js?v=1.27.46';
+import { CacheMemoryInjectionPublisher } from './src/injection-target.js?v=1.27.46';
+import { chatFloorOffset, chatInheritedThrough, getAssistantMessages, trimBranchTimeline, resetBranchNumbering } from './src/utils.js?v=1.27.46';
+import { MemoryStore } from './src/memory-store.js?v=1.27.46';
+import { MemorySummarizer } from './src/summarizer.js?v=1.27.46';
+import { CacheMemoryUI } from './src/ui.js?v=1.27.46';
+import { createMemoryVerificationScheduler, MemoryPersistenceCoordinator, readSillyTavernRemoteStore } from './src/persistence.js?v=1.27.46';
+import { MemoryServerClient } from './src/memory-server.js?v=1.27.46';
+import { filterCoveredHistory, promptHistoryFloor } from './src/history-handoff.js?v=1.27.46';
+import { chatFileIdentity } from './src/chat-file.js?v=1.27.46';
+import { captureChatFile, chatFileDownload, prepareChatBranch, saveChatBranch } from './src/chat-branch.js?v=1.27.46';
+import { memoryContentDigest } from './src/memory-store.js?v=1.27.46';
+import { BackgroundMemoryTasks } from './src/background-memory.js?v=1.27.46';
+import { hydrateHostChat } from './src/host-chat.js?v=1.27.46';
 
 const LOG_PREFIX = '[Cache Memory]';
 let settings;
@@ -57,7 +57,10 @@ const HISTORY_RETENTION_LABELS = {
 };
 let cacheDebugState = {};
 let activeChatId = null;
-let onlineHandler = null;
+let reconcileMemoryVerification;
+let refreshingChat = false;
+let memoryProbe = null;
+let memoryProbeAttempted = false;
 let refreshRevision = 0;
 let publishedMemoryValue = null;
 let backgroundTasks = null;
@@ -149,6 +152,7 @@ function loadSettings() {
 }
 
 function updateSettings(patch) {
+    const enabled = settings?.enabled;
     settings = normalizeSettings({ ...settings, ...patch });
     if (Object.hasOwn(patch, 'cacheDebug')) {
         diagnostics.reset();
@@ -157,6 +161,10 @@ function updateSettings(patch) {
     }
     extension_settings[MODULE_ID] = settings;
     saveSettingsDebounced();
+    if (enabled !== settings.enabled) {
+        if (!settings.enabled && !persistence.needsVerification(activeChatId)) persistence.cancelBackgroundRead();
+        reconcileMemoryVerification?.({ immediate: settings.enabled, force: true });
+    }
     return settings;
 }
 
@@ -189,7 +197,8 @@ const persistence = new MemoryPersistenceCoordinator({
     onStatus: (chatId, status) => {
         if (memoryChatId() !== chatId) return;
         queueMicrotask(() => {
-            if (memoryChatId() !== chatId) return;
+            if (runtimeController.signal.aborted || memoryChatId() !== chatId) return;
+            reconcileMemoryVerification?.();
             ui?.renderMemorySaveState();
             if (status.state === 'confirmed' || status.state === 'conflict') {
                 if (status.state === 'confirmed' && store.current().injectionSnapshot?.value !== publishedMemoryValue) updateInjection('chat changed');
@@ -262,11 +271,33 @@ function updateInjection(reason = 'manual edit', injectionFloor = promptHistoryF
     return { ...result, placement };
 }
 
+function probeMemoryServer() {
+    memoryProbeAttempted = true;
+    return memoryProbe ??= memoryServer.probe({ signal: runtimeController.signal }).finally(() => { memoryProbe = null; });
+}
+
 async function refreshChatState({ serverLoaded = false } = {}) {
     if (!settings) return;
     const revision = ++refreshRevision;
+    const signal = runtimeController.signal;
+    refreshingChat = true;
+    reconcileMemoryVerification?.();
+    try { await loadChatState(revision, serverLoaded, signal); }
+    finally {
+        if (revision === refreshRevision) {
+            refreshingChat = false;
+            reconcileMemoryVerification?.();
+        }
+    }
+}
+
+async function loadChatState(revision, serverLoaded, signal) {
     await persistence.ready;
-    if (revision !== refreshRevision || !memoryChatId()) return;
+    if (signal.aborted || revision !== refreshRevision) return;
+    if (!memoryChatId()) { activeChatId = null; return; }
+    if (!memoryProbeAttempted && window.navigator.onLine !== false) await probeMemoryServer();
+    else if (memoryProbe) await memoryProbe;
+    if (signal.aborted || revision !== refreshRevision) return;
     try { await hydrateHostChat(getContext, window); }
     catch (error) { ui?.setStatus('error', error.message); return; }
     if (revision !== refreshRevision) return;
@@ -630,46 +661,47 @@ function initialize() {
     ui.bindChatActions();
     apiCacheAdapter.install(window);
     bindEvents();
-    let reconnecting = false;
-    onlineHandler = async () => {
-        if (reconnecting) return;
-        reconnecting = true;
-        try {
-            await memoryServer.probe();
-            if (activeChatId && memoryChatId() === activeChatId) await persistence.verify(activeChatId);
-        } catch (error) { console.warn(LOG_PREFIX, error); }
-        finally { reconnecting = false; }
-    };
-    window.addEventListener('online', onlineHandler, { signal: runtimeController.signal });
-    let checkingMemory = false;
-    const checkMemory = async () => {
-        if (checkingMemory || document.visibilityState === 'hidden' || !memoryChatId() || memoryChatId() !== activeChatId) return;
-        checkingMemory = true;
-        try {
-            const state = await persistence.verify();
-            // A network interruption can leave holes in the current timeline.
-            // Once another window/device has saved successfully, resume the
-            // usual automatic repair without requiring another user turn.
-            if (state?.state === 'confirmed' && !isGenerating()
-                && settings?.enabled && settings.autoSummarize && settings.independentApi
-                && summarizer.inFlight?.size === 0 && summarizer.pendingSummaries?.size === 0
+    const signal = runtimeController.signal;
+    const currentChat = () => !refreshingChat && activeChatId && memoryChatId() === activeChatId ? activeChatId : null;
+    const canCheck = id => document.visibilityState !== 'hidden' && window.navigator.onLine !== false
+        && (settings.enabled || persistence.needsVerification(id));
+    reconcileMemoryVerification = createMemoryVerificationScheduler({
+        getChatId: currentChat, canCheck, signal,
+        check: async (id, { probe }) => {
+            if (probe) await probeMemoryServer();
+            if (signal.aborted || currentChat() !== id || !canCheck(id)) return;
+            const state = await persistence.verify(id, { background: true });
+            // Resume the existing summary queue after a successful reconnect.
+            if (!signal.aborted && currentChat() === id && document.visibilityState !== 'hidden'
+                && state?.state === 'confirmed' && settings.enabled && settings.autoSummarize && settings.independentApi
+                && !isGenerating() && summarizer.inFlight?.size === 0 && summarizer.pendingSummaries?.size === 0
                 && !ui?.backfill?.active && !ui?.isMissingCheckpointBackfillActive?.()
-                && typeof summarizer.getMissingMemoryPlan === 'function'
                 && summarizer.getMissingMemoryPlan().summaries.length) {
-                await summarizer.summarizeLatest?.();
+                void summarizer.summarizeLatest().catch(error => console.warn(LOG_PREFIX, error));
             }
-        }
-        finally { checkingMemory = false; }
-    };
-    window.addEventListener('focus', checkMemory, { signal: runtimeController.signal });
-    document.addEventListener('visibilitychange', checkMemory, { signal: runtimeController.signal });
-    const memorySyncTimer = globalThis.setInterval(checkMemory, 15000);
-    runtimeController.signal.addEventListener('abort', () => globalThis.clearInterval(memorySyncTimer), { once: true });
+            return state;
+        },
+        onError: error => console.warn(LOG_PREFIX, error),
+    });
+    window.addEventListener('online', () => reconcileMemoryVerification?.({ probe: true }), { signal });
+    window.addEventListener('offline', () => {
+        persistence.cancelBackgroundRead();
+        reconcileMemoryVerification?.();
+    }, { signal });
+    window.addEventListener('focus', () => reconcileMemoryVerification?.({ immediate: true }), { signal });
     document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState !== 'visible') persistence.persistPending();
-    }, { signal: runtimeController.signal });
-    window.addEventListener('pagehide', () => persistence.persistPending(), { signal: runtimeController.signal });
-    memoryServer.probe().then(() => refreshChatState({ serverLoaded: true })).catch(error => console.warn(LOG_PREFIX, error));
+        const visible = document.visibilityState !== 'hidden';
+        if (!visible) {
+            persistence.cancelBackgroundRead();
+            if (persistence.pending.size) persistence.persistPending();
+        }
+        reconcileMemoryVerification?.({ immediate: visible });
+    }, { signal });
+    window.addEventListener('pagehide', () => { if (persistence.pending.size) persistence.persistPending(); }, { signal });
+    // Background chat tools also use the optional server, even before the
+    // first foreground chat is opened. Probe capability once at startup.
+    if (window.navigator.onLine !== false) void probeMemoryServer();
+    refreshChatState({ serverLoaded: true }).catch(error => console.warn(LOG_PREFIX, error));
     console.info(LOG_PREFIX, 'Initialized with append-only memory storage.');
 }
 
@@ -684,11 +716,14 @@ export function onActivate() {
 
 export function onHotUnload() {
     runtimeController.abort();
+    refreshRevision++;
+    refreshingChat = false;
+    reconcileMemoryVerification = undefined;
+    memoryProbeAttempted = false;
     if (globalThis.cacheMemoryHistoryInterceptor === historyInterceptor) delete globalThis.cacheMemoryHistoryInterceptor;
-    persistence.persistPending();
+    if (persistence.pending.size) persistence.persistPending();
+    persistence.cancelRead();
     persistence.releaseJournal?.();
-    if (onlineHandler) window.removeEventListener('online', onlineHandler);
-    onlineHandler = null;
     apiCacheAdapter.uninstall();
     mountObserver?.disconnect();
     mountObserver = null;

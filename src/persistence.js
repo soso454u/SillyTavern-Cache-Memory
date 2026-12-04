@@ -1,7 +1,7 @@
-import { LocalMemoryStorage } from './local-memory-storage.js?v=1.27.45';
-import { aggregateVersion, summaryVersion, memoryContentDigest, mergeForCurrentChat, mergeMemoryStoresSafely, normalizeStore } from './memory-store.js?v=1.27.45';
-import { retryOperation, waitForRetry } from './retry.js?v=1.27.45';
-import { chatFileIdentity, memoryFromChatFile } from './chat-file.js?v=1.27.45';
+import { LocalMemoryStorage } from './local-memory-storage.js?v=1.27.46';
+import { aggregateVersion, summaryVersion, memoryContentDigest, mergeForCurrentChat, mergeMemoryStoresSafely, normalizeStore } from './memory-store.js?v=1.27.46';
+import { retryOperation, waitForRetry } from './retry.js?v=1.27.46';
+import { chatFileIdentity, memoryFromChatFile } from './chat-file.js?v=1.27.46';
 
 export const MEMORY_SAVE_STATES = Object.freeze({
     PENDING: 'pending',
@@ -12,9 +12,77 @@ export const MEMORY_SAVE_STATES = Object.freeze({
     CONFLICT: 'conflict',
 });
 
+export function createMemoryVerificationScheduler({ getChatId, canCheck, check, signal, onError = () => {},
+    now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
+    const interval = 60000;
+    let chatId, timer = null, timerAt, lastCheck = -Infinity, nextCheck;
+    let requestedAt = Infinity, failures = 0, running = false, needsProbe = false, eligible = false;
+
+    const clear = () => {
+        if (timer !== null) clearTimer(timer);
+        timer = null;
+    };
+    const reconcile = ({ immediate = false, probe = false, force = false } = {}) => {
+        if (signal.aborted) return;
+        needsProbe ||= probe;
+        const active = getChatId();
+        if (active !== chatId) {
+            chatId = active;
+            lastCheck = -Infinity;
+            nextCheck = now() + interval;
+            requestedAt = Infinity;
+            failures = 0;
+        }
+        const resumed = !eligible;
+        eligible = Boolean(active && canCheck(active));
+        if (!eligible) { clear(); return; }
+        if (needsProbe || immediate && (!running || force || resumed)) {
+            const soon = now() + 250;
+            requestedAt = Math.min(requestedAt, force || needsProbe ? soon : Math.max(soon, lastCheck + 5000));
+        }
+        if (running) return;
+        const at = Math.min(nextCheck, requestedAt);
+        if (timer !== null && timerAt === at) return;
+        clear();
+        timerAt = at;
+        timer = setTimer(() => void run(), Math.max(0, at - now()));
+    };
+    const run = async () => {
+        timer = null;
+        const active = getChatId();
+        if (signal.aborted || running || !active || active !== chatId || !canCheck(active)) return;
+        running = true;
+        lastCheck = now();
+        requestedAt = Infinity;
+        const probe = needsProbe;
+        needsProbe = false;
+        let failed = false;
+        try {
+            const result = await check(active, { probe });
+            failed = [MEMORY_SAVE_STATES.FAILED, MEMORY_SAVE_STATES.UNKNOWN].includes(result?.state);
+        } catch (error) {
+            failed = true;
+            if (!signal.aborted) onError(error);
+        } finally {
+            running = false;
+            if (active === chatId) {
+                failures = failed ? failures + 1 : 0;
+                nextCheck = now() + Math.min(300000, interval * 2 ** Math.min(3, Math.max(0, failures - 1)));
+            }
+            reconcile();
+        }
+    };
+    signal.addEventListener('abort', clear, { once: true });
+    return reconcile;
+}
+
 const STORAGE_KEY = 'cache_memory_pending_saves_v1';
 const UPLOAD_BACKUP_PREFIX = 'cache_memory_upload_backup_v1:';
 const VERIFIED_BACKUP_PREFIX = 'cache_memory_verified_backup_v1:';
+
+const isManualEdit = reason => reason === 'manual edit' || reason === 'state management';
+const retainsManualEdit = entry => entry.manualEdit || isManualEdit(entry.reason);
+const canAdoptNewerUpload = (entry, remote) => !retainsManualEdit(entry) || remote.sync.writeId.startsWith(`${remote.sync.writerId}:manual:`);
 
 // Absence alone is never proof of an intentional deletion. Normal deletes,
 // replacements and clears already write tombstones through MemoryStore.
@@ -213,6 +281,7 @@ export class MemoryPersistenceCoordinator {
                             entry.conflict.local = clone(entry.snapshot);
                         }
                     }
+                    if (retainsManualEdit(saved) || previous && retainsManualEdit(previous)) entry.manualEdit = true;
                     this.pending.set(id, entry);
                     this.sequence = Math.max(this.sequence, Number(entry.sequence) || 0);
                     if (entry.conflict) this.conflicts.set(id, entry.conflict);
@@ -301,10 +370,40 @@ export class MemoryPersistenceCoordinator {
         return this.states.get(String(chatId ?? '')) ?? { state: MEMORY_SAVE_STATES.UNKNOWN, detail: '尚未验证服务器持久化状态', at: '' };
     }
 
-    beginRead() {
+    beginRead(background = false) {
         this.readController?.abort();
         this.readController = new AbortController();
+        this.backgroundRead = background;
         return this.readController.signal;
+    }
+
+    endRead(signal) {
+        if (this.readController?.signal !== signal) return;
+        this.readController = null;
+        this.backgroundRead = false;
+    }
+
+    cancelRead() {
+        this.readSequence++;
+        this.readController?.abort();
+        this.readController = null;
+        this.backgroundRead = false;
+    }
+
+    cancelBackgroundRead() {
+        if (this.backgroundRead) this.cancelRead();
+    }
+
+    needsVerification(chatId) {
+        return this.pending.has(chatId) || this.conflicts.has(chatId) || this.importedChatBindings.has(chatId);
+    }
+
+    alreadyVerified(chatId, localDigest, remote, authoritative, remoteDigest) {
+        const baseline = this.baselines.get(chatId);
+        return this.getState(chatId).state === MEMORY_SAVE_STATES.CONFIRMED
+            && baseline?.digest === localDigest && Boolean(baseline.authoritative) === authoritative
+            && baseline.revision === remote.sync.revision && this.verifiedBackups.get(chatId)?.snapshots[0]?.digest === localDigest
+            && (remoteDigest ?? memoryContentDigest(remote)) === localDigest;
     }
 
     noteReadOnlySnapshot(value) {
@@ -386,7 +485,7 @@ export class MemoryPersistenceCoordinator {
         const id = String(chatId ?? '');
         if (!id) return null;
         this.epoch++;
-        this.readController?.abort();
+        this.cancelRead();
         if (this.durableStorage) this.readUploadBackup(id).then(() => this.onStatus(id, this.getState(id))).catch(() => {});
         const loaded = normalizeRemote(clone(loadedValue), id);
         const loadedDigest = memoryContentDigest(loaded);
@@ -435,7 +534,7 @@ export class MemoryPersistenceCoordinator {
         return metadata.cache_memory;
     }
 
-    async sync(chatId = this.getChatId(), loadedValue = this.getMetadata().cache_memory) {
+    async sync(chatId = this.getChatId(), loadedValue = this.getMetadata().cache_memory, { background = false } = {}) {
         if (!this.journalReady) await this.ready;
         const id = String(chatId ?? '');
         if (this.journalReadError) return loadedValue;
@@ -448,20 +547,21 @@ export class MemoryPersistenceCoordinator {
         }
         const epoch = this.epoch;
         const readSequence = ++this.readSequence;
-        const signal = this.beginRead();
-        const initialDigest = memoryContentDigest(this.getMetadata().cache_memory);
+        const signal = this.beginRead(background);
         try {
+            const initialDigest = memoryContentDigest(this.getMetadata().cache_memory);
             const record = validateAuthoritativeRecord(await withDeadline(() => this.readAuthoritativeStore(id, { signal }), this.timeoutMs), id);
             if (String(this.getChatId()) !== id || epoch !== this.epoch || readSequence !== this.readSequence) return loadedValue;
             if (this.pending.has(id) || memoryContentDigest(this.getMetadata().cache_memory) !== initialDigest) return this.getMetadata().cache_memory;
             if (!record?.store) {
                 // Bootstrap the optional store from native server data, never
                 // from a possibly stale page cache.
-                await this.loadLatest(id);
+                await this.loadLatest(id, { background });
                 return String(this.getChatId()) === id ? this.getMetadata().cache_memory : loadedValue;
             }
             const remote = normalizeStore(clone(record.store), id);
             remote.sync.revision = Number(record.revision || 0);
+            if (background && this.alreadyVerified(id, initialDigest, remote, true)) return loadedValue;
             // A populated metadata copy may contain records absent from the optional
             // server store (e.g. an older device still using native persistence).
             const local = normalizeStore(clone(loadedValue), id);
@@ -473,7 +573,7 @@ export class MemoryPersistenceCoordinator {
             if (String(this.getChatId()) !== id || epoch !== this.epoch || readSequence !== this.readSequence) return loadedValue;
             this.setState(id, MEMORY_SAVE_STATES.FAILED, `无法读取权威记忆库：${error.message}`);
             return loadedValue;
-        }
+        } finally { this.endRead(signal); }
     }
 
     async reconcileRead(chatId, local, remote, useBaseline = true, authoritative = false) {
@@ -506,25 +606,27 @@ export class MemoryPersistenceCoordinator {
         return this.setState(chatId, MEMORY_SAVE_STATES.CONFIRMED, '已同步当前聊天记忆');
     }
 
-    async adoptExternalManualUpload(chatId, { reportFailure = false } = {}) {
+    async adoptExternalManualUpload(chatId, { reportFailure = false, signal } = {}) {
         const entry = this.pending.get(chatId);
-        if (!entry) return false;
+        const epoch = this.epoch;
+        const active = () => !signal?.aborted && String(this.getChatId() ?? '') === chatId && this.epoch === epoch && this.pending.get(chatId) === entry;
+        if (!entry || !active()) return false;
         const resume = this.pauseSaves(chatId);
         try {
             const authority = Boolean(this.readAuthoritativeStore && this.authoritativeAvailable());
-            const value = await withDeadline(() => authority ? this.readAuthoritativeStore(chatId) : this.readRemoteStore(chatId), this.timeoutMs);
+            const value = await withDeadline(() => authority ? this.readAuthoritativeStore(chatId, { signal }) : this.readRemoteStore(chatId, { signal }), this.timeoutMs);
             if (authority) validateAuthoritativeRecord(value, chatId);
             const raw = authority ? value?.store : value;
             const remote = normalizeRemote(clone(authority ? value?.store : value), chatId);
             if (authority) remote.sync.revision = Number(value?.revision || 0);
             const baseRevision = Number(entry.baseSnapshot?.sync?.revision ?? 0);
-            if (!raw?.sync?.writerId || raw.sync.writerId === this.writerId || Number(remote.sync.revision) <= baseRevision) return false;
-            // Any confirmed upload from another device is the latest canonical
-            // chat snapshot, whether it followed a manual click or auto-save.
-            // Keep this window's unsent draft recoverable, but never merge it
-            // back over the newer device version automatically.
-            try { await this.rememberSnapshot(chatId, entry.snapshot, '另一窗口主动上传前的本机副本'); } catch { /* The canonical server upload still wins if local backup storage is unavailable. */ }
-            if (this.pending.get(chatId) !== entry) return false;
+            if (!active() || !raw?.sync?.writerId || raw.sync.writerId === this.writerId || Number(remote.sync.revision) <= baseRevision
+                || !canAdoptNewerUpload(entry, remote)) return false;
+            // A newer explicit upload is canonical. Ordinary saves can replace
+            // an automatic draft, while a manual edit goes through three-way merge.
+            try { await this.rememberSnapshot(chatId, entry.snapshot, '另一窗口主动上传前的本机副本'); }
+            catch (error) { if (retainsManualEdit(entry)) throw error; }
+            if (!active()) return false;
             this.pending.delete(chatId); this.conflicts.delete(chatId);
             this.getMetadata().cache_memory = clone(remote);
             this.baselines.set(chatId, { digest: memoryContentDigest(remote), revision: remote.sync.revision,
@@ -533,7 +635,7 @@ export class MemoryPersistenceCoordinator {
             this.setState(chatId, MEMORY_SAVE_STATES.CONFIRMED, '已采用最近一次主动上传的版本');
             return true;
         } catch (error) {
-            if (reportFailure) this.setState(chatId, MEMORY_SAVE_STATES.FAILED, `暂时无法核对服务器版本：${error.message}`);
+            if (reportFailure && active()) this.setState(chatId, MEMORY_SAVE_STATES.FAILED, `暂时无法核对服务器版本：${error.message}`);
             return null;
         } finally { resume({ retryPending: false }); }
     }
@@ -543,31 +645,32 @@ export class MemoryPersistenceCoordinator {
         return this.setState(chatId, MEMORY_SAVE_STATES.CONFLICT, '服务器与本机存在无法安全判定的变化；双方副本已保留，未覆盖服务器');
     }
 
-    async verify(chatId = this.getChatId()) {
+    async verify(chatId = this.getChatId(), { background = false } = {}) {
         if (!this.journalReady) await this.ready;
         const id = String(chatId ?? '');
-        if (!id) return this.getState(id);
-        if (this.conflicts.has(id) && !await this.adoptExternalManualUpload(id)) return this.getState(id);
-        if (this.readAuthoritativeStore && this.authoritativeAvailable()) return this.sync(id, this.getMetadata().cache_memory).then(() => this.getState(id));
+        if (!id || String(this.getChatId() ?? '') !== id) return this.getState(id);
+        if (background && (this.readController || this.pausedSaves.has(id) || this.journalReadError)) return;
+        if (this.conflicts.has(id)) {
+            const signal = background ? this.beginRead(true) : undefined;
+            try {
+                await this.adoptExternalManualUpload(id, { signal });
+                return this.getState(id);
+            } finally { if (signal) this.endRead(signal); }
+        }
+        if (background && this.pending.has(id)) return this.flush(id);
+        if (this.readAuthoritativeStore && this.authoritativeAvailable()) return this.sync(id, this.getMetadata().cache_memory, { background }).then(() => this.getState(id));
         if (this.pending.has(id)) {
             const adopted = await this.adoptExternalManualUpload(id, { reportFailure: true });
             return adopted === false ? this.flush(id) : this.getState(id);
         }
         if (String(this.getChatId() ?? '') !== id) return this.getState(id);
         const epoch = this.epoch, readSequence = ++this.readSequence;
-        const signal = this.beginRead();
+        const signal = this.beginRead(background);
         const active = () => String(this.getChatId()) === id && epoch === this.epoch && readSequence === this.readSequence;
-        const local = normalizeStore(clone(this.getMetadata().cache_memory), id);
-        const localDigest = memoryContentDigest(local);
-        let remote;
         try {
-            remote = normalizeRemote(await withDeadline(() => this.readRemoteStore(id, { signal }), this.timeoutMs), id);
-        } catch (error) {
-            if (!active()) return this.getState(id);
-            this.setState(id, MEMORY_SAVE_STATES.FAILED, `无法验证服务器持久化状态：${error.message}`);
-            return this.getState(id);
-        }
-        try {
+            const local = normalizeStore(clone(this.getMetadata().cache_memory), id);
+            const localDigest = memoryContentDigest(local);
+            const remote = normalizeRemote(await withDeadline(() => this.readRemoteStore(id, { signal }), this.timeoutMs), id);
             if (!active()) return this.getState(id);
             if (this.pending.has(id)) return this.flush(id);
             if (memoryContentDigest(this.getMetadata().cache_memory) !== localDigest) {
@@ -575,6 +678,7 @@ export class MemoryPersistenceCoordinator {
                 return this.getState(id);
             }
             const remoteDigest = memoryContentDigest(remote);
+            if (background && this.alreadyVerified(id, localDigest, remote, false, remoteDigest)) return this.getState(id);
             if (remoteDigest !== localDigest) {
                 await this.reconcileRead(id, local, remote);
                 return this.pending.has(id) && !this.conflicts.has(id) ? this.flush(id) : this.getState(id);
@@ -592,7 +696,7 @@ export class MemoryPersistenceCoordinator {
         } catch (error) {
             if (!active()) return this.getState(id);
             return this.setState(id, MEMORY_SAVE_STATES.FAILED, `记忆完整性核验失败，原副本保留：${error.message}`);
-        }
+        } finally { this.endRead(signal); }
     }
 
     pauseSaves(chatId = this.getChatId()) {
@@ -611,7 +715,7 @@ export class MemoryPersistenceCoordinator {
         };
     }
 
-    async prepareRestore(chatId = this.getChatId(), { requireSaved = false } = {}) {
+    async prepareRestore(chatId = this.getChatId(), { requireSaved = false, signal } = {}) {
         const id = String(chatId ?? ''), epoch = this.epoch;
         if (this.running.has(id)) await this.running.get(id);
         if (!id || String(this.getChatId()) !== id || this.epoch !== epoch) throw new Error('聊天已切换，未准备导入');
@@ -619,8 +723,8 @@ export class MemoryPersistenceCoordinator {
         const sequence = this.pending.get(id)?.sequence;
         const authority = Boolean(this.readAuthoritativeStore && this.authoritativeAvailable());
         await this.readVerifiedBackup(id);
-        const record = await withDeadline(() => authority ? this.readAuthoritativeStore(id) : this.readRemoteStore(id), this.timeoutMs);
-        if (String(this.getChatId()) !== id || this.epoch !== epoch || memoryContentDigest(this.getMetadata().cache_memory) !== localDigest
+        const record = await withDeadline(() => authority ? this.readAuthoritativeStore(id, { signal }) : this.readRemoteStore(id, { signal }), this.timeoutMs);
+        if (signal?.aborted || String(this.getChatId()) !== id || this.epoch !== epoch || memoryContentDigest(this.getMetadata().cache_memory) !== localDigest
             || this.pending.get(id)?.sequence !== sequence) throw new Error('读取期间记忆发生变化，请重新选择文件');
         if (authority) validateAuthoritativeRecord(record, id);
         if (requireSaved && !(authority ? record.store : record)) throw new Error('服务器尚未保存此聊天的记忆，请先在有完整记忆的设备上传');
@@ -630,41 +734,40 @@ export class MemoryPersistenceCoordinator {
             pending: clone(this.pending.get(id)), conflict: clone(this.conflicts.get(id)) };
     }
 
-    async loadLatest(chatId = this.getChatId()) {
+    async loadLatest(chatId = this.getChatId(), { background = false } = {}) {
         if (!this.journalReady) await this.ready;
         if (this.journalReadError) return this.setState(String(chatId), MEMORY_SAVE_STATES.FAILED, `本机待保存日志读取失败，未替换：${this.journalReadError.message}；请重试核验`);
         const id = String(chatId ?? ''), epoch = this.epoch;
         // Loading is not an explicit server-over-local decision. Preserve real
         // pending edits and reconcile them through the normal save queue.
-        if (this.conflicts.has(id) && !await this.adoptExternalManualUpload(id)) return this.getState(id);
-        if (this.pending.has(id)) {
-            const adopted = await this.adoptExternalManualUpload(id, { reportFailure: true });
-            return adopted === false ? this.flush(id) : this.getState(id);
-        }
+        if (this.conflicts.has(id)) return this.verify(id, { background });
+        if (this.pending.has(id)) return this.flush(id);
         const resume = this.pauseSaves(id);
+        const signal = this.beginRead(background);
         let migrate = false;
         try {
-            const prepared = await this.prepareRestore(id);
+            const prepared = await this.prepareRestore(id, { signal });
             // A newly installed authority has no record yet. Load the existing
             // ST server memory before migrating it; never initialize it empty.
             if (prepared.authority && !prepared.hasSaved) {
-                const native = await withDeadline(() => this.readRemoteStore(id), this.timeoutMs);
+                const native = await withDeadline(() => this.readRemoteStore(id, { signal }), this.timeoutMs);
                 prepared.remote = normalizeRemote(clone(native), id);
                 prepared.remote.sync.revision = 0;
                 migrate = true;
             }
-            if (String(this.getChatId()) !== id || this.epoch !== epoch || memoryContentDigest(this.getMetadata().cache_memory) !== prepared.localDigest
+            if (signal.aborted || String(this.getChatId()) !== id || this.epoch !== epoch || memoryContentDigest(this.getMetadata().cache_memory) !== prepared.localDigest
                 || this.pending.get(id)?.sequence !== prepared.sequence) throw new Error('读取期间聊天或记忆发生变化，原副本保留');
             const local = normalizeRemote(clone(this.getMetadata().cache_memory), id);
             if (this.protectRead(id, local, prepared.remote)) { migrate = false; await this.persistPending(); return this.getState(id); }
             await this.rememberSnapshot(id, local, '启动读取前的页面副本');
             await this.rememberSnapshot(id, prepared.remote);
+            if (signal.aborted) { migrate = false; return this.getState(id); }
             this.restoreServerSnapshot(prepared);
             if (migrate) await this.enqueue(prepared.remote, 'initial authoritative migration');
         } catch (error) {
-            if (String(this.getChatId()) === id && this.epoch === epoch) this.setState(id, MEMORY_SAVE_STATES.FAILED, `读取最新服务器记忆失败：${error.message}`);
+            if (!signal.aborted && String(this.getChatId()) === id && this.epoch === epoch) this.setState(id, MEMORY_SAVE_STATES.FAILED, `读取最新服务器记忆失败：${error.message}`);
             migrate = false;
-        } finally { resume({ retryPending: migrate }); }
+        } finally { this.endRead(signal); resume(); }
         return migrate ? this.flush(id) : this.getState(id);
     }
 
@@ -726,6 +829,7 @@ export class MemoryPersistenceCoordinator {
             baseDigest: previous?.baseDigest ?? baseline?.digest ?? memoryContentDigest(snapshot),
             baseSnapshot: previous?.baseSnapshot ?? baseline?.snapshot ?? clone(snapshot),
             reason,
+            ...(isManualEdit(reason) || previous && retainsManualEdit(previous) ? { manualEdit: true } : {}),
             restore: reason === 'memory import' || Boolean(previous?.restore),
             writeIdentity: reason === 'chat file identity changed' || Boolean(previous?.writeIdentity),
             sequence: ++this.sequence,
@@ -1077,7 +1181,7 @@ export class MemoryPersistenceCoordinator {
             if (!stillActive() || this.pending.get(chatId)?.sequence !== entry.sequence) continue;
             const remoteDigest = memoryContentDigest(remote);
             const baseRevision = Number(entry.baseSnapshot?.sync?.revision ?? 0);
-            if (!entry.restore && remote.sync.writerId && remote.sync.writerId !== this.writerId
+            if (!entry.restore && canAdoptNewerUpload(entry, remote) && remote.sync.writerId && remote.sync.writerId !== this.writerId
                 && Number(remote.sync.revision) > baseRevision) {
                 await this.rememberSnapshot(chatId, entry.snapshot, '另一设备最新上传前的本机副本');
                 if (!stillActive() || this.pending.get(chatId)?.sequence !== entry.sequence) continue;
@@ -1180,7 +1284,7 @@ export class MemoryPersistenceCoordinator {
                         latestRemote.sync.revision = readback.revision;
                         const latest = this.pending.get(chatId);
                         if (entry.restore) return this.holdConflict(chatId, latest?.snapshot ?? entry.snapshot, latestRemote);
-                        const comparison = mergeMemoryStoresSafely(entry.snapshot, latest?.snapshot ?? entry.snapshot, latestRemote, chatId);
+                        const comparison = mergeMemoryStoresSafely(retainsManualEdit(entry) ? remote : entry.snapshot, latest?.snapshot ?? entry.snapshot, latestRemote, chatId);
                         if (comparison.conflicts.length) return this.holdConflict(chatId, latest?.snapshot ?? entry.snapshot, latestRemote, comparison.conflicts);
                         if (++rebases > 3) return this.setState(chatId, MEMORY_SAVE_STATES.PENDING, '服务器仍在更新，本机副本保留；稍后重试保存');
                         latest.snapshot = comparison.merged; latest.digest = memoryContentDigest(comparison.merged);
@@ -1240,7 +1344,7 @@ export class MemoryPersistenceCoordinator {
                 }
                 const latest = this.pending.get(chatId);
                 if (entry.restore) return this.holdConflict(chatId, latest?.snapshot ?? entry.snapshot, verified);
-                const result = mergeMemoryStoresSafely(entry.snapshot, latest?.snapshot ?? entry.snapshot, verified, chatId);
+                const result = mergeMemoryStoresSafely(retainsManualEdit(entry) ? remote : entry.snapshot, latest?.snapshot ?? entry.snapshot, verified, chatId);
                 if (result.conflicts.length) return this.holdConflict(chatId, latest?.snapshot ?? entry.snapshot, verified, result.conflicts);
                 if (++rebases > 3) return this.setState(chatId, MEMORY_SAVE_STATES.PENDING, '读回时其他窗口仍在更新，本机改动已保留；稍后重试');
                 latest.snapshot = result.merged; latest.digest = memoryContentDigest(result.merged);
@@ -1341,8 +1445,8 @@ export class MemoryPersistenceCoordinator {
             return adopted === false ? this.flush(id) : this.getState(id);
         }
         const signal = this.beginRead();
-        const initial = memoryContentDigest(this.getMetadata().cache_memory);
         try {
+            const initial = memoryContentDigest(this.getMetadata().cache_memory);
             const authority = Boolean(this.readAuthoritativeStore && this.authoritativeAvailable());
             const record = await withDeadline(() => authority ? this.readAuthoritativeStore(id, { signal }) : this.readRemoteStore(id, { signal }), this.timeoutMs);
             if (String(this.getChatId()) !== id || epoch !== this.epoch || sequence !== this.readSequence) return this.getState(id);
@@ -1366,7 +1470,7 @@ export class MemoryPersistenceCoordinator {
         } catch (error) {
             if (String(this.getChatId()) !== id || epoch !== this.epoch || sequence !== this.readSequence) return this.getState(id);
             return this.setState(id, MEMORY_SAVE_STATES.FAILED, `服务器记忆读取失败：${error.message}`);
-        }
+        } finally { this.endRead(signal); }
     }
 
     resolveConflictByMerge(chatId = this.getChatId()) { return this.resolveConflict(chatId, 'local'); }

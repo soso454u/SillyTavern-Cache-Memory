@@ -26,16 +26,17 @@ export class MemoryServerClient {
         } finally { clearTimeout(timer); init.signal?.removeEventListener('abort', abort); }
     }
 
-    async probe() {
+    async probe({ signal } = {}) {
         try {
-            const data = await this.request('/status', { method: 'GET' });
+            const data = await this.request('/status', { method: 'GET', signal });
             if (data.id !== 'cache-memory-memory' || !data.atomic || !data.revisionCheck || !data.userScoped) throw new Error('权威库能力校验失败');
             this.available = true;
             try { this.storage?.setItem('cache_memory_authority_seen_v1', 'true'); } catch { /* Availability remains latched in this session. */ }
             return data;
         } catch (error) {
             // A network outage must never silently change an established authority.
-            this.onStatus('unavailable', error.message); return null;
+            if (!signal?.aborted) this.onStatus('unavailable', error.message);
+            return null;
         }
     }
 

@@ -72,6 +72,22 @@ test('manual corrections and completion persist without generating or refreshing
     assert.throws(() => store.editTrackedState({ ...skill, sourceFloor: 999 }), /来源/);
 });
 
+test('a character correction using an older source remains current after reloading', () => {
+    const metadata = { cache_memory: createEmptyStore('a') };
+    put(metadata.cache_memory, 1, [{ ...skill, actors: ['旧关联人物'] }]);
+    put(metadata.cache_memory, 2, [{ ...skill, value: 'Lv.3' }]);
+    const store = new MemoryStore({ getMetadata: () => metadata, getChatId: () => 'a', saveMetadata: () => {} });
+    store.editTrackedState({ ...skill, id: stateId(skill), sourceFloor: 1, value: 'Lv.4', actors: [] });
+    const reloaded = normalizeStore(JSON.parse(JSON.stringify(store.current())), 'a');
+    const current = projectActiveState(reloaded).find(row => row.id === stateId(skill));
+    assert.equal(current.value, 'Lv.4');
+    assert.equal(current.sourceFloor, 1);
+    assert.deepEqual(current.actors, []);
+    assert.equal(projectActiveState(reloaded, 1)[0].value, skill.value);
+    put(reloaded, 3, [{ ...skill, value: 'Lv.5' }]);
+    assert.equal(projectActiveState(reloaded)[0].value, 'Lv.5');
+});
+
 test('checkpoint retains quiet active tasks even if model omits them; completed tasks leave active section', () => {
     const store = createEmptyStore('a'); put(store, 1, [task]);
     assert.match(reconcileTrackedCheckpoint('[Open Threads]\n无', store, 50), /松开的那只手.*维持到入睡前/);

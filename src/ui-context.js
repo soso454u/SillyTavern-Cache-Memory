@@ -34,55 +34,69 @@ export function lockDialogSize(panel) {
     panel.dataset.memorySizeLocked = 'true';
 }
 
-// Phones must fit the visual viewport, including browser chrome and keyboard.
-// Desktop dialogs retain their anchored layout and manually chosen dimensions.
+// The visual viewport can pan and shrink while the IME is open. Keep the
+// dialog in layout coordinates and scroll its contents into the visible area.
 export function bindDialogViewport(overlay, root, signal, anchor = null) {
     let frame = null;
-    const view = layoutViewport(root);
-    const mobile = root.matchMedia?.('(pointer: coarse)')?.matches || view.width <= 650;
-    const rect = !mobile ? anchor?.getBoundingClientRect() : null;
-    const left = rect ? Math.max(view.left, rect.left) : view.left;
-    const top = rect ? Math.max(view.top, rect.top) : view.top;
-    const right = rect ? Math.min(view.width, rect.right) : view.width;
-    const bottom = rect ? Math.min(view.height, rect.bottom) : view.height;
+    let layoutWidth = root.innerWidth;
+    let view = layoutViewport(root);
+    let mobile;
     const fit = bounds => {
         Object.assign(overlay.style, { top: `${bounds.top}px`, left: `${bounds.left}px`,
             width: `${Math.max(0, bounds.width)}px`, height: `${Math.max(0, bounds.height)}px`, right: 'auto', bottom: 'auto' });
         overlay.style.setProperty('--cm-dialog-height', `${Math.max(0, bounds.height)}px`);
     };
-    fit(mobile ? viewportSize(root) : { left, top, width: right - left, height: bottom - top });
+    const fitLayout = () => {
+        mobile = root.matchMedia?.('(pointer: coarse)')?.matches || view.width <= 650;
+        const rect = !mobile ? anchor?.getBoundingClientRect() : null;
+        if (!rect) {
+            const visible = viewportSize(root);
+            const height = mobile && (root.visualViewport?.scale ?? 1) === 1 && view.height - visible.height <= 100
+                ? Math.min(view.height, visible.height) : view.height;
+            fit({ ...view, height });
+            return;
+        }
+        const left = Math.max(view.left, rect.left), top = Math.max(view.top, rect.top);
+        fit({ left, top, width: Math.min(view.width, rect.right) - left, height: Math.min(view.height, rect.bottom) - top });
+    };
+    fitLayout();
     lockDialogSize(overlay.querySelector?.('.cache-memory-modal-panel'));
     const editable = () => {
         const input = root.document?.activeElement;
         return overlay.contains(input) && input?.matches('input:not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable="true"]') ? input : null;
     };
-    const keepInputVisible = () => {
-        const input = editable();
-        if (!input) return;
-        const scroller = input.closest('.cache-memory-modal-content, .cache-memory-config-panel');
+    const keepInputVisible = (input, visible, keyboard) => {
+        const scroller = input?.closest('.cache-memory-modal-content, .cache-memory-config-panel');
         if (!scroller) return;
         const bounds = scroller.getBoundingClientRect(), rect = input.getBoundingClientRect();
         const pinned = scroller.querySelector('.cache-memory-pinned');
-        const top = Math.max(bounds.top, pinned?.getBoundingClientRect().bottom ?? bounds.top) + 8;
-        const bottom = Math.min(bounds.bottom, viewportSize(root).top + viewportSize(root).height) - 8;
+        const top = Math.max(bounds.top, pinned?.getBoundingClientRect().bottom ?? bounds.top, visible.top) + 8;
+        const visibleBottom = visible.top + visible.height;
+        const bottom = Math.min(bounds.bottom, visibleBottom) - 8;
+        overlay.style.setProperty('--cm-keyboard-overlap', `${keyboard ? Math.max(0, bounds.bottom - visibleBottom) : 0}px`);
+        if (bottom <= top) return;
         // Scroll the plugin content only; scrolling the page moves fixed dialogs
         // a second time on browsers that already pan for the keyboard.
         if (rect.top < top) scroller.scrollTop += rect.top - top;
         else {
-            const visibleBottom = rect.top + Math.min(rect.bottom - rect.top, Math.max(48, bottom - top));
-            if (visibleBottom > bottom) scroller.scrollTop += visibleBottom - bottom;
+            const inputBottom = rect.top + Math.min(rect.bottom - rect.top, bottom - top);
+            if (inputBottom > bottom) scroller.scrollTop += inputBottom - bottom;
         }
     };
     const update = () => {
         frame = null;
+        if (root.innerWidth !== layoutWidth) {
+            layoutWidth = root.innerWidth;
+            view = layoutViewport(root);
+            fitLayout();
+        }
         const visible = viewportSize(root);
-        if (mobile) fit(visible);
         const input = editable();
         const inset = Math.max(0, view.height - visible.height);
-        const keyboard = mobile && Boolean(input) && inset > 100;
+        const keyboard = mobile && inset > 100 && (Boolean(input) || overlay.dataset.keyboardOpen === 'true');
         overlay.dataset.keyboardOpen = String(keyboard);
         overlay.style.setProperty('--cm-keyboard-inset', keyboard ? `${inset}px` : '0px');
-        keepInputVisible();
+        keepInputVisible(input, visible, keyboard);
     };
     const schedule = () => { if (frame === null) frame = root.requestAnimationFrame(update); };
     const dispose = () => {

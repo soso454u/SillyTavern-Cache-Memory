@@ -1,7 +1,7 @@
-import { parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.45';
-import { playerCorrectionEvidence } from './summary-source.js?v=1.27.45';
-import { fnv1a } from './utils.js?v=1.27.45';
-import { isRejectedSummary } from './response-quality.js?v=1.27.45';
+import { parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.46';
+import { playerCorrectionEvidence } from './summary-source.js?v=1.27.46';
+import { fnv1a } from './utils.js?v=1.27.46';
+import { isRejectedSummary } from './response-quality.js?v=1.27.46';
 
 export const ACTIVE_THREAD_STATUSES = ['published', 'active', 'ready', 'unclaimed'];
 export const isTrackedActive = item => item?.kind === 'thread' ? ACTIVE_THREAD_STATUSES.includes(item.status) : item?.status === 'active';
@@ -231,7 +231,7 @@ export function projectActiveState(store, throughFloor = Infinity) {
         records.set(recordKey, { ...old, ...change, manual: Boolean(change.manual), id: old?.id ?? change.id, ...source, history,
             reviewConflicts: undefined, playerCorrection: change.playerCorrection || undefined,
             evidenceStartFloor: source.evidenceStartFloor, originSourceId: change.manual ? change.sourceId : source.aggregate ? source.sourceId : old?.originSourceId ?? source.sourceId,
-            condition: change.condition ?? old?.condition ?? '', actors: change.actors?.length ? change.actors : old?.actors ?? [] });
+            condition: change.condition ?? old?.condition ?? '', actors: change.manual ? change.actors ?? [] : change.actors?.length ? change.actors : old?.actors ?? [] });
     };
     const events = [];
     const summaries = Object.values(store.summaries ?? {}).filter(item => item.floor <= throughFloor);
@@ -264,9 +264,10 @@ export function projectActiveState(store, throughFloor = Infinity) {
             needsReview: !validSummary(summary),
         } });
     }
-    for (const override of Object.values(store.stateOverrides ?? {}).sort((a, b) => a.sourceFloor - b.sourceFloor || a.sequence - b.sequence)) {
-        if (override.sourceFloor > throughFloor) continue;
-        events.push({ change: override, floor: override.sourceFloor, sequence: override.sequence || 1,
+    for (const override of Object.values(store.stateOverrides ?? {})) {
+        const floor = Math.max(override.sourceFloor, override.appliedFloor ?? override.sourceFloor);
+        if (floor > throughFloor) continue;
+        events.push({ change: override, floor, sequence: override.sequence || 1,
             source: { needsReview: false } });
     }
     for (const memory of store.longMemories ?? []) {

@@ -191,12 +191,12 @@ test('Long Memory inline save uses the existing store edit path and keeps its ca
     assert.equal(calls[1][2].content, '完整旧格式正文\n[Extra]\n独有信息');
 });
 
-test('mobile modal geometry fits keyboard pan, Android layout shrink and delayed blur', () => {
+test('mobile modal keeps its geometry through keyboard pan, Android layout shrink and delayed blur', () => {
     const vvListeners = {}, overlayListeners = {}, frames = new Map(); let sequence = 0;
     const vv = { width: 390, height: 844, offsetLeft: 0, offsetTop: 0,
         addEventListener: (name, fn) => { vvListeners[name] = fn; }, removeEventListener: name => { delete vvListeners[name]; } };
     const style = { setProperty(key, value) { this[key] = value; } };
-    const scroller = { scrollTop: 0, getBoundingClientRect: () => ({ top: vv.offsetTop + 12, bottom: vv.offsetTop + vv.height - 12 }), querySelector: () => ({ getBoundingClientRect: () => ({ bottom: vv.offsetTop + 72 }) }) };
+    const scroller = { scrollTop: 0, getBoundingClientRect: () => ({ top: 12, bottom: 832 }), querySelector: () => ({ getBoundingClientRect: () => ({ bottom: 72 }) }) };
     const input = { matches: () => true, closest: () => scroller, getBoundingClientRect: () => ({ top: 700, bottom: 740 }) };
     const root = { innerWidth: 390, innerHeight: 844, visualViewport: vv, document: { activeElement: null }, matchMedia: () => ({ matches: true }),
         requestAnimationFrame: fn => { frames.set(++sequence, fn); return sequence; }, cancelAnimationFrame: id => frames.delete(id), addEventListener() {}, removeEventListener() {} };
@@ -207,18 +207,18 @@ test('mobile modal geometry fits keyboard pan, Android layout shrink and delayed
     vv.height = 400; vv.offsetTop = 38;
     for (let n = 0; n < 30; n++) vvListeners.resize();
     assert.equal(frames.size, 1); const frame = [...frames.values()][0]; frames.clear(); frame();
-    assert.equal(style.height, '400px'); assert.equal(style.top, '38px'); assert.equal(overlay.dataset.keyboardOpen, 'true'); assert.ok(scroller.scrollTop > 0);
-    // Android can shrink the layout viewport too; use the current visible area.
+    assert.equal(style.height, '844px'); assert.equal(style.top, '0px'); assert.equal(overlay.dataset.keyboardOpen, 'true'); assert.ok(scroller.scrollTop > 0);
+    assert.equal(style['--cm-keyboard-overlap'], '394px');
     root.innerHeight = 400; vv.offsetTop = 0; vvListeners.resize(); [...frames.values()][0](); frames.clear();
-    assert.equal(style.height, '400px'); assert.equal(style.top, '0px');
+    assert.equal(style.height, '844px'); assert.equal(style.top, '0px');
     root.document.activeElement = null; overlayListeners.focusout(); [...frames.values()][0](); frames.clear();
-    assert.equal(style.height, '400px'); // Blur can arrive before keyboard dismissal.
+    assert.equal(overlay.dataset.keyboardOpen, 'true'); // Blur can arrive before keyboard dismissal.
     root.innerHeight = vv.height = 844; root.document.activeElement = null; overlayListeners.focusout(); [...frames.values()][0](); frames.clear();
     assert.equal(style.height, '844px'); assert.equal(overlay.dataset.keyboardOpen, 'false');
     dispose(); assert.equal(Object.keys(vvListeners).length, 0); assert.equal(Object.keys(overlayListeners).length, 0);
 });
 
-test('main mobile settings fits above the keyboard and scrolls only plugin content', () => {
+test('main mobile settings keeps its size and scrolls plugin content above the keyboard', () => {
     const listeners = {}, frames = [];
     const vv = { width:390, height:844, offsetLeft:0, offsetTop:0, addEventListener(n,f){ listeners[n]=f; }, removeEventListener(n){ delete listeners[n]; } };
     const scroller = { scrollTop:0, getBoundingClientRect(){return {top:0,bottom:844};}, querySelector(){return {getBoundingClientRect(){return {bottom:55};}};} };
@@ -235,14 +235,14 @@ test('main mobile settings fits above the keyboard and scrolls only plugin conte
     assert.equal(style.height,'844px');
     root.document.activeElement = input; vv.height = 400; vv.offsetTop = 38;
     listeners.resize(); frames.shift()();
-    assert.equal(style.height,'400px');
+    assert.equal(style.height,'844px');
     assert.equal(style['--cm-keyboard-inset'],'444px');
     assert.equal(overlay.dataset.keyboardOpen,'true');
     assert.ok(scroller.scrollTop > 0);
     stop();
 });
 
-test('mobile main settings follow browser chrome, keyboard pan and dismissal', () => {
+test('mobile main settings keep the same position when browser chrome and keyboard pan', () => {
     const listeners = {}, frames = [], rootHandlers = {}, overlayHandlers = {};
     const vv = { width:390, height:844, offsetLeft:0, offsetTop:0,
         addEventListener(k,fn){listeners[k]=fn;}, removeEventListener(k){delete listeners[k];} };
@@ -264,10 +264,10 @@ test('mobile main settings follow browser chrome, keyboard pan and dismissal', (
     root.document.activeElement = input; overlayHandlers.focusin(); frames.shift()();
     assert.deepEqual({top:style.top,left:style.left,width:style.width,height:style.height},initial);
     vv.height = 760; vv.offsetTop = 22; listeners.resize(); frames.shift()();
-    assert.equal(style.top, '22px'); assert.equal(style.height, '760px');
+    assert.equal(style.top, '0px'); assert.equal(style.height, '844px');
     vv.height = 390; vv.offsetTop = 87; listeners.scroll(); frames.shift()();
     assert.equal(overlay.dataset.keyboardOpen,'true');
-    assert.equal(style.top, '87px'); assert.equal(style.height, '390px');
+    assert.equal(style.top, '0px'); assert.equal(style.height, '844px');
     assert.equal(style['--cm-keyboard-inset'],'454px');
     assert.ok(scroller.scrollTop > 0);
     root.document.activeElement = null; vv.height = 844; vv.offsetTop = 0;
@@ -288,7 +288,7 @@ test('initial pixel dimensions lock once and do not overwrite a later manual siz
     assert.equal(panel.style.height, '480px'); assert.equal(reads, 1);
 });
 
-test('mobile parent and child dialogs fit the same visible area and restore independently', () => {
+test('mobile parent and child dialogs keep their own geometry and dispose independently', () => {
     const frames = new Map(), vvHandlers = new Map(); let nextFrame = 0;
     const vv = { width: 390, height: 844, offsetTop: 0, offsetLeft: 0,
         addEventListener(k, f) { const set = vvHandlers.get(k) ?? new Set(); set.add(f); vvHandlers.set(k, set); },
@@ -312,8 +312,8 @@ test('mobile parent and child dialogs fit the same visible area and restore inde
     root.document.activeElement = input; vv.height = root.innerHeight = 390; vv.offsetTop = 38;
     for (const fn of vvHandlers.get('resize')) fn();
     for (const fn of [...frames.values()]) fn(); frames.clear();
-    assert.deepEqual(geometry(main), ['38px', '0px', '390px', '390px']);
-    assert.deepEqual(geometry(modal), ['38px', '0px', '390px', '390px']);
+    assert.deepEqual(geometry(main), parentBefore);
+    assert.deepEqual(geometry(modal), ['0px', '0px', '390px', '844px']);
     assert.equal(panel.style.height, '620px'); assert.ok(scroller.scrollTop > 0);
     root.document.activeElement = null; modalCtrl.abort();
     vv.height = root.innerHeight = 844; vv.offsetTop = 0;

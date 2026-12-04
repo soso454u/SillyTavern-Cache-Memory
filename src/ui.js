@@ -1,20 +1,20 @@
-import { CHARACTER_TABLES, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.45';
-import { applyUITheme } from './ui-theme.js?v=1.27.45';
-import { stageStartLabel, getSummaryEntries, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.45';
-import { generationPrompt } from './generation-prompts.js?v=1.27.45';
-import { bindDialogViewport, lockDialogSize, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.45';
-import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.45';
-import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.45';
-import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.45';
-import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.45';
-import { collectKeepItems, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.45';
-import { buildStructuredSummary } from './summary-format.js?v=1.27.45';
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.45';
-import { parseFloorSummary } from './summarizer.js?v=1.27.45';
-import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.45';
+import { CHARACTER_TABLES, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.46';
+import { applyUITheme } from './ui-theme.js?v=1.27.46';
+import { stageStartLabel, getSummaryEntries, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.46';
+import { generationPrompt } from './generation-prompts.js?v=1.27.46';
+import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.46';
+import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.46';
+import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.46';
+import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.46';
+import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.46';
+import { collectKeepItems, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.46';
+import { buildStructuredSummary } from './summary-format.js?v=1.27.46';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.46';
+import { parseFloorSummary } from './summarizer.js?v=1.27.46';
+import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.46';
 
-import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, currentSummaryHealth, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.45';
-import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.45';
+import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, currentSummaryHealth, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.46';
+import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.46';
 
 const STYLE_ID = 'cache-memory-parent-style';
 const OWNER_KEY = '__cacheMemoryUIOwner';
@@ -675,7 +675,7 @@ export class CacheMemoryUI {
         this.style = this.doc.createElement('link');
         this.style.id = STYLE_ID;
         this.style.rel = 'stylesheet';
-        this.style.href = new URL('../style.css?v=1.27.45', import.meta.url).href;
+        this.style.href = new URL('../style.css?v=1.27.46', import.meta.url).href;
         this.doc.head.append(this.style);
         this.themeQuery = this.root.matchMedia?.('(prefers-color-scheme: dark)');
         const changeTheme = () => this.applyTheme();
@@ -721,7 +721,6 @@ export class CacheMemoryUI {
         this.doc.body.insertAdjacentHTML('beforeend', configTemplate());
         this.config = this.doc.getElementById(CONFIG_ID);
         this.manager = this.config.querySelector(`#${MANAGER_ID}`);
-        bindDialogViewport(this.config, this.root, this.controller.signal);
         this.resetConfigDrag = this.bindDialogDrag(this.config);
         this.manager.addEventListener('click', event => this.handleManagerClick(event).catch(error => notify('error', error.message)), { signal: this.controller.signal });
         this.manager.addEventListener('toggle', event => {
@@ -733,7 +732,7 @@ export class CacheMemoryUI {
         this.manager.addEventListener('keydown', event => this.handleManagerKeydown(event), { signal: this.controller.signal });
         this.manager.querySelector('[data-import-merge-file]').addEventListener('change', event => this.importMergeFile(event), { signal: this.controller.signal });
         this.doc.addEventListener('keydown', event => {
-            if (event.key === 'Escape' && this.config && !this.config.hidden) this.closeSettings();
+            if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && this.config && !this.config.hidden) this.closeSettings();
         }, { signal: this.controller.signal });
     }
 
@@ -763,12 +762,13 @@ export class CacheMemoryUI {
         };
         const reset = () => { stop(); x = y = 0; panel.style.removeProperty('transform'); };
         handle.addEventListener('pointerdown', event => {
-            if (event.button !== 0 || event.target.closest('button, input, select, textarea, a')) return;
+            if (drag || event.button !== 0 || event.target.closest('button, input, select, textarea, a')) return;
             const view = viewportSize(root);
             const rect = panel.getBoundingClientRect();
             drag = { id: event.pointerId, pointerX: event.clientX, pointerY: event.clientY, x, y,
                 minX: view.left - rect.left + x, maxX: view.left + view.width - rect.right + x,
                 minY: view.top - rect.top + y, maxY: view.top + view.height - rect.bottom + y };
+            if (rect.height > view.height) drag.maxY = drag.minY + Math.max(0, view.height - handle.getBoundingClientRect().height);
             handle.setPointerCapture(event.pointerId);
             handle.classList.add('is-dragging');
             overlay.classList.add('is-dragging');
@@ -782,15 +782,6 @@ export class CacheMemoryUI {
             queuePaint();
         }, { signal });
         for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) handle.addEventListener(name, stop, { signal });
-        const viewportChanged = () => reset();
-        root.addEventListener?.('resize', viewportChanged, { signal });
-        root.visualViewport?.addEventListener?.('resize', viewportChanged, { signal });
-        root.visualViewport?.addEventListener?.('scroll', viewportChanged, { signal });
-        signal.addEventListener('abort', () => {
-            root.removeEventListener?.('resize', viewportChanged);
-            root.visualViewport?.removeEventListener?.('resize', viewportChanged);
-            root.visualViewport?.removeEventListener?.('scroll', viewportChanged);
-        }, { once: true });
         signal.addEventListener('abort', stop, { once: true });
         return reset;
     }
@@ -1381,8 +1372,9 @@ export class CacheMemoryUI {
         this.populateSettings();
         this.renderModelOptions(this.modelOptions);
         this.config.hidden = false;
+        this.stopConfigViewport?.();
+        this.stopConfigViewport = bindDialogViewport(this.config, this.root, this.controller.signal);
         if (this.config.querySelector('[data-settings-tab="manager"]')?.getAttribute('aria-selected') === 'true') this.activateSettingsTab('manager');
-        lockDialogSize(this.config.querySelector('.cache-memory-config-frame'));
         this.resizeTextareas(this.config);
         if (this.debugSnapshot) this.setCacheDebug(this.debugSnapshot);
         this.doc.body.classList.add('cache-memory-config-open');
@@ -1397,6 +1389,8 @@ export class CacheMemoryUI {
         void this.saveInputApiKey();
         if (this.settingsDirty) void this.saveSettingsNow().catch(() => {});
         clearTimeout(this.modelListTimer);
+        this.stopConfigViewport?.();
+        this.stopConfigViewport = null;
         this.resetConfigDrag?.();
         this.config.hidden = true;
         this.doc.body.classList.remove('cache-memory-config-open');
@@ -1871,7 +1865,11 @@ export class CacheMemoryUI {
                 event.preventDefault();
                 finish(Object.fromEntries(new this.root.FormData(form).entries()));
             });
-            overlay.addEventListener('keydown', event => { if (event.key === 'Escape') { event.stopPropagation(); finish(null); } });
+            overlay.addEventListener('keydown', event => {
+                if (event.key !== 'Escape') return;
+                event.stopPropagation();
+                if (!event.isComposing && event.keyCode !== 229) finish(null);
+            });
             (form.querySelector('input, textarea, select') ?? close).focus({ preventScroll: true });
         });
     }
@@ -2427,7 +2425,12 @@ export class CacheMemoryUI {
             form.addEventListener('submit', event => {
                 event.preventDefault();
                 const updates = Object.fromEntries([...form.querySelectorAll('[name]')].map(input => [input.name, input.value]));
-                try { this.store.editTrackedState({ ...updates, id: item.id, kind: recordKind, category: item.category || ({ characters: 'identity', relationships: 'relationship', knowledge: 'knowledge', tasks: 'task' }[tableSection]), actors: updates.actors.split(/[,，]/).map(text => text.trim()).filter(Boolean), sourceFloor: this.originalFloor(updates.sourceFloor) }); this.renderManager(); }
+                try {
+                    this.store.editTrackedState({ ...updates, id: item.id, kind: recordKind,
+                        category: item.category || ({ characters: 'identity', relationships: 'relationship', knowledge: 'knowledge', tasks: 'task' }[tableSection]),
+                        actors: updates.actors.split(/[,，]/).map(text => text.trim()).filter(Boolean), sourceFloor: this.originalFloor(updates.sourceFloor) }, this.getChat());
+                    this.renderManager();
+                }
                 catch (error) { notify('error', error.message); }
             }, { signal: this.controller.signal });
             return form;
@@ -3878,7 +3881,10 @@ export class CacheMemoryUI {
                 const subject = values.subject || '未分类';
                 const category = values.category || '长期事实';
                 const detail = values.detail || '无';
-                this.store.updateFact(id, `【${subject}｜${category}】${detail}`);
+                if (this.store.updateFact(id, `【${subject}｜${category}】${detail}`) === null) {
+                    notify('warning', '找不到这条事实的可编辑来源，草稿仍保留。');
+                    return;
+                }
             }
         } else if (type === 'keep') {
             if (!values.text) {
