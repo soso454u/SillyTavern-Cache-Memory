@@ -1,21 +1,21 @@
-import { CHARACTER_TABLES, CHARACTER_COLUMNS, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.50';
-import { structuredReferenceRows, referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.50';
-import { applyUITheme } from './ui-theme.js?v=1.27.50';
-import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.50';
-import { generationPrompt } from './generation-prompts.js?v=1.27.50';
-import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.50';
-import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.50';
-import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.50';
-import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.50';
-import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.50';
-import { collectKeepItems, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.50';
-import { buildStructuredSummary } from './summary-format.js?v=1.27.50';
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.50';
-import { parseFloorSummary } from './summarizer.js?v=1.27.50';
-import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.50';
+import { CHARACTER_TABLES, CHARACTER_COLUMNS, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.51';
+import { structuredReferenceRows, referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.51';
+import { applyUITheme } from './ui-theme.js?v=1.27.51';
+import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.51';
+import { generationPrompt } from './generation-prompts.js?v=1.27.51';
+import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.51';
+import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.51';
+import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.51';
+import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.51';
+import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.51';
+import { collectKeepItems, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.51';
+import { buildStructuredSummary } from './summary-format.js?v=1.27.51';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.51';
+import { parseFloorSummary } from './summarizer.js?v=1.27.51';
+import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.51';
 
-import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, currentSummaryHealth, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.50';
-import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.50';
+import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, currentSummaryHealth, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.51';
+import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.51';
 
 const STYLE_ID = 'cache-memory-parent-style';
 const OWNER_KEY = '__cacheMemoryUIOwner';
@@ -680,7 +680,7 @@ export class CacheMemoryUI {
         this.style = this.doc.createElement('link');
         this.style.id = STYLE_ID;
         this.style.rel = 'stylesheet';
-        this.style.href = new URL('../style.css?v=1.27.50', import.meta.url).href;
+        this.style.href = new URL('../style.css?v=1.27.51', import.meta.url).href;
         this.doc.head.append(this.style);
         this.themeQuery = this.root.matchMedia?.('(prefers-color-scheme: dark)');
         const changeTheme = () => this.applyTheme();
@@ -2535,7 +2535,7 @@ export class CacheMemoryUI {
         header.append(heading); root.append(header);
         root.append(this.element('p', 'cache-memory-sheet-help', '点击任意单元格编辑。绿灯世界书随酒馆实际触发自动读取；本地读取不调用模型；未能可靠识别的字段留空，可直接编辑。世界书已有设定只显示，不注入。'));
         const scroller = this.element('div', 'cache-memory-sheet-scroll');
-        const table = this.element('table', 'cache-memory-sheet-table');
+        const table = this.element('table', 'cache-memory-sheet-table cache-memory-profile-table');
         table.setAttribute('aria-label', '可编辑人物资料表');
         const head = this.element('thead'), titles = this.element('tr');
         for (const label of ['人物', ...CHARACTER_COLUMNS.map(([label]) => label)]) titles.append(this.element('th', '', label));
@@ -2546,7 +2546,7 @@ export class CacheMemoryUI {
             const row = this.element('tr'), owner = this.element('th'); owner.setAttribute('scope', 'row');
             owner.append(this.element('strong', '', name), this.element('small', '', '人物档案')); row.append(owner);
             for (const [label, pattern] of CHARACTER_COLUMNS) {
-                const cell = this.element('td');
+                const cell = this.element('td'); cell.dataset.label = label;
                 const saved = grouped.get(name).saved.filter(item => pattern.test(item.key) && isTrackedActive(item));
                 const pending = grouped.get(name).pending.filter(item => pattern.test(item.key));
                 for (const item of saved.length ? saved : pending.length ? pending : [null]) {
@@ -2604,23 +2604,47 @@ export class CacheMemoryUI {
         const header=this.element('div','cache-memory-sheet-header');
         header.append(this.element('h3','',table.key==='characters'?'全部资料与历史':table.label));
         const add=this.element('button','menu_button','添加记录');add.type='button';add.addEventListener('click',()=>void this.editTableRecord(table),{signal:this.controller.signal});header.append(add);root.append(header);
-        const fields=table.key==='tasks'?['entity','key','value','status','condition','acquisition','actors']:['entity','key','value','status','actors'];
-        const labels={entity:table.key==='knowledge'?'知情者':'主体',key:table.key==='tasks'?'任务 / 承诺':'资料名称',value:table.key==='tasks'?'当前进展':'当前值',status:'状态',condition:'完成条件',acquisition:'奖励领取',actors:'关联人物'};
         const render=(items,historical=false)=>{
-            const scroll=this.element('div','cache-memory-sheet-scroll'),grid=this.element('table','cache-memory-sheet-table'),head=this.element('thead'),titles=this.element('tr'),body=this.element('tbody');
-            for(const key of fields)titles.append(this.element('th','',labels[key]));titles.append(this.element('th','','来源'));head.append(titles);
-            for(const item of items){const row=this.element('tr');for(const key of fields){const cell=this.element('td');const value=key==='status'?`${item.needsReview?'待核对 · ':''}${item.kind==='thread'&&item.status==='active'?'进行中':trackedStatusLabel(item.status)}`:key==='actors'?(item.actors??[]).join('、'):key==='acquisition'?item.acquisition==='pending'?'未领取':'已获得 / 不适用':item[key];
-                const button=this.element(historical?'span':'button','cache-memory-sheet-cell',value||'—');if(!historical){button.type='button';button.dataset.recordCell=`${table.key}:${item.id}:${key}`;button.addEventListener('click',()=>void this.editTableRecord(table,item,key),{signal:this.controller.signal});}cell.append(button);row.append(cell);}
-                const source=this.element('td');source.append(this.element('small','',item.displayOnly||['world-info','character-card'].includes(item.evidenceOrigin)?`${item.referenceLabel||'设定资料'} · 仅展示`:`第 ${this.shownFloor(item.sourceFloor??0)} 层`));source.title=item.evidence||'';row.append(source);body.append(row);}
+            const scroll=this.element('div','cache-memory-sheet-scroll'),grid=this.element('table','cache-memory-sheet-table cache-memory-record-table'),head=this.element('thead'),titles=this.element('tr'),body=this.element('tbody');
+            for(const label of ['资料','当前值 / 历史结果','来源'])titles.append(this.element('th','',label));head.append(titles);
+            for(const item of items){
+                const row=this.element('tr'),name=this.element('td'),value=this.element('td'),source=this.element('td');
+                const cell=(text,field)=>{const el=this.element(historical?'span':'button','cache-memory-sheet-cell',text||'—');if(!historical){el.type='button';el.dataset.recordCell=`${table.key}:${item.id}:${field||'all'}`;el.addEventListener('click',()=>void this.editTableRecord(table,item,field),{signal:this.controller.signal});}return el;};
+                name.append(cell(`${item.needsReview?'⚠ 待核对 · ':''}${item.key||'未命名资料'}`));
+                value.append(cell(item.value,'value'));
+                const extra=[item.condition&&`完成条件：${item.condition}`,item.kind==='thread'&&`奖励：${item.acquisition==='pending'?'未领取':'已获得 / 不适用'}`,item.actors?.length&&`关联：${item.actors.join('、')}`].filter(Boolean);
+                if(extra.length)value.append(this.element('small','cache-memory-record-detail',extra.join(' · ')));
+                const origin=item.displayOnly||['world-info','character-card'].includes(item.evidenceOrigin)?`${item.referenceLabel||'设定资料'} · 仅展示`:`第 ${this.shownFloor(item.sourceFloor??0)} 层`;
+                const status=item.kind==='thread'&&item.status==='active'?'进行中':trackedStatusLabel(item.status);
+                source.append(this.element('small','',`${origin} · ${status}`));source.title=item.evidence||'';
+                row.append(name,value,source);body.append(row);
+            }
             grid.append(head,body);scroll.append(grid);return scroll;
+        };
+        const renderGroups=(items,historical=false)=>{
+            const container=this.element('div','cache-memory-record-groups'),groups=new Map();
+            for(const item of items){const name=item.entity||'未指定主体';if(!groups.has(name))groups.set(name,[]);groups.get(name).push(item);}
+            for(const [name,records] of groups){const group=this.element('details','cache-memory-record-group');group.open=groups.size===1||container.childElementCount===0;
+                group.append(this.element('summary','',`${name} · ${historical?'旧值历史':'当前记录'} · ${records.length} 条`));
+                let loaded=false;const load=()=>{if(group.open&&!loaded){loaded=true;group.append(render(records,historical));}};
+                group.addEventListener('toggle',load,{signal:this.controller.signal});load();container.append(group);
+            }
+            return container;
         };
         // Render only one bounded page; previous values are created on demand.
         this.characterRecordPages??={};const page=Math.min(this.characterRecordPages[table.key]||0,Math.max(0,Math.ceil(rows.length/40)-1));
-        root.append(render(rows.slice(page*40,page*40+40)));
+        root.append(renderGroups(rows.slice(page*40,page*40+40)));
         if(!rows.length)root.append(this.element('p','cache-memory-empty','暂无记录；启用后随明确的新剧情自动填表，也可手动添加。'));
         if(rows.length>40){const pager=this.element('div','cache-memory-sheet-tools');for(const [label,offset]of[['上一页',-1],['下一页',1]]){const button=this.element('button','menu_button',label);button.type='button';button.disabled=offset<0?page===0:(page+1)*40>=rows.length;button.addEventListener('click',()=>{this.characterRecordPages[table.key]=page+offset;this.managerRenderKey=null;this.renderManager();},{signal:this.controller.signal});pager.append(button);}pager.append(this.element('small','',`${page+1} / ${Math.ceil(rows.length/40)}`));root.append(pager);}
-        const history=this.element('details','cache-memory-sheet-sources');history.append(this.element('summary','','查看旧值历史（主表只保留当前值）'));let loaded=false;
-        history.addEventListener('toggle',()=>{if(history.open&&!loaded){loaded=true;const old=rows.flatMap(row=>(row.history??[]).map(prior=>({...row,...prior,history:[]})));history.append(old.length?render(old,true):this.element('p','','暂无旧值历史。'));}},{signal:this.controller.signal});root.append(history);return root;
+        const history=this.element('details','cache-memory-sheet-sources');
+        const historyCount=rows.reduce((count,row)=>count+(row.history?.length||0),0);
+        history.append(this.element('summary','',`查看旧值历史 · ${historyCount} 条（主表只保留当前值）`));let loaded=false;
+        history.addEventListener('toggle',()=>{if(history.open&&!loaded){loaded=true;const old=rows.flatMap(row=>(row.history??[]).map(prior=>({...row,...prior,history:[]})));
+            if(!old.length){history.append(this.element('p','','暂无旧值历史。'));return;}
+            let count=0;const more=this.element('button','menu_button','加载更多历史');more.type='button';
+            const append=()=>{more.before(renderGroups(old.slice(count,count+40),true));count+=40;more.hidden=count>=old.length;};
+            more.addEventListener('click',append,{signal:this.controller.signal});history.append(more);append();
+        }},{signal:this.controller.signal});root.append(history);return root;
     }
 
     renderTrackedPage(kind, tableSection = null, tableRows = null) {

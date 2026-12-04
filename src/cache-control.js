@@ -1,7 +1,7 @@
-import { INJECTION_MODES } from './defaults.js?v=1.27.50';
-import { buildInjection, currentInjectionBlocks, renderInjectionBlocks, referenceSafeSnapshot } from './injection.js?v=1.27.50';
-import { fnv1a } from './utils.js?v=1.27.50';
-import { compareRequests, fingerprint, inspectRequest, requestReport } from '../server-plugin/cache-memory-api-adapter/request-integrity.mjs?v=1.27.50';
+import { INJECTION_MODES } from './defaults.js?v=1.27.51';
+import { buildInjection, currentInjectionBlocks, renderInjectionBlocks, referenceSafeSnapshot } from './injection.js?v=1.27.51';
+import { fnv1a } from './utils.js?v=1.27.51';
+import { compareRequests, fingerprint, inspectRequest, requestReport } from '../server-plugin/cache-memory-api-adapter/request-integrity.mjs?v=1.27.51';
 
 export function effectiveInjectionMode(settings) {
     if ([INJECTION_MODES.ROLLING, INJECTION_MODES.CHECKPOINT_SHORT_HISTORY].includes(settings.injectionMode)) return settings.injectionMode;
