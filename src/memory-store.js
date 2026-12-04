@@ -1,9 +1,9 @@
-import { getSummaryEntries } from './opening-source.js?v=1.27.48';
-import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.48';
-import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.48';
-import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.48';
-import { isRejectedSummary } from './response-quality.js?v=1.27.48';
-import { summaryUserSource } from './summary-source.js?v=1.27.48';
+import { getSummaryEntries } from './opening-source.js?v=1.27.49';
+import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.49';
+import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.49';
+import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.49';
+import { isRejectedSummary } from './response-quality.js?v=1.27.49';
+import { summaryUserSource } from './summary-source.js?v=1.27.49';
 
 export const STORE_VERSION = 6;
 const completeSummaryIndexes = new WeakSet();
@@ -528,7 +528,7 @@ export class MemoryStore {
         }
     }
 
-    editTrackedState(updates, chat) {
+    editTrackedState(updates, chat, { persist = true } = {}) {
         const store = this.current();
         const projection = chat ? this.effectiveStore(chat) : store;
         const tracked = projectActiveState(projection);
@@ -555,7 +555,8 @@ export class MemoryStore {
             latest(projection.longMemories.filter(isUsableMemory), row => row.endFloor),
             latest(overrides.filter(row => row.id === item.id), row => row.appliedFloor ?? row.sourceFloor));
         item.originSourceId = source.messageId; // Explicit correction re-anchors reviewed evidence.
-        item.manual = true; item.evidence = updates.evidenceOrigin === 'character-card' ? `角色卡：${updates.evidence}` : '用户手动确认';
+        item.manual = true; item.evidence = ['character-card', 'world-info'].includes(updates.evidenceOrigin)
+            ? `${updates.referenceLabel || (updates.evidenceOrigin === 'world-info' ? '世界书' : '角色卡')}：${updates.evidence}` : '用户手动确认';
         item.sequence = latest(overrides, row => row.sequence) + 1;
         delete item.history;
         delete item.reviewConflicts;
@@ -569,7 +570,7 @@ export class MemoryStore {
             }
         }
         this.validateDependencies(store);
-        this.persist('state management');
+        if (persist) this.persist('state management');
         return item;
     }
 

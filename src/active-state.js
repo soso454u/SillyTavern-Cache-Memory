@@ -1,7 +1,7 @@
-import { parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.48';
-import { playerCorrectionEvidence } from './summary-source.js?v=1.27.48';
-import { fnv1a } from './utils.js?v=1.27.48';
-import { isRejectedSummary } from './response-quality.js?v=1.27.48';
+import { parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.49';
+import { playerCorrectionEvidence } from './summary-source.js?v=1.27.49';
+import { fnv1a } from './utils.js?v=1.27.49';
+import { isRejectedSummary } from './response-quality.js?v=1.27.49';
 
 export const ACTIVE_THREAD_STATUSES = ['published', 'active', 'ready', 'unclaimed'];
 export const isTrackedActive = item => item?.kind === 'thread' ? ACTIVE_THREAD_STATUSES.includes(item.status) : item?.status === 'active';

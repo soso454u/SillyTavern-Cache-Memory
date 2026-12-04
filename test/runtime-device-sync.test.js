@@ -1,6 +1,7 @@
 import { getSummaryEntries, displayFloor } from '../src/opening-source.js';
 import { trimBranchTimeline } from '../src/utils.js';
-import { characterCardSources } from '../src/character-tables.js';
+import { CharacterReferenceTracker, cardReferences, readBoundCharacterSources } from '../src/character-sources.js';
+import { characterCardSources, normalizeCharacterTables, characterTablesEnabled } from '../src/character-tables.js';
 import { summaryUserSource } from '../src/summary-source.js';
 import { hydrateHostChat, saveHostMetadata, hostMessageIndex } from '../src/host-chat.js';
 import test from 'node:test';
@@ -57,7 +58,7 @@ for (const { injectionMode, strictCacheMode, historyHandoff, lastUserOnly, impor
         setTimer: callback => (scheduledVerification = callback),
         clearTimer: callback => { if (scheduledVerification === callback) scheduledVerification = null; } });
     const bindings = {chat, chat_metadata:metadata, eventSource:{on:(name, fn)=>handlers.set(name,fn), off:name=>handlers.delete(name)}, event_types:{CHAT_CHANGED:'changed', CHAT_LOADED:'loaded'}, extension_prompt_roles:{}, extension_prompt_types:{}, getCurrentChatId:()=> 'synthetic', isGenerating:()=>false, saveSettingsDebounced:()=>{}, setExtensionPrompt:()=>{}, extension_settings:{[defaults.MODULE_ID]:settings}, getContext:()=>context, promptManager:null,
-        SummaryApiClient:EmptyClient, ApiCacheAdapterBridge:EmptyClient, CacheMemoryInjectionPublisher:Publisher, MemoryStore, MemorySummarizer:EmptyClient, CacheMemoryUI:UI, MemoryPersistenceCoordinator, readSillyTavernRemoteStore, chatFileIdentity, captureChatFile, chatFileDownload, prepareChatBranch, saveChatBranch, memoryContentDigest, MemoryServerClient:Server, chatInheritedThrough, getAssistantMessages, getSummaryEntries, displayFloor, trimBranchTimeline, hydrateHostChat, saveHostMetadata, hostMessageIndex, characterCardSources, summaryUserSource, window, document,
+        SummaryApiClient:EmptyClient, ApiCacheAdapterBridge:EmptyClient, CacheMemoryInjectionPublisher:Publisher, MemoryStore, MemorySummarizer:EmptyClient, CacheMemoryUI:UI, MemoryPersistenceCoordinator, readSillyTavernRemoteStore, chatFileIdentity, captureChatFile, chatFileDownload, prepareChatBranch, saveChatBranch, memoryContentDigest, MemoryServerClient:Server, chatInheritedThrough, getAssistantMessages, getSummaryEntries, displayFloor, trimBranchTimeline, hydrateHostChat, saveHostMetadata, hostMessageIndex, characterCardSources, normalizeCharacterTables, characterTablesEnabled, CharacterReferenceTracker, cardReferences, readBoundCharacterSources, summaryUserSource, window, document,
         createMemoryVerificationScheduler: createScheduler, requestAnimationFrame:fn=>setTimeout(fn,0), cancelAnimationFrame:clearTimeout,
         API_KEY_STORAGE_KEY:defaults.API_KEY_STORAGE_KEY, INJECTION_KEY:defaults.INJECTION_KEY, INJECTION_MODES:defaults.INJECTION_MODES, MODULE_ID:defaults.MODULE_ID, normalizeLoadedSettings:defaults.normalizeLoadedSettings, normalizeSettings:defaults.normalizeSettings,
         CacheDiagnostics:cache.CacheDiagnostics, refreshSnapshot:cache.refreshSnapshot, shouldRefreshInjection:cache.shouldRefreshInjection, filterCoveredHistory, promptHistoryFloor};

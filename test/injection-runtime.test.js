@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as defaults from '../src/defaults.js';
 import * as cache from '../src/cache-control.js';
-import { MemoryStore, createEmptyStore } from '../src/memory-store.js';
+import { MemoryStore, createEmptyStore, memoryContentDigest } from '../src/memory-store.js';
 import { getAssistantMessages } from '../src/utils.js';
 
 const clone = value => structuredClone(value);
@@ -15,7 +15,7 @@ const storage = () => {
 };
 const source = (await readFile(new URL('../index.js', import.meta.url), 'utf8'))
     .replace(/^import[\s\S]*?from ['"][^'"]+['"];\n/gm, '').replaceAll('export function ', 'function ');
-const modules = Object.assign({}, ...await Promise.all(['defaults', 'cache-control', 'utils', 'memory-store', 'summarizer', 'persistence', 'history-handoff', 'chat-file', 'chat-branch', 'host-chat', 'character-tables', 'opening-source', 'summary-source']
+const modules = Object.assign({}, ...await Promise.all(['defaults', 'cache-control', 'utils', 'memory-store', 'summarizer', 'persistence', 'history-handoff', 'chat-file', 'chat-branch', 'host-chat', 'character-tables', 'character-sources', 'opening-source', 'summary-source']
     .map(name => import(`../src/${name}.js`))));
 async function runtimeFixture(t, { blocked = false, invalid = false, shortHistory = false, generating = true, userTurn = false } = {}) {
     t.mock.method(console, 'info', () => {}); t.mock.method(console, 'warn', () => {});
@@ -67,7 +67,7 @@ async function runtimeFixture(t, { blocked = false, invalid = false, shortHistor
     const bindings = { ...modules, chat, chat_metadata: metadata,
         eventSource: { on: (name, fn) => handlers.set(name, fn), off: name => handlers.delete(name) }, event_types: {
             GENERATION_STOPPED: 'stopped', GENERATION_ENDED: 'ended', CHAT_CHANGED: 'changed',
-            MESSAGE_DELETED: 'deleted', MESSAGE_SWIPED: 'swiped', MESSAGE_EDITED: 'edited', MESSAGE_UPDATED: 'updated', MESSAGE_RECEIVED: 'received', MESSAGE_SWIPE_DELETED: 'swipeDeleted',
+            MESSAGE_DELETED: 'deleted', MESSAGE_SWIPED: 'swiped', MESSAGE_EDITED: 'edited', MESSAGE_UPDATED: 'updated', MESSAGE_RECEIVED: 'received', MESSAGE_SWIPE_DELETED: 'swipeDeleted', WORLD_INFO_ACTIVATED: 'worldActivated', GENERATION_STARTED: 'started',
         },
         extension_prompt_roles: {}, extension_prompt_types: {}, getCurrentChatId: () => context.chatId, isGenerating: () => generating,
         saveSettingsDebounced() {}, setExtensionPrompt() {}, extension_settings: { [defaults.MODULE_ID]: settings }, getContext: () => context, promptManager: null,
@@ -317,4 +317,24 @@ test('late duplicate edit, received and swipe-deleted events schedule only one a
     f.runTimers(); await f.summarizer.queue;
     assert.equal(summarize.mock.callCount(), 2);
     assert.equal(retire.mock.callCount(), 1);
+});
+
+test('world activation listener is gated by character tables and duplicate events cause one plugin refresh with no saves or model calls', async t => {
+    const f = await runtimeFixture(t, { generating: false });
+    f.ui.managerView = 'tables';
+    const entries = [{ world: '合成人物书', uid: 1, key: ['医师'], comment: '医师', constant: false, content: '医师是一名女性，年龄十九岁。' }];
+    const render = t.mock.method(f.ui, 'queueManagerRender');
+    f.handlers.get('worldActivated')(entries);
+    assert.equal(render.mock.callCount(), 0);
+    f.store.setSummaryMode('advanced'); await settle(); await f.persistence.flush(); await settle();
+    render.mock.resetCalls();
+    const before = memoryContentDigest(f.store.current());
+    f.handlers.get('worldActivated')(entries);
+    const cached = f.ui.callbacks.getCharacterReferences().find(row => row.kind === 'world-info');
+    for (let index = 0; index < 100; index++) f.handlers.get('worldActivated')([{ ...entries[0] }]);
+    assert.equal(render.mock.callCount(), 1);
+    assert.equal(f.ui.callbacks.getCharacterReferences().find(row => row.kind === 'world-info'), cached);
+    assert.deepEqual(f.calls, []); assert.equal(memoryContentDigest(f.store.current()), before);
+    f.handlers.get('changed')();
+    assert.deepEqual(f.ui.callbacks.getCharacterReferences(), []);
 });

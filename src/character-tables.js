@@ -28,6 +28,7 @@ export const CHARACTER_COLUMNS = Object.freeze([
     ['性别', /^(?:性别|gender|sex)$/iu], ['年龄', /^(?:年龄|age)$/iu],
     ['身份', /(?:身份|职业|种族|identity|occupation|species)/iu],
     ['外貌', /(?:外貌|外观|相貌|appearance)/iu], ['性格', /(?:性格|人格|personality)/iu],
+    ['能力', /(?:能力|技能|ability|skill)/iu],
 ]);
 
 // Read real cards only; no chat text, world-book activation or global rendering.

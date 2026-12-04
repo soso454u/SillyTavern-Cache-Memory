@@ -1,0 +1,33 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>人物资料表 · 合成数据预览</title>
+<link rel="stylesheet" href="../style.css"><style>body{margin:0;font:15px/1.6 system-ui;background:#f7f8fa}.cache-memory-overlay{position:static;display:block;padding:20px;min-height:100vh;background:#f7f8fa}main{max-width:1220px;margin:auto;padding:20px;background:var(--cm-panel);border-radius:16px;border:1px solid var(--cm-line)}button{font:inherit}#status{max-width:1220px;margin:12px auto;color:#45515e}h1{font-size:20px;margin:0 0 20px}@media(max-width:600px){.cache-memory-overlay{padding:8px}main{padding:8px}}</style>
+<body class="cache-memory-overlay"><main id="cache-memory-config" class="cache-memory-config-panel" style="max-height:none"><h1>角色表 · 合成世界书资料</h1><div id="sheet"></div></main><p id="status" data-cache-status>仅使用合成数据，不连接真实模型或聊天。</p>
+<script type="module">
+import { CacheMemoryUI } from '../src/ui.js';
+import { MemoryStore, createEmptyStore } from '../src/memory-store.js';
+import { MemorySummarizer } from '../src/summarizer.js';
+import { getAssistantMessages } from '../src/utils.js';
+import { normalizeSettings } from '../src/defaults.js';
+import { stateId } from '../src/active-state.js';
+import { worldReferences } from '../src/character-sources.js';
+const references = worldReferences([{world:'合成人物书',uid:1,comment:'阿岚',key:['阿岚'],constant:false,content:'阿岚是一名女性医师，十九岁，外貌是黑发灰眼，性格沉稳。'},
+{world:'合成人物书',uid:2,comment:'陆衡',key:['陆衡'],constant:false,content:'姓名：陆衡\n性别：男\n年龄：27岁\n身份：城门守卫\n性格：认真寡言'}]);
+const chat = [{name:'医师',mes:'医师与守卫在城门交还药箱。',gen_started:'fixture-g1'}];
+const data = {cache_memory:createEmptyStore('character-sheet-fixture')}; data.cache_memory.summaryMode='advanced';
+const settings = normalizeSettings(); let writes=0,calls=0;
+const store = new MemoryStore({getChatId:()=> 'character-sheet-fixture',getMetadata:()=> data,saveMetadata(){writes++;}});
+const entry = getAssistantMessages(chat)[0];
+store.addSummary({...entry,event:'医师与守卫在城门交还药箱。',status:'frozen',frozen:true,sourceFingerprint:entry.fingerprint,sourceContentFingerprint:entry.contentFingerprint,
+stateChanges:[{kind:'state',entity:'阿岚',key:'身份',value:'旧城医师',category:'identity',status:'active',lifetime:'permanent'}, {kind:'state',entity:'帕子',key:'归属',value:'放在药箱中',category:'item',status:'active'}].map(row=>({...row,id:stateId(row),evidence:'医师与守卫在城门交还药箱。'}))});
+store.current().injectionSnapshot={value:'原冻结边界字节',blocks:[]}; writes=0;
+const apiClient={complete:async()=>{calls++;return {content:JSON.stringify([
+{kind:'state',entity:'阿岚',key:'性别',value:'女性',confirmed:true,referenceId:references[0].id,evidence:'阿岚是一名女性医师'},
+{kind:'state',entity:'阿岚',key:'年龄',value:'十九岁',confirmed:true,referenceId:references[0].id,evidence:'阿岚是一名女性医师，十九岁'},
+{kind:'state',entity:'阿岚',key:'外貌',value:'黑发灰眼',confirmed:true,referenceId:references[0].id,evidence:'外貌是黑发灰眼'},
+{kind:'state',entity:'阿岚',key:'性格',value:'沉稳',confirmed:true,referenceId:references[0].id,evidence:'性格沉稳。'}])};}};
+const summarizer=new MemorySummarizer({store,apiClient,getChat:()=>chat,getSettings:()=>settings});
+const ui=window.fixtureUI=new CacheMemoryUI({store,apiClient,summarizer,getChat:()=>chat,getSettings:()=>settings,updateSettings:patch=>Object.assign(settings,patch),persistSettings:async()=>{},updateInjection(){},
+getCharacterReferences:()=> references,readCharacterSources:async()=>({chatId:store.current().chatId,books:['合成人物书'],references}),
+persistence:{ready:Promise.resolve(),flush:async()=>({state:'confirmed'}),getState:()=>({state:'confirmed'})}});
+ui.renderManager=()=>{document.querySelector('#sheet').replaceChildren(ui.renderCharacterTablesPage());};ui.renderManager();
+window.fixtureState=()=>({calls,writes,store:structuredClone(store.current()),hasObject:!!document.querySelector('[data-profile-cell^="帕子:"]'),horizontalOverflow:document.documentElement.scrollWidth>innerWidth});
+</script></body></html>
