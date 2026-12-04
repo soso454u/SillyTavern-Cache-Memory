@@ -5,7 +5,7 @@ import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline,
 import { generationPrompt } from './generation-prompts.js?v=1.27.54';
 import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.54';
 import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.54';
-import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.54';
+import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.55';
 import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.54';
 import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.54';
 import { collectKeepItems, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.54';
@@ -24,6 +24,12 @@ const CONFIG_ID = 'cache-memory-config';
 const MANAGER_ID = 'cache-memory-manager';
 const WAND_CONTAINER_ID = 'cache-memory-wand-container';
 const WAND_ENTRY_ID = 'cache-memory-wand-entry';
+const CHARACTER_WORKSHEETS = [
+    ...CHARACTER_TABLES,
+    { key: 'details', label: '补充资料' },
+    { key: 'history', label: '旧值历史' },
+    { key: 'sources', label: '设定来源' },
+];
 const isEmptyAggregateSection = text => /^(?:[-*•]\s*)?(?:无|暂无|无新增|无变化|none|\[none\]|\[\])[。.]?$/iu.test(text);
 
 const CHECKPOINT_SECTIONS = Object.freeze([
@@ -679,7 +685,7 @@ export class CacheMemoryUI {
         this.style = this.doc.createElement('link');
         this.style.id = STYLE_ID;
         this.style.rel = 'stylesheet';
-        this.style.href = new URL('../style.css?v=1.27.54', import.meta.url).href;
+        this.style.href = new URL('../style.css?v=1.27.55', import.meta.url).href;
         this.doc.head.append(this.style);
         this.themeQuery = this.root.matchMedia?.('(prefers-color-scheme: dark)');
         const changeTheme = () => this.applyTheme();
@@ -2046,7 +2052,7 @@ export class CacheMemoryUI {
             this.managerView, this.managerState, this.managerEditing,
             Object.entries(this.managerExpanded).map(([key, values]) => [key, [...values]]),
             this.keepBatchMode, [...this.keepSelection],
-            this.characterTableView, this.characterTableEntity,
+            this.characterTableView,
             this.managerView === 'tables' ? [this.characterSourceReading, this.characterSourcePreview?.chatId,
                 this.characterSourcePreview?.parsed, this.characterSourcePreview?.rows,
                 (this.characterSourcePreview?.references ?? this.getCharacterReferences?.() ?? []).map(source => [source.id, referenceSignature(source)])] : null,
@@ -2396,28 +2402,87 @@ export class CacheMemoryUI {
 
     renderCharacterTablesPage() {
         const root = this.element('div', 'cache-memory-manager-page cache-memory-character-tables');
-        const current = this.store.current(), settings = this.getSettings();
+        const settings = this.getSettings();
         const selected = normalizeCharacterTables(settings.characterTables);
-        const known = projectActiveState(this.store.effectiveStore(this.getChat()));
-        const rows = known;
-        const toolbar=this.element('div','cache-memory-table-controls');
-        const master=this.element('label','cache-memory-table-option');
-        const toggle=this.element('input');toggle.type='checkbox';toggle.dataset.roleTablesToggle='';toggle.checked=characterTablesEnabled(current,settings)&&Object.values(selected).some(Boolean);
-        master.append(toggle,this.element('strong','','自动维护表格记忆'));toolbar.append(master);
-        toolbar.append(this.element('small','','总开关统一启停四类自动记录；关闭后已有表格仍可查看。'));root.append(toolbar);
-        const nav = this.element('nav','cache-memory-table-nav');
-        for (const table of CHARACTER_TABLES) {
-            const label = this.element('label','cache-memory-table-choice cache-memory-table-option');
-            const check = this.element('input'); check.type='checkbox'; check.checked=toggle.checked&&selected[table.key]; check.dataset.characterTable=table.key;check.title='控制后续自动记录；关闭后已有内容仍可查看';
-            label.append(check,this.element('strong','',table.label),this.element('small','',`${rows.filter(row=>tableForRecord(row)===table.key&&row.category!=='appearance').length} 条 · ${toggle.checked&&selected[table.key]?'自动记录':'已暂停'}`)); nav.append(label);
-        }
-        root.append(nav,this.element('p','cache-memory-tracker-help','表格随剧情更新，NPC 也可登记出场。下方始终可查看已有记录；出场信息和普通资料仅供查阅，必要变化按原边界去重注入。'));
-        root.append(this.renderCharacterSheet(rows.filter(row=>tableForRecord(row)==='characters')));
-        const profiles=this.element('details','cache-memory-sheet-sources');profiles.append(this.element('summary','','其他人物资料与旧值历史'));
-        let loaded=false;profiles.addEventListener('toggle',()=>{if(profiles.open&&!loaded){loaded=true;profiles.append(this.renderRecordSheet(CHARACTER_TABLES[0],rows.filter(row=>tableForRecord(row)==='characters'&&row.category!=='appearance')));}},{signal:this.controller.signal});root.append(profiles);
-        for(const table of CHARACTER_TABLES.slice(1))root.append(this.renderRecordSheet(table,rows.filter(row=>tableForRecord(row)===table.key)));
+        const rows = projectActiveState(this.store.effectiveStore(this.getChat()));
+        const active = CHARACTER_WORKSHEETS.find(sheet => sheet.key === this.characterTableView) ?? CHARACTER_WORKSHEETS[0];
 
+        const controls = this.element('div', 'cache-memory-workbook-controls');
+        const master = this.element('label', 'cache-memory-table-option');
+        const toggle = this.element('input');
+        toggle.type = 'checkbox';
+        toggle.dataset.roleTablesToggle = '';
+        toggle.checked = characterTablesEnabled(this.store.current(), settings) && Object.values(selected).some(Boolean);
+        master.append(toggle, this.element('strong', '', '自动记录'));
+        controls.append(master);
+        for (const table of CHARACTER_TABLES) {
+            const label = this.element('label', 'cache-memory-table-option');
+            const check = this.element('input');
+            check.type = 'checkbox';
+            check.checked = toggle.checked && selected[table.key];
+            check.dataset.characterTable = table.key;
+            check.setAttribute('aria-label', `自动记录${table.label}`);
+            label.append(check, this.element('span', '', table.label));
+            controls.append(label);
+        }
+        root.append(controls);
+
+        const workbook = this.element('div', 'cache-memory-workbook');
+        const nav = this.element('nav', 'cache-memory-workbook-nav');
+        nav.setAttribute('aria-label', '记忆工作表');
+        for (const sheet of CHARACTER_WORKSHEETS) {
+            const button = this.element('button', 'cache-memory-workbook-tab', sheet.label);
+            button.type = 'button';
+            button.dataset.viewCharacterTable = sheet.key;
+            button.setAttribute('aria-pressed', String(sheet === active));
+            nav.append(button);
+        }
+        workbook.append(nav);
+
+        const characters = CHARACTER_TABLES[0];
+        if (active === characters) {
+            workbook.append(this.renderCharacterSheet(rows.filter(row => tableForRecord(row) === characters.key)));
+        } else if (active.key === 'sources') {
+            workbook.append(this.renderCharacterSourcesSheet());
+        } else if (active.key === 'history') {
+            const history = rows.filter(row => row.category !== 'appearance').flatMap(row =>
+                (row.history ?? []).map(prior => ({ kind: row.kind, category: row.category, ...prior })));
+            history.sort((a, b) => (b.sourceFloor ?? 0) - (a.sourceFloor ?? 0));
+            workbook.append(this.renderRecordSheet(active, history, { historical: true }));
+        } else if (active.key === 'details') {
+            const details = rows.filter(row => tableForRecord(row) === characters.key && row.category !== 'appearance');
+            workbook.append(this.renderRecordSheet(active, details, { editTable: characters }));
+        } else {
+            workbook.append(this.renderRecordSheet(active, rows.filter(row => tableForRecord(row) === active.key)));
+        }
+        root.append(workbook);
         return root;
+    }
+
+    worksheetPage(key, count, pageSize = 40) {
+        this.characterRecordPages ??= {};
+        const pages = Math.max(1, Math.ceil(count / pageSize));
+        const page = Math.min(this.characterRecordPages[key] ?? 0, pages - 1);
+        const start = page * pageSize;
+        const toolbar = this.element('div', 'cache-memory-workbook-toolbar');
+        toolbar.append(this.element('span', '', pages === 1 ? `${count} 行` : `${start + 1}–${Math.min(start + pageSize, count)} / ${count}`));
+        if (pages > 1) {
+            for (const [text, offset] of [['上一页', -1], ['下一页', 1]]) {
+                const button = this.element('button', 'menu_button', text);
+                button.type = 'button';
+                button.dataset.worksheetPage = String(offset);
+                button.disabled = page + offset < 0 || page + offset >= pages;
+                button.addEventListener('click', () => {
+                    this.characterRecordPages[key] = page + offset;
+                    this.managerRenderKey = null;
+                    this.renderManager();
+                    const selector = `[data-worksheet-page="${offset}"]:not(:disabled)`;
+                    (this.manager?.querySelector(selector) ?? this.manager?.querySelector('[data-view-character-table][aria-pressed="true"]'))?.focus({ preventScroll: true });
+                }, { signal: this.controller.signal });
+                toolbar.append(button);
+            }
+        }
+        return { start, end: start + pageSize, toolbar };
     }
 
     clearCharacterSourcePreview() {
@@ -2477,64 +2542,87 @@ export class CacheMemoryUI {
         } catch (error) { this.setStatus('error', error.message); }
     }
 
-    renderCharacterSheet(tableRows, entity = '') {
-        const references = this.getCharacterReferences?.() ?? [];
+    renderCharacterSheet(tableRows) {
         const profiles = tableRows.filter(row => row.kind === 'state' && !row.needsReview && (
             ['identity', 'profile', 'personality', 'preference', 'skill'].includes(row.category) || CHARACTER_COLUMNS.some(([, pattern]) => pattern.test(row.key))));
-        const appearances = new Map(tableRows.filter(row=>row.category==='appearance'&&!row.needsReview).map(row=>[row.entity,row]));
-        const names = [...new Set([...profiles.map(row=>row.entity), ...appearances.keys()])].filter(name => !entity || name === entity)
-            .sort((a,b)=>(appearances.get(b)?.sourceFloor??0)-(appearances.get(a)?.sourceFloor??0)||a.localeCompare(b));
-        const grouped = new Map(names.map(name => [name, profiles.filter(row=>row.entity===name)]));
-        const root = this.element('section', 'cache-memory-character-sheet');
-        const header = this.element('div', 'cache-memory-sheet-header');
-        const heading = this.element('div');
-        heading.append(this.element('h3', '', '人物档案'), this.element('p', '', `${names.length} 人 · 点击单元格编辑`));
-        const add=this.element('button','menu_button','添加人物');add.type='button';
-        add.addEventListener('click',()=>void this.editTableRecord(CHARACTER_TABLES[0],{key:'身份'}),{signal:this.controller.signal});
-        header.append(heading,add); root.append(header);
-        root.append(this.element('p', 'cache-memory-sheet-help', '— 表示暂无资料。最近出场人物优先；姓名下方显示已登记的最近出场楼层。'));
-        const scroller = this.element('div', 'cache-memory-sheet-scroll');
+        const appearances = new Map(tableRows.filter(row => row.category === 'appearance' && !row.needsReview).map(row => [row.entity, row]));
+        const grouped = new Map([...appearances.keys()].map(name => [name, []]));
+        for (const profile of profiles) {
+            if (!grouped.has(profile.entity)) grouped.set(profile.entity, []);
+            grouped.get(profile.entity).push(profile);
+        }
+        const names = [...grouped.keys()].sort((a, b) =>
+            (appearances.get(b)?.sourceFloor ?? 0) - (appearances.get(a)?.sourceFloor ?? 0) || a.localeCompare(b));
+        const root = this.element('section', 'cache-memory-worksheet');
+        root.dataset.recordTable = 'characters';
+        const { start, end, toolbar } = this.worksheetPage('characters', names.length);
+        const add = this.element('button', 'menu_button cache-memory-workbook-add', '添加人物');
+        add.type = 'button';
+        add.addEventListener('click', () => void this.editTableRecord(CHARACTER_TABLES[0], { key: '身份' }), { signal: this.controller.signal });
+        toolbar.append(add);
+        root.append(toolbar);
+
         const table = this.element('table', 'cache-memory-sheet-table cache-memory-profile-table');
-        table.setAttribute('aria-label', '可编辑人物资料表');
-        const head = this.element('thead'), titles = this.element('tr');
-        for (const label of ['人物', ...CHARACTER_COLUMNS.map(([label]) => label)]) titles.append(this.element('th', '', label));
-        head.append(titles); const body = this.element('tbody');
-        this.characterRecordPages??={};
-        const profilePage=Math.min(this.characterRecordPages.profiles||0,Math.max(0,Math.ceil(names.length/40)-1));
-        for (const name of names.slice(profilePage*40,profilePage*40+40)) {
-            const row = this.element('tr'), owner = this.element('th'); owner.setAttribute('scope', 'row');
+        table.setAttribute('aria-label', '人物档案');
+        const head = this.element('thead'), titles = this.element('tr'), body = this.element('tbody');
+        for (const label of ['人物', ...CHARACTER_COLUMNS.map(([label]) => label)]) {
+            const heading = this.element('th', '', label);
+            heading.setAttribute('scope', 'col');
+            titles.append(heading);
+        }
+        head.append(titles);
+        for (const name of names.slice(start, end)) {
+            const row = this.element('tr'), owner = this.element('th');
+            owner.setAttribute('scope', 'row');
             owner.append(this.element('strong', '', name));
-            if(appearances.has(name))owner.append(this.element('small','',`第 ${this.shownFloor(appearances.get(name).sourceFloor)} 层出场`)); row.append(owner);
+            if (appearances.has(name)) owner.append(this.element('small', '', `第 ${this.shownFloor(appearances.get(name).sourceFloor)} 层出场`));
+            row.append(owner);
             for (const [label, pattern] of CHARACTER_COLUMNS) {
-                const cell = this.element('td'); cell.dataset.label = label;
+                const cell = this.element('td');
                 const saved = grouped.get(name).filter(item => pattern.test(item.key) && isTrackedActive(item));
                 for (const item of saved.length ? saved : [null]) {
-                    const button = this.element('button', `cache-memory-sheet-cell${item ? '' : ' is-empty'}`); button.type = 'button';
-                    button.dataset.profileCell = `${name}:${item?.key ?? label}`;
-                    button.setAttribute('aria-label', `编辑 ${name} 的 ${item?.key ?? label}`);
-                    button.append(this.element('span', '', item?.value || '—'));
-                    button.title = item ? [item.value,item.referenceLabel,item.evidence].filter(Boolean).join('\n') : `补充 ${name} 的${label}`;
-                    button.addEventListener('click', () => void this.editCharacterCell(name, item?.key ?? label, saved.length ? item : null, null), { signal: this.controller.signal });
+                    const key = item?.key ?? label;
+                    const button = this.element('button', `cache-memory-sheet-cell${item ? '' : ' is-empty'}`, item?.value || '—');
+                    button.type = 'button';
+                    button.dataset.profileCell = `${name}:${key}`;
+                    button.setAttribute('aria-label', `${name}的${key}：${item?.value || '暂无资料'}，点击编辑`);
+                    button.title = item ? [item.referenceLabel, item.evidence].filter(Boolean).join('\n') : `补充 ${name} 的${label}`;
+                    button.addEventListener('click', () => void this.editCharacterCell(name, key, item), { signal: this.controller.signal });
                     cell.append(button);
                 }
                 row.append(cell);
             }
             body.append(row);
         }
-        table.append(head, body); scroller.append(table); root.append(scroller);
-        if(names.length>40){const paging=this.element('div','cache-memory-sheet-tools');for(const [label,offset]of[['上一页',-1],['下一页',1]]){const button=this.element('button','menu_button',label);button.type='button';button.disabled=offset<0?profilePage===0:(profilePage+1)*40>=names.length;button.addEventListener('click',()=>{this.characterRecordPages.profiles=profilePage+offset;this.managerRenderKey=null;this.renderManager();},{signal:this.controller.signal});paging.append(button);}root.append(paging);}
-        if (!names.length) root.append(this.element('p', 'cache-memory-empty', '还没有人物资料。人物实际出场并生成新楼层摘要后自动补充，也可在下方手动添加。'));
-        const sources = this.element('details', 'cache-memory-sheet-sources');
-        sources.append(this.element('summary', '', `查看读取来源 · ${references.length} 条（本次已激活）`));
-        let sourceCount=0;
-        const appendSources=()=>{ for (const source of references.slice(sourceCount,sourceCount+40)) {
-            const entry = this.element('details'); entry.append(this.element('summary', '', source.label));
-            let loaded = false;
-            entry.addEventListener('toggle', () => { if (entry.open && !loaded) { loaded = true; entry.append(this.element('pre', '', source.text)); } }, { signal: this.controller.signal });
-            sources.append(entry);
-        } sourceCount+=40;};
-        sources.addEventListener('toggle',()=>{if(sources.open&&!sourceCount){appendSources();if(references.length>40){const more=this.element('button','menu_button','加载更多来源');more.type='button';more.addEventListener('click',()=>{appendSources();more.disabled=sourceCount>=references.length;},{signal:this.controller.signal});sources.append(more);}}},{signal:this.controller.signal});
-        root.append(sources); return root;
+        table.append(head, body);
+        root.append(table);
+        if (!names.length) root.append(this.element('p', 'cache-memory-workbook-empty', '暂无人物记录'));
+        return root;
+    }
+
+    renderCharacterSourcesSheet() {
+        const references = this.getCharacterReferences?.() ?? [];
+        const root = this.element('section', 'cache-memory-worksheet');
+        root.dataset.recordTable = 'sources';
+        const { start, end, toolbar } = this.worksheetPage('sources', references.length, 10);
+        const table = this.element('table', 'cache-memory-sheet-table cache-memory-source-table');
+        table.setAttribute('aria-label', '设定来源');
+        const head = this.element('thead'), body = this.element('tbody'), titles = this.element('tr');
+        for (const label of ['来源', '原文']) {
+            const heading = this.element('th', '', label);
+            heading.setAttribute('scope', 'col');
+            titles.append(heading);
+        }
+        head.append(titles);
+        for (const source of references.slice(start, end)) {
+            const row = this.element('tr');
+            row.append(this.element('td', '', source.label), this.element('td', '', source.text));
+            body.append(row);
+        }
+        table.append(head, body);
+        root.append(toolbar, table);
+        if (!references.length) root.append(this.element('p', 'cache-memory-workbook-empty', '暂无设定来源'));
+        return root;
     }
 
     async editTableRecord(table, record = {}, field) {
@@ -2556,42 +2644,59 @@ export class CacheMemoryUI {
         }catch(error){this.setStatus('error',error.message);}
     }
 
-    renderRecordSheet(table, rows, entity = '') {
-        const root=this.element('section','cache-memory-character-sheet');root.dataset.recordTable=table.key;
-        const header=this.element('div','cache-memory-sheet-header');
-        header.append(this.element('h3','',table.key==='characters'?'全部资料与历史':table.label));
-        const add=this.element('button','menu_button','添加记录');add.type='button';add.addEventListener('click',()=>void this.editTableRecord(table,entity?{entity}:{}),{signal:this.controller.signal});header.append(add);root.append(header);
-        const render=(items,historical=false)=>{
-            const scroll=this.element('div','cache-memory-sheet-scroll'),grid=this.element('table','cache-memory-sheet-table cache-memory-record-table'),head=this.element('thead'),titles=this.element('tr'),body=this.element('tbody');
-            for(const label of ['主体','资料 / 事项','当前值 / 进展','来源 / 状态'])titles.append(this.element('th','',label));head.append(titles);
-            for(const item of items){
-                const row=this.element('tr'),name=this.element('td'),value=this.element('td'),source=this.element('td');
-                const cell=(text,field)=>{const el=this.element(historical?'span':'button','cache-memory-sheet-cell',text||'—');if(!historical){el.type='button';el.dataset.recordCell=`${table.key}:${item.id}:${field||'all'}`;el.addEventListener('click',()=>void this.editTableRecord(table,item,field),{signal:this.controller.signal});}return el;};
-                name.append(cell(`${item.needsReview?'⚠ 待核对 · ':''}${item.key||'未命名资料'}`));
-                value.append(cell(item.value,'value'));
-                const extra=[item.condition&&`完成条件：${item.condition}`,item.kind==='thread'&&`奖励：${item.acquisition==='pending'?'未领取':'已获得 / 不适用'}`,item.actors?.length&&`关联：${item.actors.join('、')}`].filter(Boolean);
-                if(extra.length)value.append(this.element('small','cache-memory-record-detail',extra.join(' · ')));
-                const origin=item.displayOnly||['world-info','character-card'].includes(item.evidenceOrigin)?`${item.referenceLabel||'设定资料'} · 仅展示`:`第 ${this.shownFloor(item.sourceFloor??0)} 层`;
-                const status=item.kind==='thread'&&item.status==='active'?'进行中':trackedStatusLabel(item.status);
-                source.append(this.element('small','',`${origin} · ${status}`));source.title=item.evidence||'';
-                const owner=this.element('td');owner.append(cell(item.entity,'entity'));row.append(owner,name,value,source);body.append(row);
-            }
-            grid.append(head,body);scroll.append(grid);return scroll;
-        };
-        // Render only one bounded page; previous values are created on demand.
-        this.characterRecordPages??={};const page=Math.min(this.characterRecordPages[table.key]||0,Math.max(0,Math.ceil(rows.length/40)-1));
-        root.append(render(rows.slice(page*40,page*40+40)));
-        if(!rows.length)root.append(this.element('p','cache-memory-empty','暂无记录；启用后随明确的新剧情自动填表，也可手动添加。'));
-        if(rows.length>40){const pager=this.element('div','cache-memory-sheet-tools');for(const [label,offset]of[['上一页',-1],['下一页',1]]){const button=this.element('button','menu_button',label);button.type='button';button.disabled=offset<0?page===0:(page+1)*40>=rows.length;button.addEventListener('click',()=>{this.characterRecordPages[table.key]=page+offset;this.managerRenderKey=null;this.renderManager();},{signal:this.controller.signal});pager.append(button);}pager.append(this.element('small','',`${page+1} / ${Math.ceil(rows.length/40)}`));root.append(pager);}
-        const history=this.element('details','cache-memory-sheet-sources');
-        const historyCount=rows.reduce((count,row)=>count+(row.history?.length||0),0);
-        history.append(this.element('summary','',`查看旧值历史 · ${historyCount} 条（主表只保留当前值）`));let loaded=false;
-        history.addEventListener('toggle',()=>{if(history.open&&!loaded){loaded=true;const old=rows.flatMap(row=>(row.history??[]).map(prior=>({...row,...prior,history:[]})));
-            if(!old.length){history.append(this.element('p','','暂无旧值历史。'));return;}
-            let count=0;const more=this.element('button','menu_button','加载更多历史');more.type='button';
-            const append=()=>{more.before(render(old.slice(count,count+40),true));count+=40;more.hidden=count>=old.length;};
-            more.addEventListener('click',append,{signal:this.controller.signal});history.append(more);append();
-        }},{signal:this.controller.signal});root.append(history);return root;
+    renderRecordSheet(sheet, rows, { editTable = sheet, historical = false } = {}) {
+        const root = this.element('section', 'cache-memory-worksheet');
+        root.dataset.recordTable = sheet.key;
+        const { start, end, toolbar } = this.worksheetPage(sheet.key, rows.length);
+        if (!historical) {
+            const add = this.element('button', 'menu_button cache-memory-workbook-add', '添加记录');
+            add.type = 'button';
+            add.addEventListener('click', () => void this.editTableRecord(editTable), { signal: this.controller.signal });
+            toolbar.append(add);
+        }
+        root.append(toolbar);
+
+        const table = this.element('table', 'cache-memory-sheet-table cache-memory-record-table');
+        table.setAttribute('aria-label', sheet.label);
+        const head = this.element('thead'), titles = this.element('tr'), body = this.element('tbody');
+        for (const label of ['主体', '资料 / 事项', historical ? '旧值' : '当前值 / 进展', historical ? '楼层' : '来源 / 状态']) {
+            const heading = this.element('th', '', label);
+            heading.setAttribute('scope', 'col');
+            titles.append(heading);
+        }
+        head.append(titles);
+        for (const item of rows.slice(start, end)) {
+            const row = this.element('tr');
+            const cell = (text, field) => {
+                const td = this.element('td');
+                const content = this.element(historical ? 'span' : 'button', 'cache-memory-sheet-cell', text || '—');
+                if (!historical) {
+                    content.type = 'button';
+                    content.dataset.recordCell = `${editTable.key}:${item.id}:${field ?? 'all'}`;
+                    content.addEventListener('click', () => void this.editTableRecord(editTable, item, field), { signal: this.controller.signal });
+                }
+                td.append(content);
+                return td;
+            };
+            const value = cell(item.value, 'value');
+            const extra = [item.condition && `条件：${item.condition}`,
+                item.kind === 'thread' && item.acquisition === 'pending' && '奖励未领取',
+                item.actors?.some(actor => actor !== item.entity) && `关联：${item.actors.join('、')}`].filter(Boolean);
+            if (extra.length) value.append(this.element('small', 'cache-memory-record-detail', extra.join(' · ')));
+            const floor = item.sourceFloor == null ? '—' : `第 ${this.shownFloor(item.sourceFloor)} 层`;
+            const origin = item.displayOnly || ['world-info', 'character-card'].includes(item.evidenceOrigin)
+                ? (item.referenceLabel || '设定资料') : floor;
+            const status = item.kind === 'thread' && item.status === 'active' ? '进行中' : trackedStatusLabel(item.status);
+            const source = this.element('td');
+            source.append(this.element('small', '', historical ? floor : `${origin} · ${status}`));
+            source.title = item.evidence || '';
+            row.append(cell(item.entity, 'entity'), cell(`${item.needsReview ? '待核对 · ' : ''}${item.key || '—'}`), value, source);
+            body.append(row);
+        }
+        table.append(head, body);
+        root.append(table);
+        if (!rows.length) root.append(this.element('p', 'cache-memory-workbook-empty', historical ? '暂无旧值历史' : '暂无记录'));
+        return root;
     }
 
     renderTrackedPage(kind, tableSection = null, tableRows = null) {
@@ -3786,9 +3891,8 @@ export class CacheMemoryUI {
         }
         const tableView = event.target.closest('[data-view-character-table]');
         if (tableView) {
-            if (!CHARACTER_TABLES.some(table => table.key === tableView.dataset.viewCharacterTable)) return;
+            if (!CHARACTER_WORKSHEETS.some(sheet => sheet.key === tableView.dataset.viewCharacterTable)) return;
             this.characterTableView = tableView.dataset.viewCharacterTable;
-            this.characterTableEntity = '';
             this.renderManager();
             this.manager?.querySelector(`[data-view-character-table="${this.characterTableView}"]`)?.focus({ preventScroll: true });
             return;
@@ -3952,7 +4056,8 @@ export class CacheMemoryUI {
         for (const expanded of Object.values(this.managerExpanded)) expanded.clear();
         this.managerEditing = null;
         this.backfillDraft = null;
-        this.characterTableEntity = '';
+        this.characterTableView = 'characters';
+        this.characterRecordPages = {};
         if (this.summaryAuditRun?.running) this.summaryAuditRun.stop = true;
     }
 
@@ -3982,12 +4087,6 @@ export class CacheMemoryUI {
             this.populateSettings();
             this.renderManager();
             this.manager.querySelector('[data-role-tables-toggle]')?.focus({ preventScroll: true });
-            return;
-        }
-        if (event.type === 'change' && event.target.matches('[data-character-entity]')) {
-            this.characterTableEntity = event.target.value;
-            this.renderManager();
-            this.manager.querySelector('[data-character-entity]')?.focus({ preventScroll: true });
             return;
         }
         const batch = ['start', 'end', 'mode', 'selection'].find(key => event.target.matches(`[data-backfill-${key}]`));

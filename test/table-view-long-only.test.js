@@ -20,7 +20,7 @@ class Element {
 const contents = node => [node.textContent, ...node.children.map(contents)].join(' ');
 const descendants = node => [node, ...node.children.flatMap(descendants)];
 
-test('all tracking tables stay visible when individual automatic recording is paused', () => {
+test('workbook tabs each show one flat sheet, including read-only history while tracking is paused', () => {
     const data=createEmptyStore('a'),settings=normalizeSettings({characterTables:{characters:true,relationships:true,knowledge:true,tasks:true}});
     const changes=[{kind:'state',entity:'医师',key:'身份',value:'旧城医师',category:'identity'},
         {kind:'state',entity:'医师',key:'性别',value:'女',category:'identity'},
@@ -31,12 +31,14 @@ test('all tracking tables stay visible when individual automatic recording is pa
         {kind:'state',entity:'守卫',key:'密道',value:'尚不知道',category:'knowledge'},
         {kind:'thread',entity:'守卫',key:'护送',value:'正在护送村民',category:'task'}].map(row=>({...row,id:stateId(row),status:'active',lifetime:'permanent',evidence:'有效原文证据'}));
     data.summaries.m1={messageId:'m1',floor:1,status:'frozen',event:'医师交还钥匙',stateChanges:changes};
+    data.summaries.m2={messageId:'m2',floor:2,status:'frozen',event:'医师前往新城',stateChanges:[{...changes[0],value:'新城医师'}]};
     const before=structuredClone(data);
     const ui=Object.assign(Object.create(CacheMemoryUI.prototype),{element:(tag,_class,text)=>new Element(tag,text),controller:new AbortController(),getSettings:()=>settings,getChat:()=>[],store:{current:()=>data,effectiveStore:()=>data}});
     const root=ui.renderCharacterTablesPage();
-    assert.equal(descendants(root).filter(node=>node.dataset.recordTable).length,3);
-    assert.equal(descendants(root).filter(node=>node.dataset.viewCharacterTable).length,0);
-    assert.match(contents(root),/正在护送村民/);assert.match(contents(root),/尚不知道/);assert.match(contents(root),/姐弟/);
+    assert.equal(descendants(root).filter(node=>node.tag==='table').length,1);
+    assert.equal(descendants(root).filter(node=>node.dataset.viewCharacterTable).length,7);
+    assert.match(contents(root),/新城医师/);
+    assert.doesNotMatch(contents(root),/旧城医师|正在护送村民/);
     assert.doesNotMatch(contents(root),/帕子/);
     const headings=descendants(root).filter(node=>node.tag==='th').map(node=>node.textContent);
     for(const field of ['人物','性别','年龄','身份','外貌','性格','能力'])assert.ok(headings.includes(field));
@@ -44,7 +46,14 @@ test('all tracking tables stay visible when individual automatic recording is pa
     assert.ok(descendants(root).some(node=>node.dataset.profileCell==='医师:年龄'&&contents(node).includes('二十岁')));
     assert.ok(descendants(root).some(node=>node.dataset.profileCell==='门口守卫:性别'));assert.match(contents(root),/自动记录/);assert.deepEqual(data,before);
     settings.characterTables.tasks=false;
-    assert.equal(descendants(ui.renderCharacterTablesPage()).some(node=>node.dataset.recordTable==='tasks'),true);
+    for (const [view, value] of [['relationships','姐弟'], ['knowledge','尚不知道'], ['tasks','正在护送村民'], ['details','药箱中'], ['history','旧城医师']]) {
+        ui.characterTableView=view;
+        const sheet=ui.renderCharacterTablesPage();
+        assert.equal(descendants(sheet).filter(node=>node.tag==='table').length,1);
+        assert.equal(descendants(sheet).filter(node=>node.tag==='details').length,0);
+        assert.match(contents(sheet),new RegExp(value));
+        if (view==='history') assert.equal(descendants(sheet).some(node=>node.dataset.recordCell),false);
+    }
     assert.deepEqual(data,before);
 });
 
