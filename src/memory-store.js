@@ -1,9 +1,9 @@
-import { getSummaryEntries } from './opening-source.js?v=1.27.51';
-import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.51';
-import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.51';
-import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.51';
-import { isRejectedSummary } from './response-quality.js?v=1.27.51';
-import { summaryUserSource } from './summary-source.js?v=1.27.51';
+import { getSummaryEntries } from './opening-source.js?v=1.27.52';
+import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.52';
+import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.52';
+import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.52';
+import { isRejectedSummary } from './response-quality.js?v=1.27.52';
+import { summaryUserSource } from './summary-source.js?v=1.27.52';
 
 export const STORE_VERSION = 6;
 const completeSummaryIndexes = new WeakSet();

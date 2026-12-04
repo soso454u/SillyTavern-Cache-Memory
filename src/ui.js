@@ -1,21 +1,21 @@
-import { CHARACTER_TABLES, CHARACTER_COLUMNS, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.51';
-import { structuredReferenceRows, referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.51';
-import { applyUITheme } from './ui-theme.js?v=1.27.51';
-import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.51';
-import { generationPrompt } from './generation-prompts.js?v=1.27.51';
-import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.51';
-import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.51';
-import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.51';
-import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.51';
-import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.51';
-import { collectKeepItems, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.51';
-import { buildStructuredSummary } from './summary-format.js?v=1.27.51';
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.51';
-import { parseFloorSummary } from './summarizer.js?v=1.27.51';
-import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.51';
+import { CHARACTER_TABLES, CHARACTER_COLUMNS, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.52';
+import { referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.52';
+import { applyUITheme } from './ui-theme.js?v=1.27.52';
+import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.52';
+import { generationPrompt } from './generation-prompts.js?v=1.27.52';
+import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.52';
+import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.52';
+import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.52';
+import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.52';
+import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.52';
+import { collectKeepItems, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.52';
+import { buildStructuredSummary } from './summary-format.js?v=1.27.52';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.52';
+import { parseFloorSummary } from './summarizer.js?v=1.27.52';
+import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.52';
 
-import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, currentSummaryHealth, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.51';
-import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.51';
+import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, currentSummaryHealth, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.52';
+import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.52';
 
 const STYLE_ID = 'cache-memory-parent-style';
 const OWNER_KEY = '__cacheMemoryUIOwner';
@@ -602,7 +602,7 @@ export function configTemplate() {
 }
 
 export class CacheMemoryUI {
-    constructor({ getSettings, updateSettings, persistSettings, apiClient, store, summarizer, getChat, getCharacterCards = () => [], getCharacterReferences = () => [], readCharacterSources, saveChat, trimChatMemory, getBackgroundTasks, captureChat, exportChat, createChatBranch, updateInjection, prepareInjection, persistence }) {
+    constructor({ getSettings, updateSettings, persistSettings, apiClient, store, summarizer, getChat, getCharacterCards = () => [], getCharacterReferences = () => [], saveChat, trimChatMemory, getBackgroundTasks, captureChat, exportChat, createChatBranch, updateInjection, prepareInjection, persistence }) {
         this.root = resolveUIRoot();
         this.doc = this.root.document;
         this.getSettings = getSettings;
@@ -616,7 +616,6 @@ export class CacheMemoryUI {
         this.getChat = getChat;
         this.getCharacterCards = getCharacterCards;
         this.getCharacterReferences = getCharacterReferences;
-        this.readCharacterSources = readCharacterSources;
         this.saveChat = saveChat;
         this.trimChatMemory = trimChatMemory;
         this.getBackgroundTasks = getBackgroundTasks;
@@ -680,7 +679,7 @@ export class CacheMemoryUI {
         this.style = this.doc.createElement('link');
         this.style.id = STYLE_ID;
         this.style.rel = 'stylesheet';
-        this.style.href = new URL('../style.css?v=1.27.51', import.meta.url).href;
+        this.style.href = new URL('../style.css?v=1.27.52', import.meta.url).href;
         this.doc.head.append(this.style);
         this.themeQuery = this.root.matchMedia?.('(prefers-color-scheme: dark)');
         const changeTheme = () => this.applyTheme();
@@ -2398,23 +2397,15 @@ export class CacheMemoryUI {
         const current = this.store.current(), settings = this.getSettings();
         const selected = normalizeCharacterTables(settings.characterTables);
         const known = projectActiveState(this.store.effectiveStore(this.getChat()));
-        const references = this.characterSourcePreview?.chatId === current.chatId ? this.characterSourcePreview.references : this.getCharacterReferences?.() ?? [];
-        const sourceKey = JSON.stringify(references.map(source => [source.id, referenceSignature(source)]));
-        if (this.characterStructuredCache?.key !== sourceKey) this.characterStructuredCache = {key:sourceKey, rows:structuredReferenceRows(references)};
-        const merged = new Map(this.characterStructuredCache.rows.map(row => [JSON.stringify([row.kind,row.entity,row.key]),row]));
-        for (const row of known) merged.set(JSON.stringify([row.kind,row.entity,row.key]),row);
-        const rows = [...merged.values()];
-        const help = this.element('p', 'cache-memory-sheet-help', '勾选后在本页显示并自动维护。主表只显示当前值，旧值在历史中查看。世界书与角色卡资料仅供查看，不重复注入；只保留必要的剧情变化。');
+        const rows = known;
+        const help = this.element('p', 'cache-memory-sheet-help', '勾选后在本页显示并自动维护。主表只显示当前值，旧值在历史中查看。只为已出场人物补充明确设定，未出场人物不列入。设定仅供查看，不重复注入；只保留必要的剧情变化。');
         const nav = this.element('nav','cache-memory-table-nav');
         for (const table of CHARACTER_TABLES) {
             const label = this.element('label','cache-memory-table-choice cache-memory-table-option');
             const check = this.element('input'); check.type='checkbox'; check.checked=selected[table.key]; check.dataset.characterTable=table.key;
             label.append(check,this.element('strong','',table.label),this.element('small','',String(rows.filter(row=>tableForRecord(row)===table.key).length))); nav.append(label);
         }
-        const tools=this.element('div','cache-memory-sheet-tools');
-        const read=this.element('button','menu_button',this.characterSourceReading?'正在本地读取…':'本地读取角色卡与世界书'); read.type='button';read.disabled=this.characterSourceReading||!this.readCharacterSources;
-        read.addEventListener('click',()=>void this.readCharacterSourcePreview(),{signal:this.controller.signal});tools.append(read);
-        root.append(help,nav,tools);
+        root.append(help,nav);
         for (const table of CHARACTER_TABLES.filter(table=>selected[table.key])) {
             const tableRows=rows.filter(row=>tableForRecord(row)===table.key);
             if (table.key==='characters') root.append(this.renderCharacterSheet(tableRows));
@@ -2429,40 +2420,6 @@ export class CacheMemoryUI {
         this.characterSourcePreview = null;
         this.characterStructuredCache = null;
         this.characterSourceReading = false;
-    }
-
-    async readCharacterSourcePreview() {
-        if (this.characterSourceReading) return;
-        const chatId = this.store.current().chatId;
-        this.characterSourceReading = true;
-        const controller = this.characterSourceController = new AbortController();
-        const check = () => {
-            if (this.destroyed || controller.signal.aborted || this.store.current().chatId !== chatId)
-                throw new Error('人物资料读取已取消，未保存');
-        };
-        this.renderManager();
-        try {
-            const result = await this.readCharacterSources(); check();
-            const references = [...new Map([...result.references, ...(this.getCharacterReferences?.() ?? [])].map(row => [row.id, row])).values()];
-            const preview = this.characterSourcePreview = { chatId, references, books: result.books,
-                rows: structuredReferenceRows(references), parsed: false };
-            this.renderManager();
-            if (!references.length) {
-                this.setStatus('warning', '没有读到当前绑定的世界书或角色资料。请检查绑定，绿灯条目也可在正常聊天触发后自动读取。');
-                return;
-            }
-            const extracted = await this.summarizer.extractCharacterProfiles(references, { signal: controller.signal, assertActive: check });
-            check();
-            if (this.characterSourcePreview !== preview) return;
-            preview.rows = extracted; preview.parsed = true;
-            const candidates = referenceCandidates(preview.rows, projectActiveState(this.store.effectiveStore(this.getChat())));
-            this.setStatus('success', `已读取 ${references.length} 条角色卡／世界书资料，已本地识别 ${preview.rows.length} 条资料。已更新本地查阅表，不消耗模型 token，也不注入世界书原有设定。`);
-        } catch (error) {
-            if (!controller.signal.aborted && this.store.current().chatId === chatId)
-                this.setStatus('error', `人物资料读取未完成：${error.message}。已读到的明确标签资料可在表格预览中核对，原记忆保留。`);
-        } finally {
-            if (this.characterSourceController === controller) { this.characterSourceReading = false; if (!this.destroyed) this.renderManager(); }
-        }
     }
 
     characterEvidenceFloor() {
@@ -2519,9 +2476,7 @@ export class CacheMemoryUI {
         const current = this.store.current(), known = projectActiveState(this.store.effectiveStore(this.getChat()));
         const preview = this.characterSourcePreview?.chatId === current.chatId ? this.characterSourcePreview : null;
         const references = preview?.references ?? this.getCharacterReferences?.() ?? [];
-        const sourceKey = JSON.stringify(references.map(source => [source.id, referenceSignature(source)]));
-        if (this.characterStructuredCache?.key !== sourceKey) this.characterStructuredCache = { key: sourceKey, rows: structuredReferenceRows(references) };
-        const candidates = referenceCandidates(preview?.rows ?? this.characterStructuredCache.rows, known);
+        const candidates = [];
         const profiles = tableRows.filter(row => row.kind === 'state' && (
             ['identity', 'profile', 'personality', 'preference', 'skill'].includes(row.category) || CHARACTER_COLUMNS.some(([, pattern]) => pattern.test(row.key))));
         const names = [...new Set([...profiles, ...candidates].map(row => row.entity))].filter(name => !entity || name === entity);
@@ -2533,7 +2488,7 @@ export class CacheMemoryUI {
         const heading = this.element('div');
         heading.append(this.element('h3', '', '人物资料表'), this.element('p', '', `${names.length} 位人物 · ${profiles.length} 条当前资料`));
         header.append(heading); root.append(header);
-        root.append(this.element('p', 'cache-memory-sheet-help', '点击任意单元格编辑。绿灯世界书随酒馆实际触发自动读取；本地读取不调用模型；未能可靠识别的字段留空，可直接编辑。世界书已有设定只显示，不注入。'));
+        root.append(this.element('p', 'cache-memory-sheet-help', '人物实际出场后，在本层原有摘要请求中匹配角色卡与已激活世界书，自动补充明确资料；未出场人物不填入。后续剧情变化优先，点击资料可手动修正。设定仅供查阅，不重复注入。'));
         const scroller = this.element('div', 'cache-memory-sheet-scroll');
         const table = this.element('table', 'cache-memory-sheet-table cache-memory-profile-table');
         table.setAttribute('aria-label', '可编辑人物资料表');
@@ -2566,7 +2521,7 @@ export class CacheMemoryUI {
         }
         table.append(head, body); scroller.append(table); root.append(scroller);
         if(names.length>40){const paging=this.element('div','cache-memory-sheet-tools');for(const [label,offset]of[['上一页',-1],['下一页',1]]){const button=this.element('button','menu_button',label);button.type='button';button.disabled=offset<0?profilePage===0:(profilePage+1)*40>=names.length;button.addEventListener('click',()=>{this.characterRecordPages.profiles=profilePage+offset;this.managerRenderKey=null;this.renderManager();},{signal:this.controller.signal});paging.append(button);}root.append(paging);}
-        if (!names.length) root.append(this.element('p', 'cache-memory-empty', '还没有人物资料。点击上方读取世界书与角色卡，或在下方手动添加；无需将世界书改成固定标签格式。'));
+        if (!names.length) root.append(this.element('p', 'cache-memory-empty', '还没有人物资料。人物实际出场并生成新楼层摘要后自动补充，也可在下方手动添加。'));
         const sources = this.element('details', 'cache-memory-sheet-sources');
         sources.append(this.element('summary', '', `查看读取来源 · ${references.length} 条${preview ? '（含绑定世界书未触发条目，仅预览）' : '（本次已激活）'}`));
         let sourceCount=0;

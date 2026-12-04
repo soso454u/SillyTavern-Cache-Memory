@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CharacterReferenceTracker, worldReferences, boundWorldNames, readBoundCharacterSources, parseReferenceChanges,
-    referenceCandidates, structuredReferenceRows } from '../src/character-sources.js';
+    referenceCandidates, structuredReferenceRows, appearingCharacterReferences } from '../src/character-sources.js';
 import { MemoryStore, createEmptyStore, memoryContentDigest } from '../src/memory-store.js';
 import { MemorySummarizer } from '../src/summarizer.js';
 import { normalizeSettings } from '../src/defaults.js';
@@ -24,7 +24,7 @@ function fixture() {
     const store = new MemoryStore({ getChatId: () => 'a', getMetadata: () => metadata, saveMetadata() {} });
     store.current().injectionSnapshot = { value: '冻结边界字节', blocks: [] };
     const apiClient = { complete: async request => { requests.push(request); return { content: request.userContent.startsWith('\n\n[CHARACTER_REFERENCES]')
-        ? JSON.stringify([field]) : `[SUMMARY]\n[Event]\n阿岚交还钥匙，随后离开城门。\n[Changes]\n${JSON.stringify([field])}` }; } };
+        ? JSON.stringify([field]) : `[SUMMARY]\n[Event]\n阿岚交还钥匙，随后离开城门。\n[Changes]\n${JSON.stringify([{...field,appeared:true,appearanceEvidence:'阿岚在城门交还钥匙。'}])}` }; } };
     const create = () => new MemorySummarizer({ store, getChat: () => chat, getSettings: () => settings, getCharacterReferences: () => references, apiClient });
     return { store, chat, settings, requests, summarizer: create(), create };
 }
@@ -81,14 +81,15 @@ test('world headings without an explicit person are never assigned to an unrelat
     assert.deepEqual(rows.map(row => row.entity), ['阿岚', '阿岚']); assert.ok(rows.every(row => row.evidenceOrigin === 'world-info'));
 });
 
-test('local source reading costs zero model requests and does not append world definitions to summaries', async () => {
+test('automatic profiles use the existing summary request and remain display-only', async () => {
     const f=fixture();
     const rows=await f.summarizer.extractCharacterProfiles(references);
     assert.equal(f.requests.length,0);assert.equal(rows.find(row=>row.key==='性别').value,'女');
     assert.ok(rows.every(row=>row.displayOnly));
     await f.summarizer.summarizeEntry(getAssistantMessages(f.chat)[0],{deferAggregates:true});
-    assert.equal(f.requests.length,1);assert.doesNotMatch(f.requests[0].userContent,/CHARACTER_REFERENCES/);
-    assert.equal(projectActiveState(f.store.current()).some(row=>row.evidenceOrigin==='world-info'),false);
+    assert.equal(f.requests.length,1);assert.match(f.requests[0].userContent,/CHARACTER_REFERENCES/);
+    assert.equal(projectActiveState(f.store.current()).find(row=>row.evidenceOrigin==='world-info').displayOnly,true);
+    assert.equal(projectActiveState(f.store.current(),Infinity,{forMemory:true}).length,0);
 });
 
 test('current activated world definitions are not backdated into historical backfill and disabled tables send no world references', async () => {
@@ -148,4 +149,53 @@ test('reference-only facts stay visible but never enter new or frozen memory pub
     const snapshot={value:'<CACHE_MEMORY>\n'+oldText+'\n</CACHE_MEMORY>',blocks:[{id:'tables:current',type:'table',text:oldText}]};
     const before=structuredClone(snapshot);const safe=referenceSafeSnapshot(snapshot,store);
     assert.doesNotMatch(safe.value,/十九岁/);assert.match(safe.value,/二十岁/);assert.deepEqual(snapshot,before);
+});
+
+
+test('appearance matching excludes unused world entries and rejects fabricated appearance evidence',()=>{
+    const unseen=worldReferences([{...entry,uid:3,key:['陆衡'],comment:'陆衡',content:'陆衡是一名男性守卫。'}]);
+    const story='阿岚在城门交还钥匙。';
+    const matched=appearingCharacterReferences([...references,...unseen],story);
+    assert.equal(matched.length,1);assert.deepEqual(matched[0].names,['阿岚']);
+    const row={...field,appeared:true,appearanceEvidence:story};
+    assert.equal(parseReferenceChanges(JSON.stringify([row]),matched,[],{story}).length,1);
+    for(const patch of [{appeared:false},{appearanceEvidence:'阿岚尚未出现'},{entity:'陆衡'},{appearanceEvidence:entry.content}])
+        assert.deepEqual(parseReferenceChanges(JSON.stringify([{...row,...patch}]),matched,[],{story}),[]);
+    assert.equal(appearingCharacterReferences([{...references[0],title:'Ann',names:['Ann']}],'Joanne arrives.').length,0);
+});
+
+test('automatic profile fills protect corrections and do not repeat the same definition on later turns',async()=>{
+    const f=fixture();await f.summarizer.summarizeEntry(getAssistantMessages(f.chat)[0],{deferAggregates:true});
+    f.store.editTrackedState({...field,value:'用户已确认值',sourceFloor:1},f.chat);
+    f.chat.push({mes:'阿岚走出城门。',gen_started:'g2'});
+    await f.summarizer.summarizeEntry(getAssistantMessages(f.chat)[1],{deferAggregates:true});
+    assert.equal(f.requests.length,2);assert.doesNotMatch(f.requests[1].userContent,/CHARACTER_REFERENCES/);
+    assert.equal(projectActiveState(f.store.current()).find(row=>row.key==='性别').value,'用户已确认值');
+});
+
+
+test('a generic character card can supply an appeared NPC while forged reference deltas cannot bypass appearance checks',async()=>{
+    const f=fixture();
+    f.summarizer.getCharacterReferences=()=>[{id:'card:scene',kind:'character-card',title:'城门故事',names:['城门故事'],text:entry.content}];
+    await f.summarizer.summarizeEntry(getAssistantMessages(f.chat)[0],{deferAggregates:true});
+    assert.match(f.requests[0].userContent,/CHARACTER_REFERENCES/);
+    const g=fixture();g.summarizer.apiClient={complete:async()=>({content:'[SUMMARY]\n[Event]\n阿岚在城门交还钥匙。\n[Changes]\n'+JSON.stringify([{...field,key:'身份',value:'不应保存',evidence:g.chat[0].mes,appeared:false}])})};
+    await g.summarizer.summarizeEntry(getAssistantMessages(g.chat)[0],{deferAggregates:true});
+    assert.deepEqual(projectActiveState(g.store.current()),[]);
+    const refs=appearingCharacterReferences(f.summarizer.getCharacterReferences(),f.chat[0].mes);
+    const rows=parseReferenceChanges(JSON.stringify([{...field,referenceId:'card:scene',appeared:true,appearanceEvidence:f.chat[0].mes}]),refs,[],{story:f.chat[0].mes});
+    assert.equal(rows.length,1);
+});
+
+
+test('an automatic profile yields to a later evidenced story change and retains the old value',async()=>{
+    const f=fixture();let turn=0;
+    f.summarizer.apiClient={complete:async()=>({content:'[SUMMARY]\n[Event]\n阿岚在城门。\n[Changes]\n'+JSON.stringify(++turn===1
+        ?[{...field,key:'年龄',value:'十九岁',evidence:entry.content,appeared:true,appearanceEvidence:f.chat[0].mes}]
+        :[{kind:'state',entity:'阿岚',key:'年龄',value:'二十岁',category:'identity',status:'active',lifetime:'permanent',confirmed:true,evidence:'阿岚的年龄现在是二十岁。'}])})};
+    await f.summarizer.summarizeEntry(getAssistantMessages(f.chat)[0],{deferAggregates:true});
+    f.chat.push({mes:'阿岚的年龄现在是二十岁。',gen_started:'g2'});
+    await f.summarizer.summarizeEntry(getAssistantMessages(f.chat)[1],{deferAggregates:true});
+    const row=projectActiveState(f.store.current()).find(row=>row.key==='年龄');
+    assert.equal(row.value,'二十岁');assert.equal(row.displayOnly,false);assert.equal(row.history[0].value,'十九岁');
 });

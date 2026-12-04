@@ -1,20 +1,20 @@
-import { selectedTableRecords } from './character-tables.js?v=1.27.51';
-import { structuredReferenceRows } from './character-sources.js?v=1.27.51';
-import { isOutputTruncated } from './api-client.js?v=1.27.51';
-import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.51';
-import { isRejectedSummary } from './response-quality.js?v=1.27.51';
-import { memoryGenerationSettings } from './defaults.js?v=1.27.51';
-import { generationPrompt } from './generation-prompts.js?v=1.27.51';
-import { chatInheritedThrough, getAssistantMessages, replacePromptVariables } from './utils.js?v=1.27.51';
-import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.51';
-import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.51';
-import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.51';
-import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata } from './story-metadata.js?v=1.27.51';
-import { summaryVersion, aggregateVersion, indexSummaries } from './memory-store.js?v=1.27.51';
-import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, isContinuityChange, stateId } from './active-state.js?v=1.27.51';
-import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.51';
-import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.51';
-import { getOpeningSource, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.51';
+import { selectedTableRecords } from './character-tables.js?v=1.27.52';
+import { structuredReferenceRows, referenceCandidates, appearingCharacterReferences, formatCharacterReferences, parseReferenceChanges, CHARACTER_REFERENCE_RULES, referenceSignature } from './character-sources.js?v=1.27.52';
+import { isOutputTruncated } from './api-client.js?v=1.27.52';
+import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.52';
+import { isRejectedSummary } from './response-quality.js?v=1.27.52';
+import { memoryGenerationSettings } from './defaults.js?v=1.27.52';
+import { generationPrompt } from './generation-prompts.js?v=1.27.52';
+import { chatInheritedThrough, getAssistantMessages, replacePromptVariables } from './utils.js?v=1.27.52';
+import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.52';
+import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.52';
+import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.52';
+import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata } from './story-metadata.js?v=1.27.52';
+import { summaryVersion, aggregateVersion, indexSummaries } from './memory-store.js?v=1.27.52';
+import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, isContinuityChange, stateId } from './active-state.js?v=1.27.52';
+import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.52';
+import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.52';
+import { getOpeningSource, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.52';
 
 function findSummaryEntry(chat, messageId, messageIndex) {
     const entry = getSummaryEntryAt(chat, messageIndex);
@@ -426,7 +426,7 @@ export class MemorySummarizer {
         const revision = this.contextRevision;
         const targetVersions = () => JSON.stringify(this.store.summaryCandidates(entry).map(([id, item]) => [id, summaryVersion(item)]).sort());
         const expectedTargets = targetVersions();
-        let responseKey, stateInput;
+        let responseKey, stateInput, profileInput;
         const assertContext = () => {
             if (this.store.current().chatId !== chatId || revision !== this.contextRevision) throw chatChangedError('摘要');
             if (signal?.aborted) throw Object.assign(new Error('请求已取消'), { code: 'REQUEST_ABORTED' });
@@ -437,12 +437,14 @@ export class MemorySummarizer {
             }
             if (stateInput !== undefined && trackedContext(generationTrackedRows(projectActiveState(this.generationStore(), entry.floor - 1, { forMemory: true }), settings)) !== stateInput)
                 throw Object.assign(new Error('请求期间既有状态已变化，请重新生成本层'), { code: 'SOURCE_CHANGED' });
+            if (profileInput !== undefined && JSON.stringify(projectActiveState(this.generationStore(),entry.floor-1)) !== profileInput)
+                throw Object.assign(new Error('请求期间人物资料已变化，请重新生成本层'), { code: 'SOURCE_CHANGED' });
             if (targetVersions() !== expectedTargets) throw Object.assign(new Error('另一窗口或设备已更新本层记忆，未覆盖较新摘要'), { code: 'SOURCE_CHANGED' });
         };
         this.onStatus('busy', `正在总结第 ${displayFloor(this.getChat(), entry.floor)} 层`, undefined, messageIndex);
         try {
             assertContext();
-            const systemPrompt = replacePromptVariables(generationPrompt(settings, 'summary'), {
+            let systemPrompt = replacePromptVariables(generationPrompt(settings, 'summary'), {
                 maxLength: settings.summaryMaxLength,
                 floor: entry.floor,
             });
@@ -465,13 +467,25 @@ export class MemorySummarizer {
             const generationStore = this.generationStore();
             const known = trackChanges ? projectActiveState(generationStore, entry.floor - 1, { forMemory: true }) : [];
             stateInput = trackChanges ? trackedContext(generationTrackedRows(known, settings)) : undefined;
+            const profiles=projectActiveState(generationStore,entry.floor-1);
+            const canReadProfiles=trackChanges&&settings.activeStateEnabled&&settings.characterTables?.characters!==false
+                && ['advanced','ensemble'].includes(generationStore.summaryMode)
+                && entry.messageId===getAssistantMessages(this.getChat()).at(-1)?.messageId;
+            const consulted=new Set(Object.values(generationStore.summaries).filter(row=>row.floor<entry.floor&&!isRejectedSummary(row)).flatMap(row=>row.characterReferenceSources??[]));
+            const referenceKey=source=>`${referenceSignature(source)}:${source.names.join('|')}`;
+            const references=canReadProfiles?appearingCharacterReferences(this.getCharacterReferences(),summarySource.text)
+                .filter(source=>!source.names.length||!consulted.has(referenceKey(source))):[];
+            if(references.length)profileInput=JSON.stringify(profiles);
+            if(references.length)systemPrompt+=CHARACTER_REFERENCE_RULES+'\n设定字段只用于人物表，禁止抄入 Event、State、KEEP 或其他剧情摘要段落。';
             const request = {
                 systemPrompt,
                 userContent: summarySourceWithMetadata(summarySource.text, sourceMetadata)
                     + formatSummaryUserSource(userSource)
                     + (timeJump ? '\n\n[TIME_JUMP]\n先核对本轮明确给出的年龄、语言能力、居住及照护变化，再总结当前场景。' : '')
                     + priorNormalContext(generationStore, settings, entry.floor)
-                    + (stateInput ?? ''),
+                    + (stateInput ?? '')
+                    + formatCharacterReferences(references)
+                    + (references.length ? '\n\n[EXISTING_CHARACTER_PROFILES]\n'+JSON.stringify(profiles.filter(row=>references.some(source=>!source.names.length||source.names.includes(row.entity))).slice(0,96).map(({entity,key,value})=>({entity,key,value}))) : ''),
                 maxTokens: settings.summaryMaxTokens,
                 signal,
             };
@@ -512,9 +526,18 @@ export class MemorySummarizer {
                 status: 'frozen',
             };
             if (trackChanges && (settings.activeStateEnabled || parsed.changes)) {
-                const changes = generationTrackedRows(parseStateChanges(parsed.changes, [summarySource.text, ...userSource.messages.map(message => message.text)], known, { advanced, corrections }), settings);
+                let storyChanges='';
+                try { const rows=JSON.parse(String(parsed.changes??'').replace(/^\s*```(?:json)?\s*|\s*```\s*$/gu,'')); if(Array.isArray(rows))storyChanges=JSON.stringify(rows.filter(row=>!row?.referenceId)); } catch { /* Invalid deltas remain rejected by the existing parser. */ }
+                const changes = generationTrackedRows(parseStateChanges(storyChanges, [summarySource.text, ...userSource.messages.map(message => message.text)], known, { advanced, corrections }), settings);
                 const selected = selectNormalChanges(changes, known);
                 if (settings.activeStateEnabled || selected.length) record.stateChanges = selected;
+            }
+            if(references.length){
+                const fromReferences=referenceCandidates(parseReferenceChanges(parsed.changes,references,profiles,{story:summarySource.text}),profiles)
+                    .filter(row=>!row.sourceConflict).map(row=>({...row,displayOnly:true}));
+                const storyIds=new Set((record.stateChanges??[]).map(row=>row.id));
+                record.stateChanges=[...(record.stateChanges??[]),...fromReferences.filter(row=>!storyIds.has(row.id))];
+                record.characterReferenceSources=references.filter(source=>fromReferences.some(row=>row.referenceId===source.id)).map(referenceKey);
             }
             // A manual story rewrite of the same source must not erase table
             // data when tables are disabled, unselected, or unchanged. A changed
