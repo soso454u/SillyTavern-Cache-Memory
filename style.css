@@ -735,30 +735,26 @@ body.cache-memory-config-open { overflow: hidden; }
 .cache-memory-record-table .cache-memory-record-detail { padding-top: 0; }
 .cache-memory-record-table span.cache-memory-sheet-cell { cursor: text; }
 @media (max-width: 600px) {
-    .cache-memory-profile-table thead { display: none; }
-    .cache-memory-profile-table tbody, .cache-memory-profile-table tr { display: block; }
-    .cache-memory-profile-table tbody th:first-child { display: block; position: static; width: auto; }
-    .cache-memory-profile-table tbody th small { display: none; }
-    .cache-memory-profile-table td { display: grid; grid-template-columns: 4.5em minmax(0, 1fr); border-right: 0; }
-    .cache-memory-profile-table td::before { content: attr(data-label); padding: 7px 8px; color: var(--cm-muted); }
-    .cache-memory-profile-table td > .cache-memory-sheet-cell { grid-column: 2; }
     .cache-memory-record-table th:first-child { width: 24%; }
     .cache-memory-record-table th:last-child { width: 23%; }
     .cache-memory-record-groups { padding-inline: 8px; }
 }
 
-/* Table memory: compact readable rows, with details kept inside each person. */
-.cache-memory-tracker-help { margin: 10px 0 16px; color: var(--cm-muted); font-size: 12px; line-height: 1.6; }
-.cache-memory-roster-table th:first-child { position: static; width: 18%; }
-.cache-memory-roster-table th:nth-child(2) { width: 18%; }
-.cache-memory-roster-table td { padding: 9px 10px; }
-.cache-memory-roster-table td p { margin: 0 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.cache-memory-roster-table td:nth-child(2) { color: var(--cm-muted); font-size: 11px; }
-.cache-memory-person-detail > summary { cursor: pointer; color: var(--cm-teal-dark); font-size: 11px; }
-.cache-memory-person-detail .cache-memory-character-sheet { margin-top: 10px; }
-.cache-memory-character-tables > .cache-memory-table-controls { padding: 8px 0; }
+/* Fixed field grids stay visible on both desktop and narrow screens. */
+.cache-memory-tracker-help { margin: 8px 0 12px; color: var(--cm-muted); font-size: 12px; line-height: 1.6; }
+.cache-memory-character-tables > .cache-memory-character-sheet { border-radius: 6px; margin-bottom: 14px; }
+.cache-memory-character-tables .cache-memory-sheet-header { padding: 12px 12px 8px; gap: 8px; }
+.cache-memory-character-tables .cache-memory-sheet-header h3 { font-size: 14px; }
+.cache-memory-character-tables .cache-memory-sheet-help { padding: 0 12px 10px; font-size: 11px; }
+.cache-memory-profile-table th:first-child { position: static; width: 11%; }
+.cache-memory-profile-table th:nth-child(2), .cache-memory-profile-table th:nth-child(3) { width: 7%; }
+.cache-memory-profile-table .cache-memory-sheet-cell > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.cache-memory-record-table th:first-child { width: 14%; }
+.cache-memory-record-table th:nth-child(2) { width: 20%; }
+.cache-memory-record-table th:last-child { width: 17%; }
+.cache-memory-character-tables .cache-memory-sheet-sources { padding: 9px 12px; font-size: 12px; }
 @media (max-width: 600px) {
-    .cache-memory-roster-table th:first-child { width: 20%; }
-    .cache-memory-roster-table th:nth-child(2) { width: 20%; }
-    .cache-memory-roster-table td { padding: 7px 6px; }
+    .cache-memory-profile-table { font-size: 11px; }
+    .cache-memory-profile-table thead th, .cache-memory-profile-table tbody th, .cache-memory-profile-table .cache-memory-sheet-cell { padding: 6px 3px; }
+    .cache-memory-profile-table tbody th small { font-size: 9px; }
 }

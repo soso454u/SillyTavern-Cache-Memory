@@ -23,6 +23,9 @@ const descendants = node => [node, ...node.children.flatMap(descendants)];
 test('all tracking tables stay visible when individual automatic recording is paused', () => {
     const data=createEmptyStore('a'),settings=normalizeSettings({characterTables:{characters:true,relationships:true,knowledge:true,tasks:true}});
     const changes=[{kind:'state',entity:'医师',key:'身份',value:'旧城医师',category:'identity'},
+        {kind:'state',entity:'医师',key:'性别',value:'女',category:'identity'},
+        {kind:'state',entity:'医师',key:'年龄',value:'二十岁',category:'identity'},
+        {kind:'state',entity:'门口守卫',key:'最近出场',value:'本轮出场',category:'appearance',displayOnly:true},
         {kind:'state',entity:'帕子',key:'归属',value:'药箱中',category:'item'},
         {kind:'state',entity:'医师',key:'与守卫',value:'姐弟',category:'relationship'},
         {kind:'state',entity:'守卫',key:'密道',value:'尚不知道',category:'knowledge'},
@@ -34,7 +37,12 @@ test('all tracking tables stay visible when individual automatic recording is pa
     assert.equal(descendants(root).filter(node=>node.dataset.recordTable).length,3);
     assert.equal(descendants(root).filter(node=>node.dataset.viewCharacterTable).length,0);
     assert.match(contents(root),/正在护送村民/);assert.match(contents(root),/尚不知道/);assert.match(contents(root),/姐弟/);
-    assert.doesNotMatch(contents(root),/帕子/);assert.match(contents(root),/自动记录/);assert.deepEqual(data,before);
+    assert.doesNotMatch(contents(root),/帕子/);
+    const headings=descendants(root).filter(node=>node.tag==='th').map(node=>node.textContent);
+    for(const field of ['人物','性别','年龄','身份','外貌','性格','能力'])assert.ok(headings.includes(field));
+    assert.ok(descendants(root).some(node=>node.dataset.profileCell==='医师:性别'&&contents(node).includes('女')));
+    assert.ok(descendants(root).some(node=>node.dataset.profileCell==='医师:年龄'&&contents(node).includes('二十岁')));
+    assert.ok(descendants(root).some(node=>node.dataset.profileCell==='门口守卫:性别'));assert.match(contents(root),/自动记录/);assert.deepEqual(data,before);
     settings.characterTables.tasks=false;
     assert.equal(descendants(ui.renderCharacterTablesPage()).some(node=>node.dataset.recordTable==='tasks'),true);
     assert.deepEqual(data,before);

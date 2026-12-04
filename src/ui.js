@@ -1,21 +1,21 @@
-import { CHARACTER_TABLES, CHARACTER_COLUMNS, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.53';
-import { referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.53';
-import { applyUITheme } from './ui-theme.js?v=1.27.53';
-import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.53';
-import { generationPrompt } from './generation-prompts.js?v=1.27.53';
-import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.53';
-import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.53';
-import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.53';
-import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.53';
-import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.53';
-import { collectKeepItems, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.53';
-import { buildStructuredSummary } from './summary-format.js?v=1.27.53';
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.53';
-import { parseFloorSummary } from './summarizer.js?v=1.27.53';
-import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.53';
+import { CHARACTER_TABLES, CHARACTER_COLUMNS, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.54';
+import { referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.54';
+import { applyUITheme } from './ui-theme.js?v=1.27.54';
+import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.54';
+import { generationPrompt } from './generation-prompts.js?v=1.27.54';
+import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.54';
+import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.54';
+import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.54';
+import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.54';
+import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.54';
+import { collectKeepItems, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.54';
+import { buildStructuredSummary } from './summary-format.js?v=1.27.54';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.54';
+import { parseFloorSummary } from './summarizer.js?v=1.27.54';
+import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.54';
 
-import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, currentSummaryHealth, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.53';
-import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.53';
+import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, currentSummaryHealth, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.54';
+import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.54';
 
 const STYLE_ID = 'cache-memory-parent-style';
 const OWNER_KEY = '__cacheMemoryUIOwner';
@@ -679,7 +679,7 @@ export class CacheMemoryUI {
         this.style = this.doc.createElement('link');
         this.style.id = STYLE_ID;
         this.style.rel = 'stylesheet';
-        this.style.href = new URL('../style.css?v=1.27.53', import.meta.url).href;
+        this.style.href = new URL('../style.css?v=1.27.54', import.meta.url).href;
         this.doc.head.append(this.style);
         this.themeQuery = this.root.matchMedia?.('(prefers-color-scheme: dark)');
         const changeTheme = () => this.applyTheme();
@@ -1174,8 +1174,11 @@ export class CacheMemoryUI {
             }
             const tableToggle = event.target.closest('[data-character-table]');
             if (tableToggle) {
-                const characterTables = { ...normalizeCharacterTables(this.getSettings().characterTables), [tableToggle.dataset.characterTable]: tableToggle.checked };
-                this.updateSettings({ characterTables }); this.markSettingsDirty(); this.renderManager();
+                const prior=characterTablesEnabled(this.store.current(),this.getSettings())?normalizeCharacterTables(this.getSettings().characterTables):Object.fromEntries(CHARACTER_TABLES.map(table=>[table.key,false]));
+                const characterTables = { ...prior, [tableToggle.dataset.characterTable]: tableToggle.checked };
+                const enabled=Object.values(characterTables).some(Boolean);
+                this.updateSettings({ characterTables, ...(enabled?{activeStateEnabled:true}:{}) });
+                this.store.setSummaryMode(enabled?'advanced':'normal'); this.markSettingsDirty(); this.renderManager();
                 this.manager?.querySelector(`[data-character-table="${tableToggle.dataset.characterTable}"]`)?.focus({ preventScroll: true });
                 return;
             }
@@ -2399,49 +2402,21 @@ export class CacheMemoryUI {
         const rows = known;
         const toolbar=this.element('div','cache-memory-table-controls');
         const master=this.element('label','cache-memory-table-option');
-        const toggle=this.element('input');toggle.type='checkbox';toggle.dataset.roleTablesToggle='';toggle.checked=['advanced','ensemble'].includes(current.summaryMode);
+        const toggle=this.element('input');toggle.type='checkbox';toggle.dataset.roleTablesToggle='';toggle.checked=characterTablesEnabled(current,settings)&&Object.values(selected).some(Boolean);
         master.append(toggle,this.element('strong','','自动维护表格记忆'));toolbar.append(master);
-        toolbar.append(this.element('small','','关闭自动记录仍可查阅；重新开启总开关会启用四类表，可分别暂停。'));root.append(toolbar);
+        toolbar.append(this.element('small','','总开关统一启停四类自动记录；关闭后已有表格仍可查看。'));root.append(toolbar);
         const nav = this.element('nav','cache-memory-table-nav');
         for (const table of CHARACTER_TABLES) {
             const label = this.element('label','cache-memory-table-choice cache-memory-table-option');
-            const check = this.element('input'); check.type='checkbox'; check.checked=selected[table.key]; check.dataset.characterTable=table.key;check.title='控制后续自动记录；关闭后已有内容仍可查看';
-            label.append(check,this.element('strong','',table.label),this.element('small','',`${rows.filter(row=>tableForRecord(row)===table.key&&row.category!=='appearance').length} 条 · ${selected[table.key]?'自动记录':'已暂停'}`)); nav.append(label);
+            const check = this.element('input'); check.type='checkbox'; check.checked=toggle.checked&&selected[table.key]; check.dataset.characterTable=table.key;check.title='控制后续自动记录；关闭后已有内容仍可查看';
+            label.append(check,this.element('strong','',table.label),this.element('small','',`${rows.filter(row=>tableForRecord(row)===table.key&&row.category!=='appearance').length} 条 · ${toggle.checked&&selected[table.key]?'自动记录':'已暂停'}`)); nav.append(label);
         }
         root.append(nav,this.element('p','cache-memory-tracker-help','表格随剧情更新，NPC 也可登记出场。下方始终可查看已有记录；出场信息和普通资料仅供查阅，必要变化按原边界去重注入。'));
-        root.append(this.renderCharacterTracker(rows.filter(row=>tableForRecord(row)==='characters')));
-        const profiles=this.element('details','cache-memory-sheet-sources');profiles.append(this.element('summary','','人物完整资料与旧值历史'));
-        let loaded=false;profiles.addEventListener('toggle',()=>{if(profiles.open&&!loaded){loaded=true;profiles.append(this.renderCharacterSheet(rows.filter(row=>tableForRecord(row)==='characters')),this.renderRecordSheet(CHARACTER_TABLES[0],rows.filter(row=>tableForRecord(row)==='characters'&&row.category!=='appearance')));}},{signal:this.controller.signal});root.append(profiles);
+        root.append(this.renderCharacterSheet(rows.filter(row=>tableForRecord(row)==='characters')));
+        const profiles=this.element('details','cache-memory-sheet-sources');profiles.append(this.element('summary','','其他人物资料与旧值历史'));
+        let loaded=false;profiles.addEventListener('toggle',()=>{if(profiles.open&&!loaded){loaded=true;profiles.append(this.renderRecordSheet(CHARACTER_TABLES[0],rows.filter(row=>tableForRecord(row)==='characters'&&row.category!=='appearance')));}},{signal:this.controller.signal});root.append(profiles);
         for(const table of CHARACTER_TABLES.slice(1))root.append(this.renderRecordSheet(table,rows.filter(row=>tableForRecord(row)===table.key)));
 
-        return root;
-    }
-
-    renderCharacterTracker(rows) {
-        const root=this.element('section','cache-memory-character-sheet cache-memory-tracker');
-        const groups=new Map();
-        for(const row of rows){if(row.needsReview||!(['appearance','identity','profile','personality','preference','skill','staffing'].includes(row.category)||CHARACTER_COLUMNS.some(([,pattern])=>pattern.test(row.key))))continue;if(!groups.has(row.entity))groups.set(row.entity,[]);groups.get(row.entity).push(row);}
-        const people=[...groups].map(([name,records])=>({name,records,appearance:records.find(row=>row.category==='appearance'),floor:Math.max(...records.map(row=>row.sourceFloor||0))}))
-            .sort((a,b)=>(b.appearance?.sourceFloor??b.floor)-(a.appearance?.sourceFloor??a.floor)||a.name.localeCompare(b.name));
-        const latest=getSummaryEntries(this.getChat()).at(-1)?.floor??Math.max(0,...people.map(person=>person.floor));
-        const render=items=>{
-            const scroll=this.element('div','cache-memory-sheet-scroll'),table=this.element('table','cache-memory-sheet-table cache-memory-roster-table');table.setAttribute('aria-label','人物出场与近况追踪表');
-            const head=this.element('thead'),titles=this.element('tr');for(const title of ['人物','最近出场','近况与已知资料'])titles.append(this.element('th','',title));head.append(titles);const body=this.element('tbody');
-            for(const person of items){const tr=this.element('tr'),name=this.element('td'),floor=this.element('td'),info=this.element('td');name.append(this.element('strong','',person.name));
-                floor.append(this.element('span','',person.appearance?`第 ${this.shownFloor(person.appearance.sourceFloor)} 层`:'尚无出场登记'));
-                const facts=person.records.filter(row=>row.category!=='appearance');
-                const preview=facts.slice().sort((a,b)=>(b.sourceFloor||0)-(a.sourceFloor||0)).slice(0,2).map(row=>`${row.key}：${row.value}`).join('；');
-                info.append(this.element('p','',preview||'已登记出场，暂无更多资料。'));
-                const details=this.element('details','cache-memory-person-detail');details.append(this.element('summary','',`查看 / 编辑${facts.length?' · '+facts.length+' 条资料':''}`));let loaded=false;
-                details.addEventListener('toggle',()=>{if(details.open&&!loaded){loaded=true;if(facts.length){details.append(this.renderRecordSheet(CHARACTER_TABLES[0],facts,person.name));return;}const add=this.element('button','menu_button','补充人物资料');add.type='button';add.addEventListener('click',()=>void this.editTableRecord(CHARACTER_TABLES[0],{entity:person.name}),{signal:this.controller.signal});details.append(add);}},{signal:this.controller.signal});info.append(details);tr.append(name,floor,info);body.append(tr);
-            }
-            table.append(head,body);scroll.append(table);return scroll;
-        };
-        const recent=people.filter(person=>person.appearance&&person.appearance.sourceFloor>latest-5),older=people.filter(person=>!recent.includes(person));
-        const header=this.element('div','cache-memory-sheet-header');header.append(this.element('h3','',`人物追踪 · ${people.length} 人`),this.element('small','','最近五轮出场的人物优先'));root.append(header);
-        if(recent.length)root.append(render(recent));
-        if(older.length){const history=this.element('details','cache-memory-sheet-sources');history.open=!recent.length;history.append(this.element('summary','',`全部其他人物 · ${older.length} 人`));let count=0;const list=this.element('div');const more=this.element('button','menu_button','加载更多人物');more.type='button';const load=()=>{list.append(render(older.slice(count,count+40)));count+=40;more.hidden=count>=older.length;};more.addEventListener('click',load,{signal:this.controller.signal});history.append(list,more);let loaded=false;const initial=()=>{if(history.open&&!loaded){loaded=true;load();}};history.addEventListener('toggle',initial,{signal:this.controller.signal});initial();root.append(history);}
-        if(!people.length)root.append(this.element('p','cache-memory-empty','暂无人物记录。开启自动维护后，实际出场的人物与 NPC 会随新楼层摘要登记；没有新资料也会保留出场记录。'));
         return root;
     }
 
@@ -2503,22 +2478,21 @@ export class CacheMemoryUI {
     }
 
     renderCharacterSheet(tableRows, entity = '') {
-        const current = this.store.current(), known = projectActiveState(this.store.effectiveStore(this.getChat()));
-        const preview = this.characterSourcePreview?.chatId === current.chatId ? this.characterSourcePreview : null;
-        const references = preview?.references ?? this.getCharacterReferences?.() ?? [];
-        const candidates = [];
-        const profiles = tableRows.filter(row => row.kind === 'state' && (
+        const references = this.getCharacterReferences?.() ?? [];
+        const profiles = tableRows.filter(row => row.kind === 'state' && !row.needsReview && (
             ['identity', 'profile', 'personality', 'preference', 'skill'].includes(row.category) || CHARACTER_COLUMNS.some(([, pattern]) => pattern.test(row.key))));
-        const names = [...new Set([...profiles, ...candidates].map(row => row.entity))].filter(name => !entity || name === entity);
-        const grouped = new Map(names.map(name => [name, { saved: [], pending: [] }]));
-        for (const row of profiles) grouped.get(row.entity)?.saved.push(row);
-        for (const row of candidates) grouped.get(row.entity)?.pending.push(row);
+        const appearances = new Map(tableRows.filter(row=>row.category==='appearance'&&!row.needsReview).map(row=>[row.entity,row]));
+        const names = [...new Set([...profiles.map(row=>row.entity), ...appearances.keys()])].filter(name => !entity || name === entity)
+            .sort((a,b)=>(appearances.get(b)?.sourceFloor??0)-(appearances.get(a)?.sourceFloor??0)||a.localeCompare(b));
+        const grouped = new Map(names.map(name => [name, profiles.filter(row=>row.entity===name)]));
         const root = this.element('section', 'cache-memory-character-sheet');
         const header = this.element('div', 'cache-memory-sheet-header');
         const heading = this.element('div');
-        heading.append(this.element('h3', '', '人物资料表'), this.element('p', '', `${names.length} 位人物 · ${profiles.length} 条当前资料`));
-        header.append(heading); root.append(header);
-        root.append(this.element('p', 'cache-memory-sheet-help', '人物实际出场后，在本层原有摘要请求中匹配角色卡与已激活世界书，自动补充明确资料；未出场人物不填入。后续剧情变化优先，点击资料可手动修正。设定仅供查阅，不重复注入。'));
+        heading.append(this.element('h3', '', '人物档案'), this.element('p', '', `${names.length} 人 · 点击单元格编辑`));
+        const add=this.element('button','menu_button','添加人物');add.type='button';
+        add.addEventListener('click',()=>void this.editTableRecord(CHARACTER_TABLES[0],{key:'身份'}),{signal:this.controller.signal});
+        header.append(heading,add); root.append(header);
+        root.append(this.element('p', 'cache-memory-sheet-help', '— 表示暂无资料。最近出场人物优先；姓名下方显示已登记的最近出场楼层。'));
         const scroller = this.element('div', 'cache-memory-sheet-scroll');
         const table = this.element('table', 'cache-memory-sheet-table cache-memory-profile-table');
         table.setAttribute('aria-label', '可编辑人物资料表');
@@ -2529,20 +2503,18 @@ export class CacheMemoryUI {
         const profilePage=Math.min(this.characterRecordPages.profiles||0,Math.max(0,Math.ceil(names.length/40)-1));
         for (const name of names.slice(profilePage*40,profilePage*40+40)) {
             const row = this.element('tr'), owner = this.element('th'); owner.setAttribute('scope', 'row');
-            owner.append(this.element('strong', '', name), this.element('small', '', '人物档案')); row.append(owner);
+            owner.append(this.element('strong', '', name));
+            if(appearances.has(name))owner.append(this.element('small','',`第 ${this.shownFloor(appearances.get(name).sourceFloor)} 层出场`)); row.append(owner);
             for (const [label, pattern] of CHARACTER_COLUMNS) {
                 const cell = this.element('td'); cell.dataset.label = label;
-                const saved = grouped.get(name).saved.filter(item => pattern.test(item.key) && isTrackedActive(item));
-                const pending = grouped.get(name).pending.filter(item => pattern.test(item.key));
-                for (const item of saved.length ? saved : pending.length ? pending : [null]) {
-                    const button = this.element('button', `cache-memory-sheet-cell${item ? '' : ' is-empty'}${!saved.length && item ? ' is-candidate' : ''}`); button.type = 'button';
+                const saved = grouped.get(name).filter(item => pattern.test(item.key) && isTrackedActive(item));
+                for (const item of saved.length ? saved : [null]) {
+                    const button = this.element('button', `cache-memory-sheet-cell${item ? '' : ' is-empty'}`); button.type = 'button';
                     button.dataset.profileCell = `${name}:${item?.key ?? label}`;
                     button.setAttribute('aria-label', `编辑 ${name} 的 ${item?.key ?? label}`);
-                    button.append(this.element('span', '', item?.value || '未记录 / 未知'), this.element('small', '', saved.length
-                        ? item.needsReview ? '待核对 · 点击编辑' : item.displayOnly ? `${item.referenceLabel || '设定资料'} · 仅展示` : `已保存 · ${item.referenceLabel || '聊天记忆'}`
-                        : item?.sourceConflict ? '来源冲突 · 点击核对' : item ? `待保存 · ${item.referenceLabel || '设定资料'}` : '＋ 点击补充'));
-                    if (item) button.title = [item.referenceLabel, item.evidence].filter(Boolean).join('\n');
-                    button.addEventListener('click', () => void this.editCharacterCell(name, item?.key ?? label, saved.length ? item : null, saved.length ? null : item), { signal: this.controller.signal });
+                    button.append(this.element('span', '', item?.value || '—'));
+                    button.title = item ? [item.value,item.referenceLabel,item.evidence].filter(Boolean).join('\n') : `补充 ${name} 的${label}`;
+                    button.addEventListener('click', () => void this.editCharacterCell(name, item?.key ?? label, saved.length ? item : null, null), { signal: this.controller.signal });
                     cell.append(button);
                 }
                 row.append(cell);
@@ -2553,7 +2525,7 @@ export class CacheMemoryUI {
         if(names.length>40){const paging=this.element('div','cache-memory-sheet-tools');for(const [label,offset]of[['上一页',-1],['下一页',1]]){const button=this.element('button','menu_button',label);button.type='button';button.disabled=offset<0?profilePage===0:(profilePage+1)*40>=names.length;button.addEventListener('click',()=>{this.characterRecordPages.profiles=profilePage+offset;this.managerRenderKey=null;this.renderManager();},{signal:this.controller.signal});paging.append(button);}root.append(paging);}
         if (!names.length) root.append(this.element('p', 'cache-memory-empty', '还没有人物资料。人物实际出场并生成新楼层摘要后自动补充，也可在下方手动添加。'));
         const sources = this.element('details', 'cache-memory-sheet-sources');
-        sources.append(this.element('summary', '', `查看读取来源 · ${references.length} 条${preview ? '（含绑定世界书未触发条目，仅预览）' : '（本次已激活）'}`));
+        sources.append(this.element('summary', '', `查看读取来源 · ${references.length} 条（本次已激活）`));
         let sourceCount=0;
         const appendSources=()=>{ for (const source of references.slice(sourceCount,sourceCount+40)) {
             const entry = this.element('details'); entry.append(this.element('summary', '', source.label));
@@ -2591,7 +2563,7 @@ export class CacheMemoryUI {
         const add=this.element('button','menu_button','添加记录');add.type='button';add.addEventListener('click',()=>void this.editTableRecord(table,entity?{entity}:{}),{signal:this.controller.signal});header.append(add);root.append(header);
         const render=(items,historical=false)=>{
             const scroll=this.element('div','cache-memory-sheet-scroll'),grid=this.element('table','cache-memory-sheet-table cache-memory-record-table'),head=this.element('thead'),titles=this.element('tr'),body=this.element('tbody');
-            for(const label of ['资料','当前值 / 历史结果','来源'])titles.append(this.element('th','',label));head.append(titles);
+            for(const label of ['主体','资料 / 事项','当前值 / 进展','来源 / 状态'])titles.append(this.element('th','',label));head.append(titles);
             for(const item of items){
                 const row=this.element('tr'),name=this.element('td'),value=this.element('td'),source=this.element('td');
                 const cell=(text,field)=>{const el=this.element(historical?'span':'button','cache-memory-sheet-cell',text||'—');if(!historical){el.type='button';el.dataset.recordCell=`${table.key}:${item.id}:${field||'all'}`;el.addEventListener('click',()=>void this.editTableRecord(table,item,field),{signal:this.controller.signal});}return el;};
@@ -2602,23 +2574,13 @@ export class CacheMemoryUI {
                 const origin=item.displayOnly||['world-info','character-card'].includes(item.evidenceOrigin)?`${item.referenceLabel||'设定资料'} · 仅展示`:`第 ${this.shownFloor(item.sourceFloor??0)} 层`;
                 const status=item.kind==='thread'&&item.status==='active'?'进行中':trackedStatusLabel(item.status);
                 source.append(this.element('small','',`${origin} · ${status}`));source.title=item.evidence||'';
-                row.append(name,value,source);body.append(row);
+                const owner=this.element('td');owner.append(cell(item.entity,'entity'));row.append(owner,name,value,source);body.append(row);
             }
             grid.append(head,body);scroll.append(grid);return scroll;
         };
-        const renderGroups=(items,historical=false)=>{
-            const container=this.element('div','cache-memory-record-groups'),groups=new Map();
-            for(const item of items){const name=item.entity||'未指定主体';if(!groups.has(name))groups.set(name,[]);groups.get(name).push(item);}
-            for(const [name,records] of groups){const group=this.element('details','cache-memory-record-group');group.open=groups.size===1||container.childElementCount===0;
-                group.append(this.element('summary','',`${name} · ${historical?'旧值历史':'当前记录'} · ${records.length} 条`));
-                let loaded=false;const load=()=>{if(group.open&&!loaded){loaded=true;group.append(render(records,historical));}};
-                group.addEventListener('toggle',load,{signal:this.controller.signal});load();container.append(group);
-            }
-            return container;
-        };
         // Render only one bounded page; previous values are created on demand.
         this.characterRecordPages??={};const page=Math.min(this.characterRecordPages[table.key]||0,Math.max(0,Math.ceil(rows.length/40)-1));
-        root.append(renderGroups(rows.slice(page*40,page*40+40)));
+        root.append(render(rows.slice(page*40,page*40+40)));
         if(!rows.length)root.append(this.element('p','cache-memory-empty','暂无记录；启用后随明确的新剧情自动填表，也可手动添加。'));
         if(rows.length>40){const pager=this.element('div','cache-memory-sheet-tools');for(const [label,offset]of[['上一页',-1],['下一页',1]]){const button=this.element('button','menu_button',label);button.type='button';button.disabled=offset<0?page===0:(page+1)*40>=rows.length;button.addEventListener('click',()=>{this.characterRecordPages[table.key]=page+offset;this.managerRenderKey=null;this.renderManager();},{signal:this.controller.signal});pager.append(button);}pager.append(this.element('small','',`${page+1} / ${Math.ceil(rows.length/40)}`));root.append(pager);}
         const history=this.element('details','cache-memory-sheet-sources');
@@ -2627,7 +2589,7 @@ export class CacheMemoryUI {
         history.addEventListener('toggle',()=>{if(history.open&&!loaded){loaded=true;const old=rows.flatMap(row=>(row.history??[]).map(prior=>({...row,...prior,history:[]})));
             if(!old.length){history.append(this.element('p','','暂无旧值历史。'));return;}
             let count=0;const more=this.element('button','menu_button','加载更多历史');more.type='button';
-            const append=()=>{more.before(renderGroups(old.slice(count,count+40),true));count+=40;more.hidden=count>=old.length;};
+            const append=()=>{more.before(render(old.slice(count,count+40),true));count+=40;more.hidden=count>=old.length;};
             more.addEventListener('click',append,{signal:this.controller.signal});history.append(more);append();
         }},{signal:this.controller.signal});root.append(history);return root;
     }
@@ -4013,10 +3975,9 @@ export class CacheMemoryUI {
             if (!this.store.current().chatId) return;
             const enabled = event.target.checked;
             this.store.setSummaryMode(enabled ? 'advanced' : 'normal');
-            if (enabled) {
-                this.updateSettings({ activeStateEnabled: true, characterTables: Object.fromEntries(CHARACTER_TABLES.map(table=>[table.key,true])) });
-                this.markSettingsDirty();
-            }
+            this.updateSettings({ ...(enabled ? { activeStateEnabled: true } : {}),
+                characterTables: Object.fromEntries(CHARACTER_TABLES.map(table=>[table.key,enabled])) });
+            this.markSettingsDirty();
             this.updateInjection('settings changed');
             this.populateSettings();
             this.renderManager();

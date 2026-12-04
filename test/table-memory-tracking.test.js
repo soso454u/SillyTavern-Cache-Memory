@@ -28,7 +28,7 @@ test('an NPC without profile fields is registered every appeared turn using the 
     assert.deepEqual(parseCharacterAppearances(JSON.stringify([{...appearance,appeared:false},{...appearance,entity:'未登场NPC'}]),appearance.evidence),[]);
 });
 
-test('enabling the master starts all four tables and turning it off preserves records and individual preferences',()=>{
+test('enabling the master starts all four tables and turning it off clears all four automatic switches and preserves records',()=>{
     let settings=normalizeSettings({characterTables:{characters:false,relationships:false,knowledge:false,tasks:false}});
     const current=createEmptyStore('a');current.summaries.m1={event:'原记录'};
     const ui=Object.assign(Object.create(CacheMemoryUI.prototype),{store:{current:()=>current,setSummaryMode:mode=>current.summaryMode=mode},getSettings:()=>settings,
@@ -36,7 +36,7 @@ test('enabling the master starts all four tables and turning it off preserves re
     const event=checked=>({type:'change',target:{checked,matches:selector=>selector==='[data-role-tables-toggle]'}});
     ui.handleManagerInput(event(true));assert.equal(current.summaryMode,'advanced');assert.ok(Object.values(settings.characterTables).every(Boolean));
     settings.characterTables.knowledge=false;
-    ui.handleManagerInput(event(false));assert.equal(current.summaryMode,'normal');assert.equal(settings.characterTables.knowledge,false);assert.equal(current.summaries.m1.event,'原记录');
+    ui.handleManagerInput(event(false));assert.equal(current.summaryMode,'normal');assert.ok(Object.values(settings.characterTables).every(value=>value===false));assert.equal(current.summaries.m1.event,'原记录');
     assert.ok(Object.values(normalizeCharacterTables()).every(Boolean));
 });
 
