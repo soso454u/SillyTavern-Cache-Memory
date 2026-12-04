@@ -1,20 +1,20 @@
-import { CHARACTER_TABLES, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.47';
-import { applyUITheme } from './ui-theme.js?v=1.27.47';
-import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.47';
-import { generationPrompt } from './generation-prompts.js?v=1.27.47';
-import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.47';
-import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.47';
-import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.47';
-import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.47';
-import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.47';
-import { collectKeepItems, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.47';
-import { buildStructuredSummary } from './summary-format.js?v=1.27.47';
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.47';
-import { parseFloorSummary } from './summarizer.js?v=1.27.47';
-import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.47';
+import { CHARACTER_TABLES, CHARACTER_COLUMNS, characterCardFields, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.48';
+import { applyUITheme } from './ui-theme.js?v=1.27.48';
+import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.48';
+import { generationPrompt } from './generation-prompts.js?v=1.27.48';
+import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.48';
+import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.48';
+import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.48';
+import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.48';
+import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.48';
+import { collectKeepItems, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.48';
+import { buildStructuredSummary } from './summary-format.js?v=1.27.48';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.48';
+import { parseFloorSummary } from './summarizer.js?v=1.27.48';
+import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.48';
 
-import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, currentSummaryHealth, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.47';
-import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.47';
+import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, currentSummaryHealth, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.48';
+import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.48';
 
 const STYLE_ID = 'cache-memory-parent-style';
 const OWNER_KEY = '__cacheMemoryUIOwner';
@@ -601,7 +601,7 @@ export function configTemplate() {
 }
 
 export class CacheMemoryUI {
-    constructor({ getSettings, updateSettings, persistSettings, apiClient, store, summarizer, getChat, saveChat, trimChatMemory, getBackgroundTasks, captureChat, exportChat, createChatBranch, updateInjection, prepareInjection, persistence }) {
+    constructor({ getSettings, updateSettings, persistSettings, apiClient, store, summarizer, getChat, getCharacterCards = () => [], saveChat, trimChatMemory, getBackgroundTasks, captureChat, exportChat, createChatBranch, updateInjection, prepareInjection, persistence }) {
         this.root = resolveUIRoot();
         this.doc = this.root.document;
         this.getSettings = getSettings;
@@ -613,6 +613,7 @@ export class CacheMemoryUI {
         this.store = store;
         this.summarizer = summarizer;
         this.getChat = getChat;
+        this.getCharacterCards = getCharacterCards;
         this.saveChat = saveChat;
         this.trimChatMemory = trimChatMemory;
         this.getBackgroundTasks = getBackgroundTasks;
@@ -676,7 +677,7 @@ export class CacheMemoryUI {
         this.style = this.doc.createElement('link');
         this.style.id = STYLE_ID;
         this.style.rel = 'stylesheet';
-        this.style.href = new URL('../style.css?v=1.27.47', import.meta.url).href;
+        this.style.href = new URL('../style.css?v=1.27.48', import.meta.url).href;
         this.doc.head.append(this.style);
         this.themeQuery = this.root.matchMedia?.('(prefers-color-scheme: dark)');
         const changeTheme = () => this.applyTheme();
@@ -808,6 +809,11 @@ export class CacheMemoryUI {
     }
 
     clearGenerationLog(chatId = this.store.current().chatId) {
+        if (this.noticeChatId !== chatId) {
+            clearTimeout(this.saveNoticeTimer);
+            for (const toast of this.noticeToasts ?? []) this.root.toastr?.clear?.(toast, { force: true });
+            this.noticeToasts = []; this.noticeKeys = new Set(); this.noticeChatId = chatId;
+        }
         this.generationLogChatId = chatId;
         this.generationLog = [];
         this.renderGenerationLog();
@@ -1621,6 +1627,7 @@ export class CacheMemoryUI {
     setStatus(state, text, error) {
         if (this.destroyed) return;
         if (error?.diagnostics) text += `\n${formatSummaryFailure({ errorCategory: error.category, errorCode: error.code, errorDiagnostics: error.diagnostics, error: error.message })}`;
+        if (state === 'error' || state === 'warning') this.notifyOutside(state, text);
         for (const output of this.doc.querySelectorAll('[data-cache-status]')) {
             output.dataset.state = state;
             output.textContent = text;
@@ -1629,6 +1636,57 @@ export class CacheMemoryUI {
                 output.hidden = !text || state === 'success' && /^第.*层摘要已冻结$/.test(text);
             }
         }
+    }
+
+    notifyOutside(type, text, key = text) {
+        const chatId = this.store.current().chatId;
+        if (this.noticeChatId !== chatId) {
+            this.noticeChatId = chatId; this.noticeKeys = new Set();
+            for (const toast of this.noticeToasts ?? []) this.root.toastr?.clear?.(toast, { force: true });
+            this.noticeToasts = [];
+        }
+        if (!text || this.noticeKeys?.has(key) || !this.root.toastr?.[type]) return;
+        this.noticeKeys ??= new Set();
+        this.noticeKeys.add(key);
+        if (this.noticeKeys.size > 48) this.noticeKeys.delete(this.noticeKeys.values().next().value);
+        const toast = this.root.toastr[type](text, 'Cache Memory · 点击关闭', {
+            timeOut: 0, extendedTimeOut: 0, closeButton: true, tapToDismiss: true, escapeHtml: true,
+        });
+        this.noticeToasts ??= [];
+        this.noticeToasts.push(toast);
+        if (this.noticeToasts.length > 3) this.root.toastr.clear?.(this.noticeToasts.shift(), { force: true });
+    }
+
+    notifySaveState(chatId, status) {
+        if (this.destroyed || chatId !== this.store.current().chatId) return;
+        clearTimeout(this.saveNoticeTimer);
+        if (status.state === 'confirmed') {
+            if (this.noticeKeys?.has('save:failed') || this.noticeKeys?.has('save:conflict') || this.noticeKeys?.has('save:unknown'))
+                this.root.toastr?.success?.('记忆已从服务器读回确认。', 'Cache Memory', { tapToDismiss: true, escapeHtml: true });
+            this.noticeKeys?.delete('save:failed'); this.noticeKeys?.delete('save:conflict'); this.noticeKeys?.delete('save:unknown');
+            return;
+        }
+        const show = () => this.notifyOutside(status.state === 'failed' ? 'error' : 'warning',
+            `记忆${({ failed: '保存失败', conflict: '存在跨设备冲突', unknown: '尚未确认保存' })[status.state]}：${status.detail || '请打开记忆管理检查保存状态'}。可在记忆管理重试保存或处理冲突。`, `save:${status.state}`);
+        if (['failed', 'conflict'].includes(status.state)) show();
+        else if (status.state === 'unknown') this.saveNoticeTimer = setTimeout(() => {
+            if (!this.destroyed && this.store.current().chatId === chatId && this.persistence?.getState(chatId).state === 'unknown') show();
+        }, 8000);
+    }
+
+    async confirmMemoryEdit(chatId) {
+        if (!this.persistence) return;
+        try {
+            // enqueue also waits for journal ownership; don't mistake an empty
+            // queue before startup completes for confirmation of the new edit.
+            await this.persistence.ready;
+            if (this.destroyed || this.store.current().chatId !== chatId) return;
+            const status = await this.persistence.flush(chatId);
+            if (this.destroyed || this.store.current().chatId !== chatId) return;
+            this.setStatus(status.state === 'confirmed' ? 'success' : 'warning', status.state === 'confirmed'
+                ? '修改已从服务器读回确认；冻结注入仍按原边界更新，可用“立即重新注入”应用本次修改。'
+                : `修改尚未确认保存：${status.detail || status.state}。请在记忆管理查看保存状态。`);
+        } catch (error) { if (!this.destroyed && this.store.current().chatId === chatId) this.setStatus('error', `修改保存失败：${error.message}`); }
     }
 
     queueMessageRender(messageIndex) {
@@ -1941,6 +1999,7 @@ export class CacheMemoryUI {
             ...(source ? { sourceFingerprint: source.fingerprint, sourceValidity: 'valid' } : {}),
             stateChangesNeedsReview: true,
         });
+        void this.confirmMemoryEdit(this.store.current().chatId);
     }
 
     openManager() {
@@ -2176,7 +2235,7 @@ export class CacheMemoryUI {
         const output = this.manager.querySelector('[data-memory-save-status]');
         if (box) box.dataset.state = status.state;
         if (output) {
-            output.textContent = `${labels[status.state] ?? '状态未知'} · ${messages[status.state] ?? '请稍后重试'}`;
+            output.textContent = `${labels[status.state] ?? '状态未知'} · ${status.detail || messages[status.state] || '请稍后重试'}`;
             output.title = [status.detail, status.at ? `最后更新：${formatDate(status.at)}` : ''].filter(Boolean).join('\n');
         }
         const upload = this.manager.querySelector('[data-save-memory]');
@@ -2389,6 +2448,44 @@ export class CacheMemoryUI {
         }
         section.append(controls, this.renderTrackedPage('all', viewing.key,
             entity ? tableRows.filter(row => row.entity === entity) : tableRows));
+        if (viewing.key === 'characters') {
+            const cards = characterCardFields(this.getCharacterCards?.() ?? []);
+            const overview = this.element('div', 'cache-memory-profile-overview');
+            const table = this.element('table', 'cache-memory-person-table');
+            const head = this.element('thead'), headings = this.element('tr');
+            for (const label of ['人物', ...CHARACTER_COLUMNS.map(([label]) => label)]) headings.append(this.element('th', '', label));
+            head.append(headings);
+            const body = this.element('tbody');
+            const names = [...new Set([...tableRows, ...cards].map(row => row.entity))].filter(name => !entity || name === entity);
+            for (const name of names) {
+                const row = this.element('tr'); row.append(this.element('th', '', name));
+                for (const [, pattern] of CHARACTER_COLUMNS) {
+                    const saved = tableRows.filter(item => item.entity === name && pattern.test(item.key) && isTrackedActive(item));
+                    const values = saved.length ? saved.map(item => `${item.needsReview ? '待核对：' : ''}${item.value}`)
+                        : cards.filter(item => item.entity === name && pattern.test(item.key)).map(item => `${item.value}（角色卡，未存入记忆）`);
+                    row.append(this.element('td', '', values.join('；') || '未记录 / 未知'));
+                }
+                body.append(row);
+            }
+            table.append(head, body); overview.append(table);
+            const importButton = this.element('button', 'menu_button', '从角色卡补充缺失资料'); importButton.type = 'button';
+            importButton.disabled = !cards.length;
+            importButton.addEventListener('click', () => {
+                try {
+                    const source = getSummaryEntries(this.getChat()).filter(entry => this.store.getSummaryForEntry(entry)?.status !== 'failed'
+                        && this.store.getSummaryForEntry(entry)).at(-1);
+                    if (!source) throw new Error('请先生成至少一层有效摘要，再将角色卡资料登记到记忆');
+                    const known = projectActiveState(this.store.effectiveStore(this.getChat()));
+                    const missing = cards.filter(item => !known.some(prior => prior.entity === item.entity && prior.key === item.key));
+                    for (const item of missing) this.store.editTrackedState({ ...item, evidenceOrigin: 'character-card', sourceFloor: source.floor }, this.getChat());
+                    this.renderManager();
+                    if (missing.length) void this.confirmMemoryEdit(current.chatId);
+                    else this.setStatus('success', '角色卡没有可补充的明确字段，已有资料保留。');
+                } catch (error) { this.setStatus('error', error.message); }
+            }, { signal: this.controller.signal });
+            overview.append(importButton, this.element('p', '', '只读取角色卡明确标注的姓名、性别、年龄、身份、职业、种族、外貌和性格。卡内 NPC 请用“姓名：…”分段、各字段单独一行。未知不推测，已有记录不覆盖。下方可编辑全部资料与查看来源。'));
+            section.prepend(overview);
+        }
         root.append(toolbar, navigation, section);
         return root;
     }
@@ -2448,6 +2545,7 @@ export class CacheMemoryUI {
                         category: item.category || ({ characters: 'identity', relationships: 'relationship', knowledge: 'knowledge', tasks: 'task' }[tableSection]),
                         actors: updates.actors.split(/[,，]/).map(text => text.trim()).filter(Boolean), sourceFloor: this.originalFloor(updates.sourceFloor) }, this.getChat());
                     this.renderManager();
+                    void this.confirmMemoryEdit(this.store.current().chatId);
                 }
                 catch (error) { notify('error', error.message); }
             }, { signal: this.controller.signal });
@@ -4000,6 +4098,8 @@ export class CacheMemoryUI {
         void this.saveInputApiKey();
         if (this.settingsDirty) void this.saveSettingsNow().catch(() => {});
         this.destroyed = true;
+        clearTimeout(this.saveNoticeTimer);
+        for (const toast of this.noticeToasts ?? []) this.root.toastr?.clear?.(toast, { force: true });
         clearTimeout(this.settingsSaveTimer);
         clearTimeout(this.settingInputTimer);
         clearTimeout(this.apiKeySaveTimer);

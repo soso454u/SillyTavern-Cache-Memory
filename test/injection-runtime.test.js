@@ -15,7 +15,7 @@ const storage = () => {
 };
 const source = (await readFile(new URL('../index.js', import.meta.url), 'utf8'))
     .replace(/^import[\s\S]*?from ['"][^'"]+['"];\n/gm, '').replaceAll('export function ', 'function ');
-const modules = Object.assign({}, ...await Promise.all(['defaults', 'cache-control', 'utils', 'memory-store', 'summarizer', 'persistence', 'history-handoff', 'chat-file', 'chat-branch', 'host-chat', 'opening-source', 'summary-source']
+const modules = Object.assign({}, ...await Promise.all(['defaults', 'cache-control', 'utils', 'memory-store', 'summarizer', 'persistence', 'history-handoff', 'chat-file', 'chat-branch', 'host-chat', 'character-tables', 'opening-source', 'summary-source']
     .map(name => import(`../src/${name}.js`))));
 async function runtimeFixture(t, { blocked = false, invalid = false, shortHistory = false, generating = true, userTurn = false } = {}) {
     t.mock.method(console, 'info', () => {}); t.mock.method(console, 'warn', () => {});
@@ -67,7 +67,7 @@ async function runtimeFixture(t, { blocked = false, invalid = false, shortHistor
     const bindings = { ...modules, chat, chat_metadata: metadata,
         eventSource: { on: (name, fn) => handlers.set(name, fn), off: name => handlers.delete(name) }, event_types: {
             GENERATION_STOPPED: 'stopped', GENERATION_ENDED: 'ended', CHAT_CHANGED: 'changed',
-            MESSAGE_DELETED: 'deleted', MESSAGE_SWIPED: 'swiped', MESSAGE_EDITED: 'edited', MESSAGE_UPDATED: 'updated',
+            MESSAGE_DELETED: 'deleted', MESSAGE_SWIPED: 'swiped', MESSAGE_EDITED: 'edited', MESSAGE_UPDATED: 'updated', MESSAGE_RECEIVED: 'received', MESSAGE_SWIPE_DELETED: 'swipeDeleted',
         },
         extension_prompt_roles: {}, extension_prompt_types: {}, getCurrentChatId: () => context.chatId, isGenerating: () => generating,
         saveSettingsDebounced() {}, setExtensionPrompt() {}, extension_settings: { [defaults.MODULE_ID]: settings }, getContext: () => context, promptManager: null,
@@ -300,4 +300,21 @@ test('editing a user message during preflight aborts the captured main prompt be
     await settle(); f.chat.push({ mes: '等待期间新加入的用户输入', is_user: true }); f.hold.resolve(); await pending;
     assert.deepEqual(aborted, [true]); assert.deepEqual(prompt, before); assert.deepEqual(f.calls, ['Summary']);
     assert.equal(f.summarizer.aggregateDeferrals, 0);
+});
+
+test('late duplicate edit, received and swipe-deleted events schedule only one automatic summary for the same source', async t => {
+    const f = await runtimeFixture(t, { generating: false });
+    f.updateSettings({ autoSummarize: true });
+    t.mock.method(f.summarizer, 'scheduleAutomaticBackfill', () => {});
+    const summarize = t.mock.method(f.summarizer, 'summarizeMessage');
+    f.handlers.get('received')(1); f.runTimers(); await f.summarizer.queue;
+    f.handlers.get('edited')({ messageId: 1 }); f.runTimers(); await f.summarizer.queue;
+    f.handlers.get('updated')('1'); f.runTimers(); await f.summarizer.queue;
+    assert.equal(summarize.mock.callCount(), 1);
+    const retire = t.mock.method(f.store, 'discardTimelineFrom');
+    f.chat[1].mes = '被切换的另一条合成正文';
+    f.handlers.get('swipeDeleted')({ messageId: 1, swipeId: 0, newSwipeId: 0 });
+    f.runTimers(); await f.summarizer.queue;
+    assert.equal(summarize.mock.callCount(), 2);
+    assert.equal(retire.mock.callCount(), 1);
 });

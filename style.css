@@ -685,3 +685,6 @@ body.cache-memory-config-open { overflow: hidden; }
     #cache-memory-config .cache-memory-tracked-form { padding: 10px; }
     .cache-memory-expanded-editor .cache-memory-modal-content { padding: 12px; }
 }
+.cache-memory-profile-overview { overflow-x: auto; margin-bottom: 12px; }
+.cache-memory-profile-overview table { min-width: 600px; }
+.cache-memory-profile-overview th, .cache-memory-profile-overview td { white-space: pre-wrap; overflow-wrap: anywhere; vertical-align: top; }

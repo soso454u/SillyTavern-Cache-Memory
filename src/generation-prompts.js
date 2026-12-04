@@ -1,6 +1,6 @@
-import { CHARACTER_TABLES, normalizeCharacterTables } from './character-tables.js?v=1.27.47';
-import { DEFAULT_PROMPTS, withGlobalPrompt, NORMAL_SUMMARY_LENGTH_RULES } from './defaults.js?v=1.27.47';
-import { STATE_EXTRACTION_RULES } from './active-state.js?v=1.27.47';
+import { CHARACTER_TABLES, normalizeCharacterTables } from './character-tables.js?v=1.27.48';
+import { DEFAULT_PROMPTS, withGlobalPrompt, NORMAL_SUMMARY_LENGTH_RULES } from './defaults.js?v=1.27.48';
+import { STATE_EXTRACTION_RULES } from './active-state.js?v=1.27.48';
 
 const DELTA_SCHEMA = STATE_EXTRACTION_RULES.replace(
     '沿用 Summary 的 Open 和 State 叙述，在最后可附 [Changes]，值为 JSON 数组，无变化写 []。',
@@ -40,6 +40,7 @@ const RECAP_PROSE_STYLE = '\n【总结行文】用平实句子直接叙述。标
 const CHARACTER_MEMORY_RULES = '\n【人物连续性】保留明确的长期特征和各场具体动机。把习惯、玩笑、比喻与单次反应留在各自语境，合并无新增结果的反复描写。实际支出、承担方、付款结果及财务约定按证据保存。角色的好意、感情与选择按当时行为和明示理由记录，避免用同一个习惯解释所有场景，也不把一方的判断写成共同认知。';
 const CONTINUITY_CHANGES = `
 以下事实沿用 [Changes] 增量数组，category 按含义选择。已确认的当前值或历史节点用 active，明确失效的当前值用 expired。
+- 人物关键资料：正文或玩家设定明确给出的性别、年龄、身份、种族、外貌、性格与能力按人物分别记录，key 使用稳定字段名（性别、年龄、身份、外貌、性格等）。性别不得由名字、代词、衣着、职业或亲属称呼推断；未知不猜，已确认值不因后文误用代词被替换。关键资料不因 NPC 暂时退场被删除。每个值必须有该人物的明确证据。
 - profile：人物年龄、长期居住、语言能力、明确形成的性格或康复进展，用姓名和稳定字段分别记录。时间跳跃时优先核对用户新设定及正文给出的变化；只记明确年龄，集体长了一岁可保留原设定，未知人物年龄不自行计算。
 - milestone：重要的已完成经历（例如首次完整叫出亲属称呼、重要物品已试穿）使用独立稳定 key。历史节点只记已发生的动作和结果；普通用品组装、待取、未开机等临时进度留在剧情。
 - staffing：总数用家庭或组织为 entity，key 固定为职责加实际字段（如“育儿嫂·实际到岗”）。个人用完整姓名为 entity、用“任职·职责”为 key，明确到岗、实际入住或离职后更新。计划和签约人数留在事件中。

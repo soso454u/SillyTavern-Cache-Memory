@@ -1,4 +1,4 @@
-import { getSummaryEntries, getSummaryEntryAt, displayFloor } from './src/opening-source.js?v=1.27.47';
+import { getSummaryEntries, getSummaryEntryAt, displayFloor } from './src/opening-source.js?v=1.27.48';
 import {
     chat,
     chat_metadata,
@@ -13,23 +13,25 @@ import {
 } from '../../../../script.js';
 import { extension_settings, getContext } from '../../../extensions.js';
 import { promptManager } from '../../../openai.js';
-import { SummaryApiClient } from './src/api-client.js?v=1.27.47';
-import { ApiCacheAdapterBridge, describeApiConnection } from './src/api-cache-adapter.js?v=1.27.47';
-import { API_KEY_STORAGE_KEY, INJECTION_KEY, INJECTION_MODES, MODULE_ID, normalizeLoadedSettings, normalizeSettings } from './src/defaults.js?v=1.27.47';
-import { CacheDiagnostics, refreshSnapshot, shouldRefreshInjection } from './src/cache-control.js?v=1.27.47';
-import { CacheMemoryInjectionPublisher } from './src/injection-target.js?v=1.27.47';
-import { chatFloorOffset, chatInheritedThrough, getAssistantMessages, trimBranchTimeline, resetBranchNumbering } from './src/utils.js?v=1.27.47';
-import { MemoryStore } from './src/memory-store.js?v=1.27.47';
-import { MemorySummarizer } from './src/summarizer.js?v=1.27.47';
-import { CacheMemoryUI } from './src/ui.js?v=1.27.47';
-import { createMemoryVerificationScheduler, MemoryPersistenceCoordinator, readSillyTavernRemoteStore } from './src/persistence.js?v=1.27.47';
-import { MemoryServerClient } from './src/memory-server.js?v=1.27.47';
-import { filterCoveredHistory, promptHistoryFloor } from './src/history-handoff.js?v=1.27.47';
-import { chatFileIdentity } from './src/chat-file.js?v=1.27.47';
-import { captureChatFile, chatFileDownload, prepareChatBranch, saveChatBranch } from './src/chat-branch.js?v=1.27.47';
-import { memoryContentDigest } from './src/memory-store.js?v=1.27.47';
-import { BackgroundMemoryTasks } from './src/background-memory.js?v=1.27.47';
-import { hydrateHostChat } from './src/host-chat.js?v=1.27.47';
+import { SummaryApiClient } from './src/api-client.js?v=1.27.48';
+import { ApiCacheAdapterBridge, describeApiConnection } from './src/api-cache-adapter.js?v=1.27.48';
+import { API_KEY_STORAGE_KEY, INJECTION_KEY, INJECTION_MODES, MODULE_ID, normalizeLoadedSettings, normalizeSettings } from './src/defaults.js?v=1.27.48';
+import { CacheDiagnostics, refreshSnapshot, shouldRefreshInjection } from './src/cache-control.js?v=1.27.48';
+import { CacheMemoryInjectionPublisher } from './src/injection-target.js?v=1.27.48';
+import { chatFloorOffset, chatInheritedThrough, getAssistantMessages, trimBranchTimeline, resetBranchNumbering } from './src/utils.js?v=1.27.48';
+import { MemoryStore } from './src/memory-store.js?v=1.27.48';
+import { MemorySummarizer } from './src/summarizer.js?v=1.27.48';
+import { CacheMemoryUI } from './src/ui.js?v=1.27.48';
+import { createMemoryVerificationScheduler, MemoryPersistenceCoordinator, readSillyTavernRemoteStore } from './src/persistence.js?v=1.27.48';
+import { MemoryServerClient } from './src/memory-server.js?v=1.27.48';
+import { filterCoveredHistory, promptHistoryFloor } from './src/history-handoff.js?v=1.27.48';
+import { chatFileIdentity } from './src/chat-file.js?v=1.27.48';
+import { captureChatFile, chatFileDownload, prepareChatBranch, saveChatBranch } from './src/chat-branch.js?v=1.27.48';
+import { memoryContentDigest } from './src/memory-store.js?v=1.27.48';
+import { BackgroundMemoryTasks } from './src/background-memory.js?v=1.27.48';
+import { hydrateHostChat, saveHostMetadata, hostMessageIndex } from './src/host-chat.js?v=1.27.48';
+import { summaryUserSource } from './src/summary-source.js?v=1.27.48';
+import { characterCardSources } from './src/character-tables.js?v=1.27.48';
 
 const LOG_PREFIX = '[Cache Memory]';
 let settings;
@@ -39,6 +41,7 @@ let pendingSwipeIndex = null;
 let observedAssistantEntries = new Map();
 const pendingMessageChanges = new Set();
 const pendingMessageEdits = new Map();
+const automaticMessageVersions = new Map();
 const MESSAGE_EDIT_SETTLE_MS = 32;
 let mountObserver = null;
 let runtimeController = new AbortController();
@@ -195,7 +198,7 @@ const persistence = new MemoryPersistenceCoordinator({
     saveMetadata: async chatId => {
         const context = getContext();
         if (memoryChatId() !== chatId) throw new Error('聊天已切换，取消旧聊天保存');
-        await context.saveMetadata();
+        await saveHostMetadata(context);
     },
     readAuthoritativeStore: async (chatId, options) => memoryServer.read(chatId, options),
     readAuthoritativeHistory: async chatId => memoryServer.history(chatId),
@@ -207,6 +210,7 @@ const persistence = new MemoryPersistenceCoordinator({
             if (runtimeController.signal.aborted || memoryChatId() !== chatId) return;
             reconcileMemoryVerification?.();
             ui?.renderMemorySaveState();
+            ui?.notifySaveState?.(chatId, status);
             if (status.state === 'confirmed' || status.state === 'conflict') {
                 if (status.state === 'confirmed' && store.current().injectionSnapshot?.value !== publishedMemoryValue) updateInjection('chat changed');
                 ui?.refreshSummaryMode();
@@ -250,6 +254,7 @@ const summarizer = new MemorySummarizer({
     apiClient,
     getSettings: () => settings,
     getChat: () => chat,
+    getCharacterCards: () => characterCardSources(getContext()),
     getPersistenceState: () => persistence.getState(),
     flushMemory: chatId => persistence.flush(chatId),
     commitMemory: (mutate, assertActive) => persistence.commitReplacement(store, mutate, assertActive),
@@ -492,6 +497,7 @@ function invalidateTimelineWork() {
 
 function retireTimeline(floor, { saveBranch = true } = {}) {
     invalidateTimelineWork();
+    for (const [index, entry] of observedAssistantEntries) if (entry.floor >= floor) automaticMessageVersions.delete(index);
     const renumbered = floor === 0 ? (resetBranchNumbering(chat), true) : trimBranchTimeline(chat, floor);
     // Publish the replacement before returning. The normal change callback
     // would rebuild the same injection again in a microtask.
@@ -535,15 +541,22 @@ function reconcileMessageSummary(messageIndex, { autoSummarize = true } = {}) {
     }
     if (!entry || !autoSummarize || !settings?.enabled || !settings.autoSummarize || !settings.independentApi
         || entry.isOpening && store.current().autoSummarizeOpening === false) return;
+    const version = JSON.stringify([entry.messageId, entry.fingerprint, summaryUserSource(chat, entry).fingerprint]);
+    if (automaticMessageVersions.get(index) === version) return;
+    automaticMessageVersions.set(index, version);
     summarizer.summarizeMessage(entry.messageId, { messageIndex: index, expectedFingerprint: entry.fingerprint,
         recoverPending: true, signal: runtimeController.signal })
-        .catch(error => console.warn(LOG_PREFIX, error.message));
+        .catch(error => {
+            if (automaticMessageVersions.get(index) === version) automaticMessageVersions.delete(index);
+            console.warn(LOG_PREFIX, error.message);
+        });
 }
 
 function clearPendingMessageEdits() {
     for (const { id } of pendingMessageEdits.values()) cancelScheduled(id);
     pendingMessageEdits.clear();
     pendingMessageChanges.clear();
+    automaticMessageVersions.clear();
 }
 
 function reconcileQueuedMessageEdit(key, { beforeGeneration = false } = {}) {
@@ -561,8 +574,8 @@ function reconcileQueuedMessageEdit(key, { beforeGeneration = false } = {}) {
 }
 
 function queueMessageEdit(messageIndex) {
-    const chatId = memoryChatId(), index = Number(messageIndex);
-    if (!chatId || !Number.isInteger(index) || index < 0) return;
+    const chatId = memoryChatId(), index = hostMessageIndex(messageIndex);
+    if (!chatId || index === null) return;
     const key = JSON.stringify([chatId, index]);
     const pending = pendingMessageEdits.get(key);
     if (pending) cancelScheduled(pending.id);
@@ -614,8 +627,8 @@ function bindEvents() {
     bindEvent(event_types.CHARACTER_MESSAGE_RENDERED, () => nextFrame(() => ui?.queueMessageRender()));
     bindEvent(event_types.MORE_MESSAGES_LOADED, () => nextFrame(() => ui?.queueMessageRender()));
     bindEvent(event_types.MESSAGE_SWIPED, messageIndex => {
-        const chatId = memoryChatId(), index = Number(messageIndex);
-        if (!Number.isInteger(index)) return;
+        const chatId = memoryChatId(), index = hostMessageIndex(messageIndex);
+        if (index === null) return;
         pendingSwipeIndex = index;
         schedule(() => {
             if (memoryChatId() !== chatId || pendingSwipeIndex !== index || isGenerating()) return;
@@ -637,7 +650,8 @@ function bindEvents() {
         store.reconcileDeletion(chat);
         schedule(refreshChatState);
     });
-    for (const name of [event_types.MESSAGE_EDITED, event_types.MESSAGE_UPDATED]) {
+    for (const name of new Set([event_types.MESSAGE_EDITED, event_types.MESSAGE_UPDATED,
+        event_types.MESSAGE_RECEIVED, event_types.MESSAGE_SWIPE_DELETED])) {
         bindEvent(name, queueMessageEdit);
     }
 }
@@ -657,6 +671,7 @@ function initialize() {
         store,
         summarizer,
         getChat: () => chat,
+        getCharacterCards: () => characterCardSources(getContext()),
         getBackgroundTasks,
         trimChatMemory: async keepFloor => {
             const identity = memoryChatId(), context = getContext();

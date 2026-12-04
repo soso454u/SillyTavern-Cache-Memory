@@ -1,4 +1,21 @@
-import { chatFileIdentity } from './chat-file.js?v=1.27.47';
+import { chatFileIdentity } from './chat-file.js?v=1.27.48';
+
+// Prefer metadata-only saves (TT keeps unloaded history out of this path).
+// Older hosts may expose only the conditional full-chat save.
+export async function saveHostMetadata(context) {
+    if (typeof context?.saveMetadata === 'function') return context.saveMetadata();
+    if (typeof context?.saveChat !== 'function') throw new Error('当前宿主没有可用的记忆保存接口');
+    if (!Array.isArray(context.chat) || context.chat.some(row => row == null))
+        throw new Error('历史尚未完整加载，不能使用完整聊天保存；本机记忆副本保留');
+    return context.saveChat();
+}
+
+export function hostMessageIndex(value) {
+    const index = typeof value === 'object' && value !== null ? value.messageId ?? value.messageIndex : value;
+    if (typeof index !== 'number' && typeof index !== 'string' || String(index).trim() === '') return null;
+    const number = Number(index);
+    return Number.isSafeInteger(number) && number >= 0 ? number : null;
+}
 
 // TT can leave null historical slots in the full-index array. Hydrate only
 // those slots through its public backend API; never overwrite a loaded draft.

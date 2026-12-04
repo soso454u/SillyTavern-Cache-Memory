@@ -10,6 +10,7 @@ import { refreshSnapshot } from '../src/cache-control.js';
 
 class Element {
     constructor(tag, text = '') { this.tag = tag; this.textContent = text ?? ''; this.children = []; this.dataset = {}; this.attributes = {}; }
+    prepend(...children) { this.children.unshift(...children); }
     append(...children) { this.children.push(...children); }
     setAttribute(key, value) { this.attributes[key] = value; }
     addEventListener() {}
@@ -35,6 +36,8 @@ test('all four tables have independent view buttons and counts; browsing unselec
         updateSettings() { assert.fail('view cannot change preferences'); }, updateInjection() { assert.fail('view cannot publish a snapshot'); },
     });
     ui.renderManager();
+    assert.match(contents(ui.rendered), /性别[\s\S]*年龄[\s\S]*身份[\s\S]*外貌[\s\S]*性格/);
+    assert.match(contents(ui.rendered), /未记录 \/ 未知/);
     assert.equal(descendants(ui.rendered).filter(node => node.dataset.viewCharacterTable).length, 4);
     assert.match(contents(ui.rendered), /守卫的姐姐/); assert.doesNotMatch(contents(ui.rendered), /医师知道密道，守卫不知道/);
     await ui.handleManagerClick({ target: { closest: selector => selector === '[data-view-character-table]' ? { dataset: { viewCharacterTable: 'knowledge' } } : null } });

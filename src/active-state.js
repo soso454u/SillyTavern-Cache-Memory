@@ -1,7 +1,7 @@
-import { parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.47';
-import { playerCorrectionEvidence } from './summary-source.js?v=1.27.47';
-import { fnv1a } from './utils.js?v=1.27.47';
-import { isRejectedSummary } from './response-quality.js?v=1.27.47';
+import { parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.48';
+import { playerCorrectionEvidence } from './summary-source.js?v=1.27.48';
+import { fnv1a } from './utils.js?v=1.27.48';
+import { isRejectedSummary } from './response-quality.js?v=1.27.48';
 
 export const ACTIVE_THREAD_STATUSES = ['published', 'active', 'ready', 'unclaimed'];
 export const isTrackedActive = item => item?.kind === 'thread' ? ACTIVE_THREAD_STATUSES.includes(item.status) : item?.status === 'active';
@@ -62,6 +62,11 @@ export function parseStateChanges(text, source, known = [], { advanced = false, 
         if (!row || !['thread', 'state'].includes(row.kind) || row.confirmed !== true) return [];
         const entity = clean(row.entity), key = clean(row.key), value = clean(row.value), evidence = clean(row.evidence);
         if (!entity || !key || !value || evidence.length < 4 || !evidenceSources.some(text => String(text).includes(evidence))) return [];
+        if (row.kind === 'state' && /^(?:性别|gender|sex)$/iu.test(key)) {
+            const escaped = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const explicit = new RegExp(`(?:性别|gender|sex)\\s*[:：=]\\s*${escaped(value)}|${escaped(entity)}\\s*(?:是|为)(?:一[个位名])?\\s*${escaped(value)}`, 'iu');
+            if (!explicit.test(evidence)) return [];
+        }
         // Stable traits need an explicit statement, not an inferred one-off action.
         if (advanced && ['personality', 'preference', 'clothing'].includes(clean(row.category))
             && !/(?:性格|性子|生性|天性|素来|平时|通常|一贯|向来|总是|喜欢|喜爱|偏好|爱好|讨厌|厌恶|不喜欢|习惯|personality|temperament|by nature|introvert|extrovert|always|usually|prefers?|likes?|loves?|hates?|dislikes?|favourite|favorite)/iu.test(evidence)) return [];

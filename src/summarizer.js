@@ -1,19 +1,19 @@
-import { selectedTableRecords } from './character-tables.js?v=1.27.47';
-import { isOutputTruncated } from './api-client.js?v=1.27.47';
-import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.47';
-import { isRejectedSummary } from './response-quality.js?v=1.27.47';
-import { memoryGenerationSettings } from './defaults.js?v=1.27.47';
-import { generationPrompt } from './generation-prompts.js?v=1.27.47';
-import { chatInheritedThrough, getAssistantMessages, replacePromptVariables } from './utils.js?v=1.27.47';
-import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.47';
-import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.47';
-import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.47';
-import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata } from './story-metadata.js?v=1.27.47';
-import { summaryVersion, aggregateVersion, indexSummaries } from './memory-store.js?v=1.27.47';
-import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, isContinuityChange, stateId } from './active-state.js?v=1.27.47';
-import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.47';
-import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.47';
-import { getOpeningSource, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.47';
+import { selectedTableRecords, normalizeCharacterTables, characterCardFields } from './character-tables.js?v=1.27.48';
+import { isOutputTruncated } from './api-client.js?v=1.27.48';
+import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.48';
+import { isRejectedSummary } from './response-quality.js?v=1.27.48';
+import { memoryGenerationSettings } from './defaults.js?v=1.27.48';
+import { generationPrompt } from './generation-prompts.js?v=1.27.48';
+import { chatInheritedThrough, getAssistantMessages, replacePromptVariables } from './utils.js?v=1.27.48';
+import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.48';
+import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.48';
+import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.48';
+import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata } from './story-metadata.js?v=1.27.48';
+import { summaryVersion, aggregateVersion, indexSummaries } from './memory-store.js?v=1.27.48';
+import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, isContinuityChange, stateId } from './active-state.js?v=1.27.48';
+import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.48';
+import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.48';
+import { getOpeningSource, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.48';
 
 function findSummaryEntry(chat, messageId, messageIndex) {
     const entry = getSummaryEntryAt(chat, messageIndex);
@@ -111,7 +111,8 @@ export function parseFloorSummary(text, maxLength, { preserveFull = false } = {}
 }
 
 export class MemorySummarizer {
-    constructor({ store, apiClient, getSettings, getChat, getPersistenceState = () => ({}), flushMemory = async () => ({ state: 'confirmed' }), commitMemory = async mutate => mutate(), onStatus = () => {}, onGeneration = () => {}, retryDelay = waitForRetry }) {
+    constructor({ store, apiClient, getSettings, getChat, getCharacterCards = () => [], getPersistenceState = () => ({}), flushMemory = async () => ({ state: 'confirmed' }), commitMemory = async mutate => mutate(), onStatus = () => {}, onGeneration = () => {}, retryDelay = waitForRetry }) {
+        this.getCharacterCards = getCharacterCards;
         this.store = store;
         this.getPersistenceState = getPersistenceState;
         this.flushMemory = flushMemory;
@@ -417,6 +418,9 @@ export class MemorySummarizer {
         const revision = this.contextRevision;
         const targetVersions = () => JSON.stringify(this.store.summaryCandidates(entry).map(([id, item]) => [id, summaryVersion(item)]).sort());
         const expectedTargets = targetVersions();
+        const characterCards = settings.activeStateEnabled && normalizeCharacterTables(settings.characterTables).characters
+            ? this.getCharacterCards() : [];
+        const cardVersion = JSON.stringify(characterCards);
         let responseKey, stateInput;
         const assertContext = () => {
             if (this.store.current().chatId !== chatId || revision !== this.contextRevision) throw chatChangedError('摘要');
@@ -429,6 +433,8 @@ export class MemorySummarizer {
             if (stateInput !== undefined && trackedContext(generationTrackedRows(projectActiveState(this.generationStore(), entry.floor - 1), settings)) !== stateInput)
                 throw Object.assign(new Error('请求期间既有状态已变化，请重新生成本层'), { code: 'SOURCE_CHANGED' });
             if (targetVersions() !== expectedTargets) throw Object.assign(new Error('另一窗口或设备已更新本层记忆，未覆盖较新摘要'), { code: 'SOURCE_CHANGED' });
+            if (characterCards.length && JSON.stringify(this.getCharacterCards()) !== cardVersion)
+                throw Object.assign(new Error('生成期间角色卡已变化，请重试本层'), { code: 'SOURCE_CHANGED' });
         };
         this.onStatus('busy', `正在总结第 ${displayFloor(this.getChat(), entry.floor)} 层`, undefined, messageIndex);
         try {
@@ -506,6 +512,13 @@ export class MemorySummarizer {
                 const changes = generationTrackedRows(parseStateChanges(parsed.changes, [summarySource.text, ...userSource.messages.map(message => message.text)], known, { advanced, corrections }), settings);
                 const selected = selectNormalChanges(changes, known);
                 if (settings.activeStateEnabled || selected.length) record.stateChanges = selected;
+            }
+            if (trackChanges && settings.activeStateEnabled && normalizeCharacterTables(settings.characterTables).characters) {
+                const cardRows = characterCardFields(characterCards).filter(row =>
+                    !known.some(prior => prior.entity === row.entity && prior.key === row.key)
+                    && !(record.stateChanges ?? []).some(prior => prior.entity === row.entity && prior.key === row.key));
+                if (cardRows.length) record.stateChanges = [...(record.stateChanges ?? []), ...cardRows.map(row => ({ ...row,
+                    id: stateId(row), evidenceOrigin: 'character-card' }))];
             }
             // A manual story rewrite of the same source must not erase table
             // data when tables are disabled, unselected, or unchanged. A changed
