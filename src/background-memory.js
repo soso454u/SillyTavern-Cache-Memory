@@ -1,8 +1,8 @@
-import { MemoryStore, normalizeStore, memoryContentDigest } from './memory-store.js?v=1.27.58';
-import { MemorySummarizer } from './summarizer.js?v=1.27.58';
-import { MemoryPersistenceCoordinator } from './persistence.js?v=1.27.58';
-import { chatFileIdentity } from './chat-file.js?v=1.27.58';
-import { trimBranchTimeline } from './utils.js?v=1.27.58';
+import { MemoryStore, normalizeStore, memoryContentDigest } from './memory-store.js?v=1.27.59';
+import { MemorySummarizer } from './summarizer.js?v=1.27.59';
+import { MemoryPersistenceCoordinator } from './persistence.js?v=1.27.59';
+import { chatFileIdentity } from './chat-file.js?v=1.27.59';
+import { trimBranchTimeline } from './utils.js?v=1.27.59';
 
 const clone = value => structuredClone(value);
 const filename = value => String(value ?? '').replace(/\.jsonl$/iu, '');

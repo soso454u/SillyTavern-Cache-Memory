@@ -1,21 +1,21 @@
-import { CHARACTER_TABLES, CHARACTER_COLUMNS, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.58';
-import { referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.58';
-import { applyUITheme } from './ui-theme.js?v=1.27.58';
-import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.58';
-import { generationPrompt } from './generation-prompts.js?v=1.27.58';
-import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.58';
-import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.58';
-import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.58';
-import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.58';
-import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.58';
-import { collectKeepItems, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.58';
-import { buildStructuredSummary } from './summary-format.js?v=1.27.58';
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.58';
-import { parseFloorSummary } from './summarizer.js?v=1.27.58';
-import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.58';
+import { CHARACTER_TABLES, CHARACTER_COLUMNS, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.59';
+import { referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.59';
+import { applyUITheme } from './ui-theme.js?v=1.27.59';
+import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.59';
+import { generationPrompt } from './generation-prompts.js?v=1.27.59';
+import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.59';
+import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.59';
+import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.59';
+import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.59';
+import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.59';
+import { collectKeepItems, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.59';
+import { buildStructuredSummary } from './summary-format.js?v=1.27.59';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.59';
+import { parseFloorSummary } from './summarizer.js?v=1.27.59';
+import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.59';
 
-import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, currentSummaryHealth, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.58';
-import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.58';
+import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, currentSummaryHealth, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.59';
+import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.59';
 
 const STYLE_ID = 'cache-memory-parent-style';
 const OWNER_KEY = '__cacheMemoryUIOwner';
@@ -316,6 +316,14 @@ function appendAggregateReading(ui, body, sections) {
     body.append(reading);
 }
 
+const NOTIFICATION_TIMEOUT_OPTIONS = {
+    timeOut: 3000,
+    extendedTimeOut: 0,
+    closeOnHover: false,
+    hideDuration: 0,
+    tapToDismiss: true,
+};
+
 function notify(type, message) {
     const root = resolveUIRoot();
     const owner = root.window?.[OWNER_KEY] ?? root[OWNER_KEY];
@@ -324,7 +332,7 @@ function notify(type, message) {
         return;
     }
     const toaster = root.toastr;
-    if (toaster?.[type]) toaster[type](message, 'Cache Memory');
+    if (toaster?.[type]) toaster[type](message, 'Cache Memory', NOTIFICATION_TIMEOUT_OPTIONS);
     else console[type === 'error' ? 'error' : 'info']('[Cache Memory]', message);
 }
 
@@ -697,7 +705,7 @@ export class CacheMemoryUI {
         this.style = this.doc.createElement('link');
         this.style.id = STYLE_ID;
         this.style.rel = 'stylesheet';
-        this.style.href = new URL('../style.css?v=1.27.58', import.meta.url).href;
+        this.style.href = new URL('../style.css?v=1.27.59', import.meta.url).href;
         this.doc.head.append(this.style);
         this.themeQuery = this.root.matchMedia?.('(prefers-color-scheme: dark)');
         const changeTheme = () => this.applyTheme();
@@ -1673,8 +1681,9 @@ export class CacheMemoryUI {
         this.noticeKeys.add(key);
         if (this.noticeKeys.size > 48) this.noticeKeys.delete(this.noticeKeys.values().next().value);
         const toast = this.root.toastr[type](text, 'Cache Memory · 点击关闭', {
-            timeOut: 0, extendedTimeOut: 0, closeButton: true, tapToDismiss: true, escapeHtml: true,
+            ...NOTIFICATION_TIMEOUT_OPTIONS, closeButton: true, escapeHtml: true,
         });
+        if (!toast) return;
         this.noticeToasts ??= [];
         this.noticeToasts.push(toast);
         if (this.noticeToasts.length > 3) this.root.toastr.clear?.(this.noticeToasts.shift(), { force: true });
@@ -1686,7 +1695,9 @@ export class CacheMemoryUI {
         if (status.state === 'conflict' && ['local', 'server'].includes(this.getSettings().memoryConflictPolicy)) return;
         if (status.state === 'confirmed') {
             if (this.noticeKeys?.has('save:failed') || this.noticeKeys?.has('save:conflict') || this.noticeKeys?.has('save:unknown'))
-                this.root.toastr?.success?.('记忆已从服务器读回确认。', 'Cache Memory', { tapToDismiss: true, escapeHtml: true });
+                this.root.toastr?.success?.('记忆已从服务器读回确认。', 'Cache Memory', {
+                    ...NOTIFICATION_TIMEOUT_OPTIONS, escapeHtml: true,
+                });
             this.noticeKeys?.delete('save:failed'); this.noticeKeys?.delete('save:conflict'); this.noticeKeys?.delete('save:unknown');
             return;
         }

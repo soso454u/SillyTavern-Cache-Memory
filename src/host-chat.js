@@ -1,4 +1,4 @@
-import { chatFileIdentity } from './chat-file.js?v=1.27.58';
+import { chatFileIdentity } from './chat-file.js?v=1.27.59';
 
 // Prefer metadata-only saves (TT keeps unloaded history out of this path).
 // Older hosts may expose only the conditional full-chat save.
