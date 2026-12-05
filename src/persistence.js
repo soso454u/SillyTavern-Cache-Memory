@@ -1,7 +1,7 @@
-import { LocalMemoryStorage } from './local-memory-storage.js?v=1.27.57';
-import { aggregateVersion, summaryVersion, memoryContentDigest, mergeForCurrentChat, mergeMemoryStoresSafely, normalizeStore } from './memory-store.js?v=1.27.57';
-import { retryOperation, waitForRetry } from './retry.js?v=1.27.57';
-import { chatFileIdentity, memoryFromChatFile } from './chat-file.js?v=1.27.57';
+import { LocalMemoryStorage } from './local-memory-storage.js?v=1.27.58';
+import { aggregateVersion, summaryVersion, memoryContentDigest, mergeForCurrentChat, mergeMemoryStoresSafely, normalizeStore } from './memory-store.js?v=1.27.58';
+import { retryOperation, waitForRetry } from './retry.js?v=1.27.58';
+import { chatFileIdentity, memoryFromChatFile } from './chat-file.js?v=1.27.58';
 
 export const MEMORY_SAVE_STATES = Object.freeze({
     PENDING: 'pending',

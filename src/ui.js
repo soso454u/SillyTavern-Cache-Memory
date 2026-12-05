@@ -1,21 +1,21 @@
-import { CHARACTER_TABLES, CHARACTER_COLUMNS, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.57';
-import { referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.57';
-import { applyUITheme } from './ui-theme.js?v=1.27.57';
-import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.57';
-import { generationPrompt } from './generation-prompts.js?v=1.27.57';
-import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.57';
-import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.57';
-import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.57';
-import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.57';
-import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.57';
-import { collectKeepItems, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.57';
-import { buildStructuredSummary } from './summary-format.js?v=1.27.57';
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.57';
-import { parseFloorSummary } from './summarizer.js?v=1.27.57';
-import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.57';
+import { CHARACTER_TABLES, CHARACTER_COLUMNS, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.58';
+import { referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.58';
+import { applyUITheme } from './ui-theme.js?v=1.27.58';
+import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.58';
+import { generationPrompt } from './generation-prompts.js?v=1.27.58';
+import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.58';
+import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.58';
+import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.58';
+import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.58';
+import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.58';
+import { collectKeepItems, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.58';
+import { buildStructuredSummary } from './summary-format.js?v=1.27.58';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.58';
+import { parseFloorSummary } from './summarizer.js?v=1.27.58';
+import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.58';
 
-import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, currentSummaryHealth, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.57';
-import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.57';
+import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, currentSummaryHealth, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.58';
+import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.58';
 
 const STYLE_ID = 'cache-memory-parent-style';
 const OWNER_KEY = '__cacheMemoryUIOwner';
@@ -393,6 +393,14 @@ function settingsHost(doc) {
         ?? doc.querySelector('#extensions_settings_block');
 }
 
+function memoryConflictPolicySelect() {
+    return `<select data-setting="memoryConflictPolicy">
+        <option value="ask">每次手动处理</option>
+        <option value="local">自动以本机为准</option>
+        <option value="server">自动以服务器为准</option>
+    </select>`;
+}
+
 function settingsTemplate() {
     return `
         <div id="${ROOT_ID}" class="inline-drawer cache-memory-settings">
@@ -401,16 +409,19 @@ function settingsTemplate() {
                 <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
             </div>
             <div class="inline-drawer-content">
-                <div class="cache-memory-status" data-cache-status data-state="idle">等待生成</div>
                 <div class="cache-memory-launcher-options">
                     <label class="checkbox_label"><input type="checkbox" data-setting="enabled"><span>启用缓存记忆</span></label>
                     <label class="checkbox_label"><input type="checkbox" data-setting="showWandButton"><span>在魔法棒菜单中显示</span></label>
                 </div>
+                <label class="cache-memory-launcher-policy"><span>记忆同步冲突默认处理</span>${memoryConflictPolicySelect()}</label>
                 <div class="cache-memory-actions cache-memory-launcher-actions">
                     <button type="button" class="menu_button" data-open-settings><i class="fa-solid fa-sliders"></i> 打开设置</button>
                     <button type="button" class="menu_button" data-open-manager><i class="fa-solid fa-box-archive"></i> 记忆管理</button>
                 </div>
-                <small class="cache-memory-version">v${PLUGIN_VERSION}</small>
+                <div class="cache-memory-launcher-footer">
+                    <div class="cache-memory-status" data-cache-status data-state="idle" role="status">等待生成</div>
+                    <small class="cache-memory-version">v${PLUGIN_VERSION}</small>
+                </div>
             </div>
         </div>`;
 }
@@ -519,7 +530,7 @@ export function configTemplate() {
                             <label class="cache-memory-toggle"><span><strong>自动生成小总结</strong><small>正常回复结束后自动排队</small></span><input type="checkbox" data-setting="autoSummarize"></label>
                             <label class="cache-memory-toggle"><span><strong>魔法棒菜单入口</strong><small>在输入框旁的扩展菜单中显示</small></span><input type="checkbox" data-setting="showWandButton"></label>
                         </div>
-                        <label class="cache-memory-field"><span>记忆同步冲突默认处理</span><select data-setting="memoryConflictPolicy"><option value="ask">每次手动处理（默认）</option><option value="local">自动以本机为准</option><option value="server">自动以服务器为准</option></select><small>保存选择后适用于所有聊天，可随时改回手动。自动模式先备份双方，同一条记忆按所选来源处理，保留双方独有的记录，不再弹出冲突提示；网络或保存失败仍会提示。</small></label>
+                        <label class="cache-memory-field cache-memory-conflict-policy"><span>记忆同步冲突默认处理</span>${memoryConflictPolicySelect()}<small>自动处理时先备份双方。同一条记忆按所选来源处理，双方独有的记录都会保留。</small></label>
                         <div class="cache-memory-section-heading"><h4>摘要与分层</h4></div>
                         <div class="cache-memory-grid">
                             <label>过滤策略<select data-setting="summaryFilterMode"><option value="${SUMMARY_FILTER_MODES.DEFAULT}">默认（推荐）</option><option value="${SUMMARY_FILTER_MODES.CUSTOM}">自定义标签</option><option value="${SUMMARY_FILTER_MODES.FULL}">不过滤（完整正文）</option></select></label>
@@ -686,7 +697,7 @@ export class CacheMemoryUI {
         this.style = this.doc.createElement('link');
         this.style.id = STYLE_ID;
         this.style.rel = 'stylesheet';
-        this.style.href = new URL('../style.css?v=1.27.57', import.meta.url).href;
+        this.style.href = new URL('../style.css?v=1.27.58', import.meta.url).href;
         this.doc.head.append(this.style);
         this.themeQuery = this.root.matchMedia?.('(prefers-color-scheme: dark)');
         const changeTheme = () => this.applyTheme();

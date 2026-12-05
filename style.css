@@ -72,7 +72,13 @@
 .cache-memory-launcher-options .checkbox_label { align-items: center; width: fit-content; }
 .cache-memory-launcher-options input[type="checkbox"] { flex: 0 0 auto; width: 18px; height: 18px; margin: 0 7px 0 0; }
 .cache-memory-launcher-actions { margin-top: 0; }
-.cache-memory-settings > .inline-drawer-content > .cache-memory-version { justify-self: end; margin: 0 2px 0 0; font-size: 11px; font-weight: 500; opacity: 0.65; white-space: nowrap; }
+.cache-memory-launcher-policy { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 0.9em; }
+.cache-memory-launcher-policy select { flex: 1 1 9em; width: auto; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.cache-memory-launcher-footer { display: flex; align-items: baseline; gap: 8px; }
+.cache-memory-launcher-footer .cache-memory-status { flex: 1 1 auto; min-width: 0; }
+.cache-memory-launcher-footer .cache-memory-version { margin-inline-start: auto; font-size: 11px; opacity: 0.7; white-space: nowrap; }
+.cache-memory-conflict-policy { margin-top: 12px; max-width: 36em; }
+.cache-memory-conflict-policy small { color: var(--cm-muted); font-weight: 400; }
 .cache-memory-overlay[hidden] { display: none !important; }
 #cache-memory-manager[hidden] { display: none !important; }
 .cache-memory-overlay {
@@ -175,11 +181,12 @@
 .cache-memory-warning { color: var(--cm-warning-ink, #92400e) !important; }
 .cache-memory-note { display: flex; align-items: flex-start; gap: 10px; margin: 15px 0 16px; padding: 12px 13px; border: 1px solid var(--cm-accent-border, #bde0d9); border-left: 4px solid var(--cm-teal); border-radius: 8px; background: var(--cm-accent-soft, #eaf8f5); color: var(--cm-teal-dark, #24534d); font-size: 12px; line-height: 1.55; }
 .cache-memory-note i { margin-top: 3px; color: var(--cm-teal); }
-.cache-memory-status { min-height: 38px; max-height: min(160px, 20dvh); overflow-y: auto; overscroll-behavior: contain; padding: 9px 11px; border: 1px solid var(--cm-line, #dbe4ef); border-left: 4px solid #94a3b8; background: var(--cm-soft, #f1f5f9); color: var(--cm-secondary, #334155); box-sizing: border-box; font-size: 12px; font-weight: 600; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
-.cache-memory-status[data-state="success"] { border-color: var(--cm-success-border, #a7dbc0); border-left-color: var(--cm-success, #18864b); background: var(--cm-success-bg, #ebf9f1); color: var(--cm-success-ink, #126238); }
-.cache-memory-status[data-state="warning"] { border-color: var(--cm-warning-border, #f1cc8c); border-left-color: var(--cm-warning, #c87808); background: var(--cm-warning-bg, #fff8e8); color: var(--cm-warning-ink, #7b4705); }
-.cache-memory-status[data-state="error"] { border-color: var(--cm-error-border, #edb7bd); border-left-color: var(--cm-error, #c8384b); background: var(--cm-error-bg, #fff0f2); color: var(--cm-error-ink, #8b2030); }
-.cache-memory-status[data-state="busy"] { border-color: var(--cm-info-border, #b5d0ef); border-left-color: var(--cm-blue); background: var(--cm-info-bg, #edf6ff); color: var(--cm-info-ink, #1d4f83); }
+.cache-memory-status { max-height: min(160px, 20dvh); overflow-y: auto; overscroll-behavior: contain; color: inherit; font-size: 12px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cache-memory-status::before { content: ""; display: inline-block; width: 0.45em; height: 0.45em; margin-inline: 1px 0.45em; border-radius: 50%; background: currentColor; vertical-align: 0.13em; }
+.cache-memory-status[data-state="success"] { color: var(--cm-success-ink, inherit); }
+.cache-memory-status[data-state="warning"] { color: var(--cm-warning-ink, inherit); }
+.cache-memory-status[data-state="error"] { color: var(--cm-error-ink, inherit); }
+.cache-memory-launcher-footer .cache-memory-status[data-state="idle"] { opacity: 0.7; }
 .cache-memory-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .cache-memory-actions[hidden] { display: none !important; }
 .cache-memory-actions .menu_button, .cache-memory-config-panel .menu_button, .cache-memory-manager-panel .menu_button { width: auto; min-width: 0; min-height: 34px; padding: 6px 11px; border: 1px solid var(--cm-border, #aebdce); border-radius: 8px; background: var(--cm-panel, #fff); color: var(--cm-ink, #27364a); font-size: 12px; font-weight: 650; box-shadow: none; }
@@ -422,7 +429,7 @@ body.cache-memory-config-open { overflow: hidden; }
 .cache-memory-prompt-preview summary { cursor: pointer; }
 .cache-memory-prompt-preview textarea { width: 100%; box-sizing: border-box; }
 .cache-memory-config-panel .cache-memory-task-feedback {
-    margin: 6px 18px; padding: 6px 10px; border-radius: 7px; max-height: 72px; overflow-y: auto;
+    margin: 6px 18px; max-height: 72px; overflow-y: auto;
 }
 #toast-container { z-index: 2147483010 !important; }
 
