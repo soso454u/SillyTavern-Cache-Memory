@@ -1,7 +1,7 @@
-import { LocalMemoryStorage } from './local-memory-storage.js?v=1.27.56';
-import { aggregateVersion, summaryVersion, memoryContentDigest, mergeForCurrentChat, mergeMemoryStoresSafely, normalizeStore } from './memory-store.js?v=1.27.56';
-import { retryOperation, waitForRetry } from './retry.js?v=1.27.56';
-import { chatFileIdentity, memoryFromChatFile } from './chat-file.js?v=1.27.56';
+import { LocalMemoryStorage } from './local-memory-storage.js?v=1.27.57';
+import { aggregateVersion, summaryVersion, memoryContentDigest, mergeForCurrentChat, mergeMemoryStoresSafely, normalizeStore } from './memory-store.js?v=1.27.57';
+import { retryOperation, waitForRetry } from './retry.js?v=1.27.57';
+import { chatFileIdentity, memoryFromChatFile } from './chat-file.js?v=1.27.57';
 
 export const MEMORY_SAVE_STATES = Object.freeze({
     PENDING: 'pending',
@@ -134,7 +134,8 @@ function validateAuthoritativeRecord(record, chatId) {
 }
 
 export class MemoryPersistenceCoordinator {
-    constructor({ getChatId, getMetadata, readRemoteStore, saveMetadata, readAuthoritativeStore = null, readAuthoritativeHistory = null, commitAuthoritative = null, authoritativeAvailable = () => true, storage = null, durableStorage = globalThis.indexedDB ? new LocalMemoryStorage() : null, sessionStorage = null, locks = null, createJournalChannel = null, onStatus = () => {}, timeoutMs = 45000, retryDelay = waitForRetry }) {
+    constructor({ getConflictPolicy = () => 'ask', getChatId, getMetadata, readRemoteStore, saveMetadata, readAuthoritativeStore = null, readAuthoritativeHistory = null, commitAuthoritative = null, authoritativeAvailable = () => true, storage = null, durableStorage = globalThis.indexedDB ? new LocalMemoryStorage() : null, sessionStorage = null, locks = null, createJournalChannel = null, onStatus = () => {}, timeoutMs = 45000, retryDelay = waitForRetry }) {
+        this.getConflictPolicy = getConflictPolicy;
         this.retryDelay = retryDelay;
         this.getChatId = getChatId;
         this.getMetadata = getMetadata;
@@ -610,7 +611,7 @@ export class MemoryPersistenceCoordinator {
         const entry = this.pending.get(chatId);
         const epoch = this.epoch;
         const active = () => !signal?.aborted && String(this.getChatId() ?? '') === chatId && this.epoch === epoch && this.pending.get(chatId) === entry;
-        if (!entry || !active()) return false;
+        if (!entry || !active() || this.getConflictPolicy() === 'local') return false;
         const resume = this.pauseSaves(chatId);
         try {
             const authority = Boolean(this.readAuthoritativeStore && this.authoritativeAvailable());
@@ -641,6 +642,7 @@ export class MemoryPersistenceCoordinator {
     }
 
     holdConflict(chatId, local, remote, recordConflicts = []) {
+        if (['local', 'server'].includes(this.getConflictPolicy())) queueMicrotask(() => this.flush(chatId));
         this.conflicts.set(chatId, { local: clone(local), remote: clone(remote), recordConflicts: clone(recordConflicts) });
         return this.setState(chatId, MEMORY_SAVE_STATES.CONFLICT, '服务器与本机存在无法安全判定的变化；双方副本已保留，未覆盖服务器');
     }
@@ -650,6 +652,7 @@ export class MemoryPersistenceCoordinator {
         const id = String(chatId ?? '');
         if (!id || String(this.getChatId() ?? '') !== id) return this.getState(id);
         if (background && (this.readController || this.pausedSaves.has(id) || this.journalReadError)) return;
+        if (this.conflicts.has(id) && ['local', 'server'].includes(this.getConflictPolicy())) return this.flush(id);
         if (this.conflicts.has(id)) {
             const signal = background ? this.beginRead(true) : undefined;
             try {
@@ -831,6 +834,7 @@ export class MemoryPersistenceCoordinator {
             reason,
             ...(isManualEdit(reason) || previous && retainsManualEdit(previous) ? { manualEdit: true } : {}),
             restore: reason === 'memory import' || Boolean(previous?.restore),
+            resolvedConflict: reason.startsWith('current chat conflict policy:') || Boolean(previous?.resolvedConflict),
             writeIdentity: reason === 'chat file identity changed' || Boolean(previous?.writeIdentity),
             sequence: ++this.sequence,
             queuedAt: new Date().toISOString(),
@@ -1040,12 +1044,29 @@ export class MemoryPersistenceCoordinator {
 
     async flush(chatId = this.getChatId()) {
         const id = String(chatId ?? '');
-        if (!id || !this.pending.has(id)) return this.getState(id);
+        const automatic = ['local', 'server'].includes(this.getConflictPolicy());
+        if (!id || !this.pending.has(id) && !(automatic && this.conflicts.has(id))) return this.getState(id);
         if (this.running.has(id)) return this.running.get(id);
         if (this.pausedSaves.has(id)) return this.getState(id);
         const visible = this.replacementStores.get(id)?.store;
         if (visible && this.pending.get(id)?.replacementFallback) visible.replacementView = clone(this.pending.get(id).replacementFallback);
-        const task = this.process(id).catch(error => this.setState(id, MEMORY_SAVE_STATES.FAILED, error.message)).finally(() => {
+        const task = (async () => {
+            let state;
+            // Bound repeated races with other devices; never recurse into the
+            // running flush while resolving a persisted or newly found conflict.
+            for (let attempt = 0; attempt < 3; attempt++) {
+                if (this.conflicts.has(id) && ['local', 'server'].includes(this.getConflictPolicy())) {
+                    const result = await this.resolveConflict(id, this.getConflictPolicy(), { flush: false, backup: true });
+                    if (!result) {
+                        if (String(this.getChatId()) === id && this.conflicts.has(id)) continue;
+                        return this.getState(id);
+                    }
+                }
+                state = await this.process(id);
+                if (state.state !== MEMORY_SAVE_STATES.CONFLICT || !['local', 'server'].includes(this.getConflictPolicy())) return state;
+            }
+            return this.setState(id, MEMORY_SAVE_STATES.FAILED, '其他设备持续修改同一条记忆，自动处理未完成；双方副本保留，请稍后重试');
+        })().catch(error => this.setState(id, MEMORY_SAVE_STATES.FAILED, error.message)).finally(() => {
             this.running.delete(id);
             const pending = this.pending.get(id);
             if (pending?.replacementFallback && String(this.getChatId()) === id) this.getMetadata().cache_memory = clone(pending.replacementFallback);
@@ -1181,7 +1202,7 @@ export class MemoryPersistenceCoordinator {
             if (!stillActive() || this.pending.get(chatId)?.sequence !== entry.sequence) continue;
             const remoteDigest = memoryContentDigest(remote);
             const baseRevision = Number(entry.baseSnapshot?.sync?.revision ?? 0);
-            if (!entry.restore && canAdoptNewerUpload(entry, remote) && remote.sync.writerId && remote.sync.writerId !== this.writerId
+            if (this.getConflictPolicy() !== 'local' && !entry.restore && canAdoptNewerUpload(entry, remote) && remote.sync.writerId && remote.sync.writerId !== this.writerId
                 && Number(remote.sync.revision) > baseRevision) {
                 await this.rememberSnapshot(chatId, entry.snapshot, '另一设备最新上传前的本机副本');
                 if (!stillActive() || this.pending.get(chatId)?.sequence !== entry.sequence) continue;
@@ -1199,7 +1220,7 @@ export class MemoryPersistenceCoordinator {
                 return this.setState(chatId, MEMORY_SAVE_STATES.CONFLICT, '完整性保护：待保存副本无删除标记却丢失记忆；双方保留，未写入或合并');
             }
             const firstAuthority = useAuthority && !authoritativeRecord?.store && Number(this.baselines.get(chatId)?.revision ?? 0) === 0;
-            if (!firstAuthority && this.protectRead(chatId, entry.baseSnapshot, remote)) { await this.persistPending(); return this.getState(chatId); }
+            if (!firstAuthority && !(entry.resolvedConflict && remoteDigest === entry.baseDigest) && this.protectRead(chatId, entry.baseSnapshot, remote)) { await this.persistPending(); return this.getState(chatId); }
             if (remoteDigest === entry.digest && !restoredConflict && !Object.keys(remoteRecovery ?? {}).length && !(entry.writeIdentity && !useAuthority)) {
                 await this.rememberSnapshot(chatId, remote);
                 if (!stillActive() || this.pending.get(chatId)?.sequence !== entry.sequence) continue;
@@ -1475,7 +1496,7 @@ export class MemoryPersistenceCoordinator {
 
     resolveConflictByMerge(chatId = this.getChatId()) { return this.resolveConflict(chatId, 'local'); }
 
-    async resolveConflict(chatId = this.getChatId(), preference = 'local') {
+    async resolveConflict(chatId = this.getChatId(), preference = 'local', { flush = true, backup = false } = {}) {
         const id = String(chatId ?? ''), epoch = this.epoch;
         if (!this.conflicts.has(id) || String(this.getChatId()) !== id) return null;
         const authority = Boolean(this.readAuthoritativeStore && this.authoritativeAvailable());
@@ -1486,7 +1507,14 @@ export class MemoryPersistenceCoordinator {
         if (authority) fresh.sync.revision = Number(record?.revision || 0);
         // Read the actual current chat after the asynchronous fetch. A normal
         // validation pass or a new disjoint server record must not restart a dialog.
-        const local = normalizeStore(clone(this.getMetadata().cache_memory), id);
+        const local = normalizeStore(clone(this.pending.get(id)?.snapshot ?? this.getMetadata().cache_memory), id);
+        const localDigest = memoryContentDigest(local), pendingSequence = this.pending.get(id)?.sequence;
+        if (backup) {
+            await this.rememberSnapshot(id, local, '自动处理冲突前的本机副本');
+            await this.rememberSnapshot(id, fresh, '自动处理冲突前的服务器副本');
+            if (String(this.getChatId()) !== id || this.epoch !== epoch || this.pending.get(id)?.sequence !== pendingSequence
+                || memoryContentDigest(this.pending.get(id)?.snapshot ?? this.getMetadata().cache_memory) !== localDigest) return null;
+        }
         const reviewed = this.conflicts.get(id)?.remote ?? fresh;
         const decision = preference === 'server' ? mergeForCurrentChat(null, reviewed, local, id) : mergeForCurrentChat(null, local, reviewed, id);
         const result = mergeMemoryStoresSafely(reviewed, decision.merged, fresh, id);
@@ -1498,7 +1526,11 @@ export class MemoryPersistenceCoordinator {
         this.conflicts.delete(id); this.pending.delete(id);
         this.baselines.set(id, { digest: memoryContentDigest(fresh), revision: fresh.sync.revision, snapshot: clone(fresh), authoritative: authority });
         await this.enqueue(merged, `current chat conflict policy: ${preference}`);
-        await this.flush(id);
+        if (!this.pending.has(id)) {
+            await this.persistPending();
+            this.setState(id, MEMORY_SAVE_STATES.CONFIRMED, '冲突已按默认策略处理，服务器读回与当前记忆一致');
+        }
+        if (flush) await this.flush(id);
         return result;
     }
 

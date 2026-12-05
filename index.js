@@ -1,4 +1,4 @@
-import { getSummaryEntries, getSummaryEntryAt, displayFloor } from './src/opening-source.js?v=1.27.56';
+import { getSummaryEntries, getSummaryEntryAt, displayFloor } from './src/opening-source.js?v=1.27.57';
 import {
     chat,
     chat_metadata,
@@ -13,27 +13,27 @@ import {
 } from '../../../../script.js';
 import { extension_settings, getContext } from '../../../extensions.js';
 import { promptManager } from '../../../openai.js';
-import { SummaryApiClient } from './src/api-client.js?v=1.27.56';
-import { ApiCacheAdapterBridge, describeApiConnection } from './src/api-cache-adapter.js?v=1.27.56';
-import { API_KEY_STORAGE_KEY, INJECTION_KEY, INJECTION_MODES, MODULE_ID, normalizeLoadedSettings, normalizeSettings } from './src/defaults.js?v=1.27.56';
-import { CacheDiagnostics, refreshSnapshot, shouldRefreshInjection } from './src/cache-control.js?v=1.27.56';
-import { CacheMemoryInjectionPublisher } from './src/injection-target.js?v=1.27.56';
-import { chatFloorOffset, chatInheritedThrough, getAssistantMessages, trimBranchTimeline, resetBranchNumbering } from './src/utils.js?v=1.27.56';
-import { MemoryStore } from './src/memory-store.js?v=1.27.56';
-import { MemorySummarizer } from './src/summarizer.js?v=1.27.56';
-import { CacheMemoryUI } from './src/ui.js?v=1.27.56';
-import { createMemoryVerificationScheduler, MemoryPersistenceCoordinator, readSillyTavernRemoteStore } from './src/persistence.js?v=1.27.56';
-import { MemoryServerClient } from './src/memory-server.js?v=1.27.56';
-import { filterCoveredHistory, promptHistoryFloor } from './src/history-handoff.js?v=1.27.56';
-import { chatFileIdentity } from './src/chat-file.js?v=1.27.56';
-import { captureChatFile, chatFileDownload, prepareChatBranch, saveChatBranch } from './src/chat-branch.js?v=1.27.56';
-import { memoryContentDigest } from './src/memory-store.js?v=1.27.56';
-import { BackgroundMemoryTasks } from './src/background-memory.js?v=1.27.56';
-import { hydrateHostChat, saveHostMetadata, hostMessageIndex } from './src/host-chat.js?v=1.27.56';
-import { summaryUserSource } from './src/summary-source.js?v=1.27.56';
-import { characterCardSources, normalizeCharacterTables, characterTablesEnabled } from './src/character-tables.js?v=1.27.56';
-import { CharacterReferenceTracker, cardReferences, structuredReferenceRows } from './src/character-sources.js?v=1.27.56';
-import { referenceSafeSnapshot } from './src/injection.js?v=1.27.56';
+import { SummaryApiClient } from './src/api-client.js?v=1.27.57';
+import { ApiCacheAdapterBridge, describeApiConnection } from './src/api-cache-adapter.js?v=1.27.57';
+import { API_KEY_STORAGE_KEY, INJECTION_KEY, INJECTION_MODES, MODULE_ID, normalizeLoadedSettings, normalizeSettings } from './src/defaults.js?v=1.27.57';
+import { CacheDiagnostics, refreshSnapshot, shouldRefreshInjection } from './src/cache-control.js?v=1.27.57';
+import { CacheMemoryInjectionPublisher } from './src/injection-target.js?v=1.27.57';
+import { chatFloorOffset, chatInheritedThrough, getAssistantMessages, trimBranchTimeline, resetBranchNumbering } from './src/utils.js?v=1.27.57';
+import { MemoryStore } from './src/memory-store.js?v=1.27.57';
+import { MemorySummarizer } from './src/summarizer.js?v=1.27.57';
+import { CacheMemoryUI } from './src/ui.js?v=1.27.57';
+import { createMemoryVerificationScheduler, MemoryPersistenceCoordinator, readSillyTavernRemoteStore } from './src/persistence.js?v=1.27.57';
+import { MemoryServerClient } from './src/memory-server.js?v=1.27.57';
+import { filterCoveredHistory, promptHistoryFloor } from './src/history-handoff.js?v=1.27.57';
+import { chatFileIdentity } from './src/chat-file.js?v=1.27.57';
+import { captureChatFile, chatFileDownload, prepareChatBranch, saveChatBranch } from './src/chat-branch.js?v=1.27.57';
+import { memoryContentDigest } from './src/memory-store.js?v=1.27.57';
+import { BackgroundMemoryTasks } from './src/background-memory.js?v=1.27.57';
+import { hydrateHostChat, saveHostMetadata, hostMessageIndex } from './src/host-chat.js?v=1.27.57';
+import { summaryUserSource } from './src/summary-source.js?v=1.27.57';
+import { characterCardSources, normalizeCharacterTables, characterTablesEnabled } from './src/character-tables.js?v=1.27.57';
+import { CharacterReferenceTracker, cardReferences, structuredReferenceRows } from './src/character-sources.js?v=1.27.57';
+import { referenceSafeSnapshot } from './src/injection.js?v=1.27.57';
 
 const LOG_PREFIX = '[Cache Memory]';
 let settings;
@@ -175,6 +175,10 @@ function updateSettings(patch) {
     }
     extension_settings[MODULE_ID] = settings;
     saveSettingsDebounced();
+    if (Object.hasOwn(patch, 'memoryConflictPolicy')) {
+        void persistence.flush().catch(error => console.warn(LOG_PREFIX, error));
+        reconcileMemoryVerification?.({ immediate: true, force: true });
+    }
     if (enabled !== settings.enabled) {
         if (!settings.enabled && !persistence.needsVerification(activeChatId)) persistence.cancelBackgroundRead();
         reconcileMemoryVerification?.({ immediate: settings.enabled, force: true });
@@ -191,6 +195,7 @@ function persistSettings() {
 const persistence = new MemoryPersistenceCoordinator({
     getChatId: memoryChatId,
     getMetadata: () => chat_metadata,
+    getConflictPolicy: () => settings.memoryConflictPolicy,
     storage: window.localStorage,
     sessionStorage: window.sessionStorage,
     locks: window.navigator.locks,

@@ -1,11 +1,11 @@
-import { normalizeCharacterTables } from './character-tables.js?v=1.27.56';
-import { normalizeThemeMode } from './ui-theme.js?v=1.27.56';
-import { ENSEMBLE_PROMPTS } from './ensemble-prompts.js?v=1.27.56';
+import { normalizeCharacterTables } from './character-tables.js?v=1.27.57';
+import { normalizeThemeMode } from './ui-theme.js?v=1.27.57';
+import { ENSEMBLE_PROMPTS } from './ensemble-prompts.js?v=1.27.57';
 export { ENSEMBLE_PROMPTS };
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.56';
-import { DEFAULT_API_CACHE_POLICY, normalizeApiCacheConnections, normalizeApiCachePolicy } from './api-cache-adapter.js?v=1.27.56';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.57';
+import { DEFAULT_API_CACHE_POLICY, normalizeApiCacheConnections, normalizeApiCachePolicy } from './api-cache-adapter.js?v=1.27.57';
 
-export const PLUGIN_VERSION = '1.27.56';
+export const PLUGIN_VERSION = '1.27.57';
 
 export const MODULE_ID = 'cache_memory';
 export const METADATA_KEY = 'cache_memory';
@@ -1816,6 +1816,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     uiThemeMode: 'system',
     showWandButton: true,
     autoSummarize: true,
+    memoryConflictPolicy: 'ask',
     activeStateEnabled: true,
     characterTables: normalizeCharacterTables(),
     independentApi: true,
@@ -1905,6 +1906,7 @@ export function normalizeSettings(saved = {}) {
         uiThemeMode: normalizeThemeMode(source.uiThemeMode),
         showWandButton: source.showWandButton !== false,
         autoSummarize: source.autoSummarize !== false,
+        memoryConflictPolicy: ['local', 'server'].includes(source.memoryConflictPolicy) ? source.memoryConflictPolicy : 'ask',
         independentApi: source.independentApi !== false,
         strictCacheMode: source.strictCacheMode !== false,
         historyHandoff: source.historyHandoff === true,
