@@ -149,3 +149,50 @@ export function storyTimeForEvidence(summaries, evidence) {
     if (!needle) return '';
     return [...(summaries ?? [])].reverse().find(item => String(item.raw ?? item.event ?? '').includes(needle))?.storyTime ?? '';
 }
+
+// Read-only rendering helpers. Existing metadata extraction stays unchanged.
+// A stage's end date is not the date of every event in that stage.
+const relativeStoryTime = /(?:昨天|昨日|昨晚|昨夜|昨儿|前天|前日|前晚|大前天|今天|今日|今晚|今早|明天|明日|明晚|后天|前几[天日周]|[一二两三四五六七八九十百数几半\d]+(?:个)?(?:天|日|周|星期|月|年)(?:前|后)|上(?:周|星期|个月|月|年)|下(?:周|星期|个月|月|年)|yesterday|tomorrow|\b(?:days?|weeks?|months?|years?) ago\b)/iu;
+
+export function storyTimeRangeLabel(start, end) {
+    const first = cleanValue(start), last = cleanValue(end);
+    return first && last ? (first === last ? first : first + ' 至 ' + last) : first ? '仅知起点 ' + first : last ? '仅知终点 ' + last : '';
+}
+
+function calendarDate(value) {
+    const source = cleanValue(value);
+    if (/(?:至|~|～|[–—])\s*(?:\d{1,4}[年/.\-]|\d{1,2}日)/u.test(source)) return null;
+    const match = source.match(/^(\d{4})\s*[年/.\-]\s*(\d{1,2})\s*[月/.\-]\s*(\d{1,2})(?:日)?(?=$|\s|周|[上下午晚晨傍凌])/u);
+    if (!match) return null;
+    const [, y, m, d] = match.map(Number);
+    const date = new Date(0);
+    date.setUTCFullYear(y, m - 1, d);
+    if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return null;
+    return date;
+}
+
+const dateLabel = date => [String(date.getUTCFullYear()).padStart(4, '0'), String(date.getUTCMonth() + 1).padStart(2, '0'), String(date.getUTCDate()).padStart(2, '0')].join('/');
+
+export function anchorStoryTime(text, { time, start, end, always = false } = {}) {
+    const value = String(text ?? '');
+    const relative = relativeStoryTime.test(value);
+    if (!relative && !always) return value;
+    const exact = cleanValue(time);
+    const range = storyTimeRangeLabel(start, end);
+    if (!exact && !range) return value;
+    const first = calendarDate(exact || start), last = calendarDate(exact || end);
+    const day = first && last && dateLabel(first) === dateLabel(last) ? first : null;
+    // Keep the original wording and evidence intact. Only resolve calendar
+    // day offsets where a single source date is known; "几个月前" is not exact.
+    const offsets = [
+        [/大前天/u, -3, '大前天'], [/(?<!大)前天|前日|前晚/u, -2, '前天'],
+        [/昨天|昨日|昨晚|昨夜|昨儿|yesterday/iu, -1, '昨天/昨晚'],
+        [/今天|今日|今晚|今早/u, 0, '今天'], [/明天|明日|明晚|tomorrow/iu, 1, '明天'], [/后天/u, 2, '后天'],
+    ];
+    const resolved = day ? offsets.filter(([pattern]) => pattern.test(value)).map(([, offset, label]) => {
+        const date = new Date(day); date.setUTCDate(date.getUTCDate() + offset);
+        return label + '=' + dateLabel(date);
+    }) : [];
+    return value + '（' + (exact ? '来源剧情时间：' + exact : '来源剧情区间：' + range)
+        + (relative ? '；相对时间以来源为基准' : '') + (resolved.length ? '；' + resolved.join('，') : '') + '）';
+}

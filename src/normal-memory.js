@@ -1,4 +1,4 @@
-import { hasLastingResult } from './active-state.js?v=1.27.59';
+import { hasLastingResult } from './active-state.js?v=1.27.60';
 // Normal-mode generation only. Never replay these selectors over saved memory
 // or use them in injection: omitted deltas remain in the new Summary narrative.
 const clean = value => String(value ?? '').trim();
@@ -32,7 +32,7 @@ export function selectNormalChanges(changes, known = []) {
         const signature = item => JSON.stringify([clean(item.value), item.status, item.category || old?.category || '',
             item.acquisition || 'obtained', item.lifetime || old?.lifetime || 'permanent', item.condition || old?.condition || '',
             [...new Set(item.actors?.length ? item.actors : [item.entity])].sort()]);
-        if (old && signature(row) === signature(old)) continue;
+        if (old && signature(row) === signature(old) && (!row.playerEstablished || old.playerEstablished)) continue;
         selected.set(row.id, row);
     }
     return [...selected.values()];

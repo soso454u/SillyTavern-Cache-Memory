@@ -1,8 +1,8 @@
-import { fnv1a } from './utils.js?v=1.27.59';
-import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.59';
-import { storyTimeForEvidence } from './story-metadata.js?v=1.27.59';
-import { isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState } from './active-state.js?v=1.27.59';
-import { isRejectedSummary } from './response-quality.js?v=1.27.59';
+import { fnv1a } from './utils.js?v=1.27.60';
+import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.60';
+import { storyTimeForEvidence, anchorStoryTime, storyTimeRangeLabel } from './story-metadata.js?v=1.27.60';
+import { isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState } from './active-state.js?v=1.27.60';
+import { isRejectedSummary } from './response-quality.js?v=1.27.60';
 
 export const hasAggregateContent = item => Boolean(String(item?.content ?? '').trim() || item?.memoryKind === 'facts' && Array.isArray(item.factUpdates));
 
@@ -27,7 +27,7 @@ export function summaryText(item, { includeTransitionEvidence = false } = {}) {
     // Manual edits and legacy XML records use their current visible fields.
     const text = item.format === 'structured'
         ? buildStructuredSummary(parseStructuredSummary(item.raw) ?? item)
-        : `${item.title}\n人物：${item.characters}\n事件：${item.event}`;
+        : `${item.title}\n人物：${item.characters}${item.storyTime ? `\n时间：${item.storyTime}` : ''}\n事件：${item.event}`;
     return includeTransitionEvidence && item.transitionEvidence
         ? `${text}\n[TURN_FACTS]\n${JSON.stringify(item.transitionEvidence)}` : text;
 }
@@ -94,7 +94,7 @@ export const isEmptyKeepText = value => /^(?:无|暂无|none)(?:[（(][\s\S]*[�
 export function formatKeepItems(items) {
     const seen = new Set();
     return items.filter(item => item.status === 'active' && !isEmptyKeepText(item.text) && normalizeKeepText(item.text) && !seen.has(normalizeKeepText(item.text)) && seen.add(normalizeKeepText(item.text)))
-        .map(item => `- ${item.id} | ${item.text}`).join('\n') || '无';
+        .map(item => `- ${item.id} | ${anchorStoryTime(item.text, { time: item.sourceStoryTime, always: true })}`).join('\n') || '无';
 }
 
 // Recover only durable, attributable facts from retained data. This is a
@@ -225,14 +225,14 @@ export function projectLongFacts(store, throughFloor = Infinity, { includeTracke
             if (matches.some(fact => factIsNewer(fact, item))) continue;
             if (matches.length === 1 && matchesTrackedValue(matches[0].text, item, item.value)) {
                 const fact = matches[0];
-                facts.set(fact.id, { ...fact, stateId: item.id, tracked: true });
+                facts.set(fact.id, { ...fact, stateId: item.id, tracked: true, ...(item.sourceStoryTime ? { sourceStoryTime: item.sourceStoryTime } : {}) });
                 continue;
             }
             if (!matches.length && (includeTracked === 'existing' || item.lifetime === 'temporary')) continue;
             const id = matches[0]?.id ?? item.id;
             for (const duplicate of matches.slice(1)) facts.set(duplicate.id, { ...duplicate, status: 'superseded' });
             facts.set(id, { id, stateId: item.id, text: `【${item.entity}｜${item.key}】${item.value}`, status: 'active',
-                floor: item.sourceFloor, sourceId: item.sourceId, tracked: true, evidence: item.evidence });
+                floor: item.sourceFloor, sourceId: item.sourceId, tracked: true, evidence: item.evidence, sourceStoryTime: item.sourceStoryTime, storyStartTime: item.sourceStoryStartTime, storyEndTime: item.sourceStoryEndTime });
         }
     }
     return { legacy, facts: [...facts.values()] };
@@ -245,8 +245,8 @@ export function formatLongFacts(projection) {
             const key = JSON.stringify([item.startFloor, item.endFloor, item.content]);
             if (seen.has(key)) return false;
             seen.add(key); return true;
-        }).map(item => `[历史长期记忆 ${item.id}]\n${item.content}`),
-        ...projection.facts.filter(item => item.status === 'active').map(item => `- ${item.id} | ${item.text}`),
+        }).map(item => `[历史长期记忆 ${item.id}]\n${storyTimeRangeLabel(item.storyStartTime, item.storyEndTime) ? '来源剧情区间：' + storyTimeRangeLabel(item.storyStartTime, item.storyEndTime) + '\n' : ''}${item.content}`),
+        ...projection.facts.filter(item => item.status === 'active').map(item => `- ${item.id} | ${anchorStoryTime(item.text, { time: item.sourceStoryTime, start: item.storyStartTime, end: item.storyEndTime, always: Boolean(item.sourceStoryTime) })}`),
     ].join('\n') || '无';
 }
 

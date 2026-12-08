@@ -1,14 +1,15 @@
-import { characterTablesEnabled, selectedTableRecords, CHARACTER_TABLES, tableForRecord } from './character-tables.js?v=1.27.59';
-import { INJECTION_MODES } from './defaults.js?v=1.27.59';
-import { checkpointHistoricalFacts, collectKeepItems, formatKeepItems, formatLongFacts, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.59';
-import { stripStructuredSections } from './summary-format.js?v=1.27.59';
-import { hasLastingResult, isContinuityChange, isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState, reconcileTrackedCheckpoint } from './active-state.js?v=1.27.59';
-import { historyPublicationLimit } from './history-handoff.js?v=1.27.59';
-import { stageStartLabel } from './opening-source.js?v=1.27.59';
-import { summaryStoryBlock } from './summary-source.js?v=1.27.59';
-import { aggregateVersion } from './memory-store.js?v=1.27.59';
+import { characterTablesEnabled, selectedTableRecords, CHARACTER_TABLES, tableForRecord } from './character-tables.js?v=1.27.60';
+import { INJECTION_MODES } from './defaults.js?v=1.27.60';
+import { checkpointHistoricalFacts, collectKeepItems, formatKeepItems, formatLongFacts, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.60';
+import { stripStructuredSections } from './summary-format.js?v=1.27.60';
+import { hasLastingResult, isContinuityChange, isPriorityContinuityFact, isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState, reconcileTrackedCheckpoint } from './active-state.js?v=1.27.60';
+import { historyPublicationLimit } from './history-handoff.js?v=1.27.60';
+import { stageStartLabel } from './opening-source.js?v=1.27.60';
+import { summaryStoryBlock } from './summary-source.js?v=1.27.60';
+import { aggregateVersion } from './memory-store.js?v=1.27.60';
+import { anchorStoryTime, storyTimeRangeLabel } from './story-metadata.js?v=1.27.60';
 
-export function memoryReadingRules() { return '历史事件用于继承，不要求重演；当前结果以明确的新证据为准，逐人区分认知，任务完成与奖励领取分别判断。'; }
+export function memoryReadingRules() { return '历史事件用于继承，不要求重演；当前结果以明确的新证据为准，逐人区分认知，任务完成与奖励领取分别判断。本聊天平行线的已确认玩家设定（包括明确未发生的经历）优先于矛盾的世界书／原线与角色误解，不得反转否定事实。以最后已知剧情时间及其后更晚的原文或玩家明确时间跳跃为基准；历史相对时间仅对应来源场景，不能按当前日期重新解释。按事件发生时间判断间隔，无法确定则不编造，不把过去数月或数年的旧事称作昨天。'; }
 
 export function referenceSafeSnapshot(snapshot, store, sourceRows = []) {
     if (!snapshot) return snapshot;
@@ -16,7 +17,7 @@ export function referenceSafeSnapshot(snapshot, store, sourceRows = []) {
         .filter(row => row.displayOnly || ['world-info','character-card'].includes(row.evidenceOrigin) || sourceRows.includes(row));
     if (!rows.length) return snapshot;
     const lines=new Set(rows.flatMap(row=>{const base=`${row.entity} · ${row.key}：${row.value}`;return [`- ${base}`,`- ${base}${row.condition?`；条件：${row.condition}`:''}${row.acquisition==='pending'?'（未领取）':''}`];}));
-    const clean=text=>String(text??'').split('\n').filter(line=>!lines.has(line.trim())).join('\n');
+    const clean=text=>String(text??'').split('\n').filter(line=>!lines.has(line.trim().replace(/（玩家明确设定）$/u, '').replace(/（来源剧情(?:时间|区间)：[^\n]*）$/u, ''))).join('\n');
     let value=snapshot.value;
     const blocks=snapshot.blocks?.map(block=>{
         if(block.coversHistory)return block;
@@ -28,6 +29,8 @@ export function referenceSafeSnapshot(snapshot, store, sourceRows = []) {
 }
 
 // Original CP5 / Long50 coverage. Never inject all per-floor Summary Events.
+const storyRangeLine = item => { const range = storyTimeRangeLabel(item.storyStartTime, item.storyEndTime); return range ? '来源剧情区间：' + range + '\n' : ''; };
+
 export function historicalStoryBlocks(store, throughFloor, includeCP = true, floorOffset = 0) {
     const valid = item => isUsableMemory(item) && item.endFloor <= throughFloor;
     const meaningful = text => Boolean(text?.trim()) && !/^(?:无|无新增|none)[。.!]?$/iu.test(text.trim());
@@ -40,7 +43,7 @@ export function historicalStoryBlocks(store, throughFloor, includeCP = true, flo
     const result = arcs.map(({ memory, story }) => ({ id: `story:long:${memory.id}`, type: 'long-story', coversHistory: true,
         ...(memory.openingContentFingerprint ? { openingContentFingerprint: memory.openingContentFingerprint } : {}),
         startFloor: memory.startFloor, endFloor: memory.endFloor,
-        text: `[LONG_STORY_${stageStartLabel(memory) + floorOffset}_${memory.endFloor + floorOffset}]\n${story.trim()}` }));
+        text: `[LONG_STORY_${stageStartLabel(memory) + floorOffset}_${memory.endFloor + floorOffset}]\n${storyRangeLine(memory)}${story.trim()}` }));
     if (!includeCP) return result.sort((a, b) => a.startFloor - b.startFloor);
     const seen = new Set();
     for (const cp of store.checkpoints.filter(valid).sort((a, b) => a.startFloor - b.startFloor || a.endFloor - b.endFloor)) {
@@ -59,7 +62,7 @@ export function historicalStoryBlocks(store, throughFloor, includeCP = true, flo
         const block = { id: `checkpoint:${cp.id}`, type: 'checkpoint', startFloor: cp.startFloor, endFloor: cp.endFloor,
             coversHistory: Boolean(story || meaningful(prose.replace(/^\s*\[CHECKPOINT\]\s*/iu, ''))),
             ...(cp.openingContentFingerprint ? { openingContentFingerprint: cp.openingContentFingerprint } : {}),
-            text: `[CHECKPOINT_${String(cp.id).split('-').at(-1)} | 第${stageStartLabel(cp) + floorOffset}–${cp.endFloor + floorOffset}层 · 历史剧情]\n${narrative}` };
+            text: `[CHECKPOINT_${String(cp.id).split('-').at(-1)} | 第${stageStartLabel(cp) + floorOffset}–${cp.endFloor + floorOffset}层 · 历史剧情]\n${storyRangeLine(cp)}${narrative}` };
         if (meaningful(narrative.replace(/^\s*\[CHECKPOINT\]\s*/iu, ''))) result.push(block);
     }
     return result.sort((a, b) => a.startFloor - b.startFloor || a.endFloor - b.endFloor);
@@ -145,11 +148,16 @@ export function relevantSnapshotRows(store, throughFloor) {
     const important = /(?:伤|疾病|毒|昏迷|限制|禁令|身份|关系|认知|秘密|调查|证据|能力|技能|等级|积分|点数|余额|股份|股权|债务|契约|承诺|禁忌|任务|计划|线索|物品归属|监控|药效|影响|危险|异能)/u;
     const trivialDone = /(?:行李箱密码|便签位置|便利贴位置|临时站位|当前姿势|普通衣着|已成功开箱|已收拾完毕)/u;
     return projectActiveState(store, throughFloor, { forMemory: true }).filter(item => {
-        if (item.needsReview || !isTrackedActive(item) || item.category === 'history' || isContinuityChange(item)) return false;
+        if (item.needsReview || !isTrackedActive(item) || (item.category === 'history' && !isPriorityContinuityFact(item)) || isContinuityChange(item)) return false;
         if (item.kind === 'thread') return !/^(?:普通消息|随手问候|等待回复)$/u.test(item.key);
         if (trivialDone.test(item.key + item.value) && item.lifetime === 'temporary') return false;
         return durable.test(item.category ?? '') || important.test(item.key + ' ' + item.value);
     });
+}
+
+function anchoredStateLine(row, text) {
+    return anchorStoryTime(text, { time: row.sourceStoryTime, start: row.sourceStoryStartTime,
+        end: row.sourceStoryEndTime, always: isPriorityContinuityFact(row) || row.category === 'milestone' });
 }
 
 function hasSameNarrativeFact(row, lines) {
@@ -171,7 +179,7 @@ export function tableMemoryInjectionRows(store, through, narrative = '', setting
         || /伤|疾病|毒|昏迷|限制|禁令|债务|契约|承诺|禁忌|线索|监控|药效|危险/u.test(row.key);
     const printed=narrative.split(/[。！？\n]/u).map(canonical),seen=new Set();let budget=2400;
     const candidates=relevantSnapshotRows(store,through);
-    return (settings?selectedTableRecords(candidates,settings):candidates).filter(critical)
+    return (settings?selectedTableRecords(candidates,settings):candidates).filter(row => !isPriorityContinuityFact(row)).filter(critical)
         .filter(row=>row.kind==='thread'||!recent.size||recent.has(row.entity)||(row.actors??[]).some(name=>recent.has(name)))
         .sort((a,b)=>Number(b.kind==='thread')-Number(a.kind==='thread')||(b.sourceFloor||0)-(a.sourceFloor||0)||a.id.localeCompare(b.id))
         .filter(row=>{
@@ -262,21 +270,31 @@ export function currentInjectionBlocks(store, settings, mode = settings.injectio
             return text && !/^(?:无|none)[。.]?$/iu.test(text.trim()) && !latestStory.includes(canonical(text)) ? [`[${name}]\n${text}`] : [];
         });
         if (context.length) blocks.push({ id: 'legacy:latest-context', type: 'legacy-context', startFloor: latest.startFloor,
-            endFloor: latest.endFloor, text: '[LEGACY_CONTEXT]\n' + context.join('\n') });
+            endFloor: latest.endFloor, text: '[LEGACY_CONTEXT]\n' + storyRangeLine(latest) + context.join('\n') });
     }
     const projection = projectLongFacts(store, through, { includeTracked: 'existing' });
     const currentTrackedValue = row => !projection.facts.some(fact => fact.status === 'active'
         && fact.floor > row.sourceFloor && (fact.stateId === row.id || isAtomicTrackedEntry(fact.text, row))
         && !matchesTrackedValue(fact.text, row, row.value));
+    const tracked = projectActiveState(store, through, { forMemory: true });
+    // Player source may be removed by lastUserOnly even in the recent raw
+    // window. Publish core facts through the available Rolling floor; frozen
+    // modes continue to respect their existing publication boundary.
+    const prioritySource = rolling && completed > through ? projectActiveState(store, completed, { forMemory: true }) : tracked;
+    const priorityIds = new Set(settings.activeStateEnabled !== false
+        ? [...tracked, ...prioritySource].filter(row => !row.needsReview && isPriorityContinuityFact(row)).map(row => row.id) : []);
+    const priorityById = new Map(prioritySource.map(row => [row.id, row]));
+    const trackedById = new Map(tracked.map(row => [row.id, row]));
+    const priority = prioritySource.filter(row => priorityIds.has(row.id) && !row.needsReview && isTrackedActive(row) && row.acquisition !== 'pending');
     const displayedStates = new Map();
     // Tables are optional, separately labelled, and frozen at the same CP/Long
     // boundary. Never append their rows into Summary, CP or Long prose.
     if (characterTablesEnabled(store, settings)) {
-        const records = selectedTableRecords(tableMemoryInjectionRows(store, through, blocks.map(block=>block.text).join('\n'),settings).filter(currentTrackedValue), settings);
+        const records = selectedTableRecords(tableMemoryInjectionRows(store, through, blocks.map(block=>block.text).join('\n'),settings).filter(row => !priorityIds.has(row.id) && currentTrackedValue(row)), settings);
         const tables = CHARACTER_TABLES.flatMap(table => {
             const lines = records.filter(row => tableForRecord(row) === table.key).map(row => {
                 displayedStates.set(row.id, row);
-                return `- ${row.entity} · ${row.key}：${row.value}${row.condition ? `；条件：${row.condition}` : ''}${row.acquisition === 'pending' ? '（未领取）' : ''}`;
+                return '- ' + anchoredStateLine(row, `${row.entity} · ${row.key}：${row.value}${row.condition ? `；条件：${row.condition}` : ''}${row.acquisition === 'pending' ? '（未领取）' : ''}`);
             });
             return lines.length ? [`【${table.label}】`, ...lines] : [];
         });
@@ -293,9 +311,18 @@ export function currentInjectionBlocks(store, settings, mode = settings.injectio
         if (!key || seen.has(key)) return false;
         seen.add(key); return true;
     };
-    const tracked = projectActiveState(store, through, { forMemory: true });
+    if (priority.length) {
+        const lines = priority.map(row => {
+            displayedStates.set(row.id, row);
+            const base = continuityLine(row) + (row.condition ? `；条件：${row.condition}` : '');
+            uncovered(base); // suppress exact older duplicates in the Long/KEEP projection
+            return '- ' + anchoredStateLine(row, base) + (row.playerEstablished ? '（玩家明确设定）' : '');
+        });
+        blocks.push({ id: 'continuity:player-facts', type: 'continuity', startFloor: through, endFloor: through,
+            text: '[CONFIRMED_CONTINUITY_FACTS | 当前平行线的长期边界及已确认经历]\n' + lines.join('\n') });
+    }
     const correctedHistory = row => row.category === 'milestone' && (row.playerCorrection || row.manual && row.history.length);
-    const continuity = tracked.filter(row => isContinuityChange(row) && !row.needsReview
+    const continuity = tracked.filter(row => !priorityIds.has(row.id) && isContinuityChange(row) && !row.needsReview
         && (isTrackedActive(row) || correctedHistory(row)) && currentTrackedValue(row));
     for (const [historical, id, heading] of [
         [true, 'continuity:history', '[CONFIRMED_HISTORY | 已确认经历，缺记不等于未发生]'],
@@ -305,7 +332,7 @@ export function currentInjectionBlocks(store, settings, mode = settings.injectio
             .map(row => {
                 const line = continuityLine(row);
                 if (line) displayedStates.set(row.id, row);
-                return line && correctedHistory(row) ? line + '（设定纠正，以此为准）' : line;
+                return line && anchoredStateLine(row, correctedHistory(row) ? line + '（设定纠正，以此为准）' : line);
             }).filter(Boolean).filter(line => {
                 // An identical value in dated history does not say it is still current.
                 const newText = uncovered(line);
@@ -315,11 +342,11 @@ export function currentInjectionBlocks(store, settings, mode = settings.injectio
             text: heading + '\n' + lines.map(line => '- ' + line).join('\n') });
     }
     if (!['advanced', 'ensemble'].includes(store.summaryMode) && settings.activeStateEnabled !== false) {
-        const lines = relevantSnapshotRows(store, through).filter(row => currentTrackedValue(row) && !alreadyWritten(row))
+        const lines = relevantSnapshotRows(store, through).filter(row => !priorityIds.has(row.id) && currentTrackedValue(row) && !alreadyWritten(row))
             .map(row => {
                 displayedStates.set(row.id, row);
-                return continuityLine(row) + (row.acquisition === 'pending' ? '（尚未领取）' : '')
-                    + (row.condition ? `；条件：${row.condition}` : '');
+                return anchoredStateLine(row, continuityLine(row) + (row.acquisition === 'pending' ? '（尚未领取）' : '')
+                    + (row.condition ? `；条件：${row.condition}` : ''));
             }).filter(uncovered);
         if (lines.length) blocks.push({ id: 'continuity:tracked', type: 'continuity', startFloor: through, endFloor: through,
             text: `[TRACKED_STATE | 截至第${through + floorOffset}层]\n${lines.map(line => '- ' + line).join('\n')}` });
@@ -331,12 +358,16 @@ export function currentInjectionBlocks(store, settings, mode = settings.injectio
         || row.status === 'superseded' && /(?:永久|不可逆|终身|失去.{0,8}(?:右臂|左臂|双腿|视力)|摧毁|重大损失|重大债务)/u.test(row.text))
         .filter(fact => {
             const state = displayedStates.get(fact.stateId);
+            if (priorityIds.has(fact.stateId) && (state && matchesTrackedValue(fact.text, state, state.value)
+                || (priorityById.has(fact.stateId) && (matchesTrackedHistory(fact.text, priorityById.get(fact.stateId)) || !isTrackedActive(priorityById.get(fact.stateId)))))) return false;
             return (!state || !matchesTrackedValue(fact.text, state, state.value)) && uncovered(fact.text);
         }).map(row => {
             // Free-text plans in old Long records have no stable state ID.
             // Their status was recorded at that floor and may need newer evidence.
             const date = !row.stateId && !row.asOfFloor && /(?:尚未|仍有效|目前|当前)/u.test(row.text) ? `截至第${row.floor}层：` : '';
-            return '- ' + row.id + ' | ' + date + row.text;
+            const source = priorityById.get(row.stateId) ?? trackedById.get(row.stateId);
+            return '- ' + row.id + ' | ' + date + anchorStoryTime(row.text, { time: source?.sourceStoryTime || row.sourceStoryTime,
+                start: source?.sourceStoryStartTime || row.storyStartTime, end: source?.sourceStoryEndTime || row.storyEndTime, always: Boolean(source?.sourceStoryTime || row.sourceStoryTime) });
         });
     if (latest && !readSection(latest.content, 'Stage Story')) {
         for (const text of checkpointHistoricalFacts(store, through, printed)) if (uncovered(text)) facts.push('- ' + text);
@@ -350,7 +381,7 @@ export function currentInjectionBlocks(store, settings, mode = settings.injectio
     // Legacy Long formats may contain important durable history.
     for (const memory of projection.legacy) {
         const lines = stripStructuredSections(memory.content, hiddenSections).split('\n');
-        for (const line of lines) if (line.trim() && !/^\s*\[/.test(line) && uncovered(line)) facts.push('- ' + line.trim());
+        for (const line of lines) if (line.trim() && !/^\s*\[/.test(line) && uncovered(line)) facts.push('- ' + anchorStoryTime(line.trim(), { start: memory.storyStartTime, end: memory.storyEndTime }));
     }
     if (facts.length) blocks.push({
         id: 'long:current-facts', type: 'long', startFloor: 1, endFloor: through,
@@ -363,6 +394,18 @@ export function currentInjectionBlocks(store, settings, mode = settings.injectio
         id: 'keep:active', type: 'keep', startFloor: 0, endFloor: through,
         keepIds: keeps.map(row => row.id), text: '[KEEP]\n' + formatted
     });
+    if (blocks.length) {
+        const times = [
+            ...Object.values(store.summaries ?? {}).filter(row => isUsableMemory(row) && row.floor <= completed && row.storyTime)
+                .map(row => ({ floor: row.floor, time: row.storyTime })),
+            ...[...store.checkpoints, ...store.longMemories].filter(row => isUsableMemory(row) && row.endFloor <= completed && (row.currentStoryTime || row.storyEndTime))
+                .map(row => ({ floor: row.endFloor, time: row.currentStoryTime || row.storyEndTime })),
+        ].filter(row => row.time && !/^(?:无|未知|不详|none|null)[。.]?$/iu.test(row.time.trim())).sort((a, b) => b.floor - a.floor);
+        const latestTime = times[0];
+        blocks.push({ id: 'continuity:reading-rules', type: 'continuity', startFloor: through, endFloor: through,
+            text: '[STORY_TIME_REFERENCE]\n' + (latestTime ? `最后已知剧情时间（截至第${latestTime.floor + floorOffset}层）：${latestTime.time}。\n` : '最后已知剧情时间：未知。\n')
+                + memoryReadingRules() });
+    }
     return blocks;
 }
 

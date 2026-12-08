@@ -1,20 +1,20 @@
-import { selectedTableRecords, parseCharacterAppearances } from './character-tables.js?v=1.27.59';
-import { structuredReferenceRows, referenceCandidates, appearingCharacterReferences, formatCharacterReferences, parseReferenceChanges, CHARACTER_REFERENCE_RULES, referenceSignature } from './character-sources.js?v=1.27.59';
-import { isOutputTruncated } from './api-client.js?v=1.27.59';
-import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.59';
-import { isRejectedSummary } from './response-quality.js?v=1.27.59';
-import { memoryGenerationSettings } from './defaults.js?v=1.27.59';
-import { generationPrompt } from './generation-prompts.js?v=1.27.59';
-import { chatInheritedThrough, getAssistantMessages, replacePromptVariables } from './utils.js?v=1.27.59';
-import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.59';
-import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.59';
-import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.59';
-import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata } from './story-metadata.js?v=1.27.59';
-import { summaryVersion, aggregateVersion, indexSummaries } from './memory-store.js?v=1.27.59';
-import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, isContinuityChange, stateId } from './active-state.js?v=1.27.59';
-import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.59';
-import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.59';
-import { getOpeningSource, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.59';
+import { selectedTableRecords, parseCharacterAppearances } from './character-tables.js?v=1.27.60';
+import { structuredReferenceRows, referenceCandidates, appearingCharacterReferences, formatCharacterReferences, parseReferenceChanges, CHARACTER_REFERENCE_RULES, referenceSignature } from './character-sources.js?v=1.27.60';
+import { isOutputTruncated } from './api-client.js?v=1.27.60';
+import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.60';
+import { isRejectedSummary } from './response-quality.js?v=1.27.60';
+import { memoryGenerationSettings } from './defaults.js?v=1.27.60';
+import { generationPrompt } from './generation-prompts.js?v=1.27.60';
+import { chatInheritedThrough, getAssistantMessages, replacePromptVariables } from './utils.js?v=1.27.60';
+import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.60';
+import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.60';
+import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.60';
+import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata, storyTimeRangeLabel } from './story-metadata.js?v=1.27.60';
+import { summaryVersion, aggregateVersion, indexSummaries } from './memory-store.js?v=1.27.60';
+import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, isContinuityChange, isPriorityContinuityFact, stateId } from './active-state.js?v=1.27.60';
+import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.60';
+import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.60';
+import { getOpeningSource, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.60';
 
 function findSummaryEntry(chat, messageId, messageIndex) {
     const entry = getSummaryEntryAt(chat, messageIndex);
@@ -27,17 +27,21 @@ function pad(value) {
 
 function trackedContext(rows) {
     const context = rows.filter(item => !item.needsReview)
-        .map(({ id, kind, entity, key, value, status, category, condition, lifetime, acquisition, sourceFloor, evidenceStartFloor, previousEra }) =>
+        .map(({ id, kind, entity, key, value, status, category, condition, lifetime, acquisition, sourceFloor, evidenceStartFloor, sourceStoryTime, sourceStoryStartTime, sourceStoryEndTime, playerEstablished, previousEra }) =>
             JSON.stringify({ id, kind, entity, key, value, status, category, condition, lifetime, acquisition, sourceFloor,
                 ...(previousEra ? { previousEra: true } : {}),
+                ...(sourceStoryTime ? { sourceStoryTime } : {}),
+                ...(sourceStoryStartTime || sourceStoryEndTime ? { sourceStoryStartTime, sourceStoryEndTime } : {}),
+                ...(playerEstablished ? { playerEstablished: true } : {}),
                 ...(evidenceStartFloor < sourceFloor ? { evidenceStartFloor } : {}) })).join('\n');
     return context ? `\n\n[CURRENT_TRACKED_STATE]\n${context}` : '';
 }
 
 function generationTrackedRows(rows, settings) {
     if (settings.summaryMode === 'normal' && settings.continuityEnabled) return rows;
-    const continuity = settings.continuityEnabled ? rows.filter(isContinuityChange) : [];
-    const tables = settings.activeStateEnabled ? selectedTableRecords(rows.filter(row => !isContinuityChange(row)), settings) : [];
+    const core = row => isContinuityChange(row) || isPriorityContinuityFact(row);
+    const continuity = settings.continuityEnabled ? rows.filter(core) : [];
+    const tables = settings.activeStateEnabled ? selectedTableRecords(rows.filter(row => !isContinuityChange(row) && (!settings.continuityEnabled || !isPriorityContinuityFact(row))), settings) : [];
     return [...continuity, ...tables];
 }
 
@@ -529,7 +533,7 @@ export class MemorySummarizer {
             if (trackChanges && (settings.activeStateEnabled || parsed.changes)) {
                 let storyChanges='';
                 try { const rows=JSON.parse(String(parsed.changes??'').replace(/^\s*```(?:json)?\s*|\s*```\s*$/gu,'')); if(Array.isArray(rows))storyChanges=JSON.stringify(rows.filter(row=>!row?.referenceId&&row?.category!=='appearance')); } catch { /* Invalid deltas remain rejected by the existing parser. */ }
-                const changes = generationTrackedRows(parseStateChanges(storyChanges, [summarySource.text, ...userSource.messages.map(message => message.text)], known, { advanced, corrections }), settings);
+                const changes = generationTrackedRows(parseStateChanges(storyChanges, [summarySource.text, ...userSource.messages.map(message => message.text)], known, { advanced, corrections, playerSources: userSource.messages.map(message => message.text) }), settings);
                 const selected = selectNormalChanges(changes, known);
                 if (settings.activeStateEnabled || selected.length) record.stateChanges = selected;
             }
@@ -561,6 +565,20 @@ export class MemorySummarizer {
                     if (!prior || !row.reviewOnly && selectNormalChanges([row], [prior]).length) changes.set(id, row);
                 }
                 record.stateChanges = [...changes.values()];
+            }
+            // The structured delta is usable even when the generated Event
+            // forgot the fact. Keep its verbatim player evidence in TURN_FACTS
+            // and a concise visible fallback without re-running the model.
+            const playerFacts = (record.stateChanges ?? []).filter(row => row.playerEstablished && !row.reviewOnly && row.status === 'active');
+            if (playerFacts.length) {
+                record.transitionEvidence = [...new Set([transitionEvidence, ...playerFacts.map(row => row.evidence)].filter(Boolean))].join('\n');
+                const visible = [record.event, record.state].join('\n');
+                const missing = playerFacts.filter(row => !visible.includes(row.value) && !visible.includes(row.evidence))
+                    .map(row => `${row.entity} · ${row.key}：${row.value}`);
+                if (missing.length) {
+                    record.state = [record.state && !/^(?:无|none)[。.]?$/iu.test(record.state.trim()) ? record.state : '', ...missing].filter(Boolean).join('\n');
+                    if (record.format === 'structured') record.raw = buildStructuredSummary(record);
+                }
             }
             await this.commitMemory(() => {
                 const saved = this.store.addSummary(record, { overwrite, entry, background: deferAggregates || this.aggregateDeferrals > 0 });
@@ -1133,7 +1151,7 @@ export class MemorySummarizer {
                 throw Object.assign(new Error('聚合期间来源已改变，未提交过期 Long Memory'), { code: 'SOURCE_CHANGED' });
             }
         };
-        const checkpointText = sorted.map(item => `[${item.id.toUpperCase()} | 第${stageStartLabel(item)}-${item.endFloor}层]\n${checkpointEvidenceText(item)}`).join('\n\n');
+        const checkpointText = sorted.map(item => `[${item.id.toUpperCase()} | 第${stageStartLabel(item)}-${item.endFloor}层]\n${storyTimeRangeLabel(item.storyStartTime, item.storyEndTime) ? '来源剧情区间：' + storyTimeRangeLabel(item.storyStartTime, item.storyEndTime) + '\n' : ''}${checkpointEvidenceText(item)}`).join('\n\n');
         const known = trackedStateVersion ? projectActiveState(this.generationStore(), endFloor, { forMemory: true }) : [];
         const continuity = trackedContext(generationTrackedRows(known, settings));
         const userContent = `[EXISTING_LONG_FACTS]\n${priorLongFacts}${continuity}\n\n[CHECKPOINT_STATE]\n${checkpointText}`

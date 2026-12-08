@@ -1,10 +1,18 @@
-import { parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.59';
-import { playerCorrectionEvidence, isLongTimeJump } from './summary-source.js?v=1.27.59';
-import { fnv1a } from './utils.js?v=1.27.59';
-import { isRejectedSummary } from './response-quality.js?v=1.27.59';
+import { parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.60';
+import { playerCorrectionEvidence, isLongTimeJump } from './summary-source.js?v=1.27.60';
+import { fnv1a } from './utils.js?v=1.27.60';
+import { isRejectedSummary } from './response-quality.js?v=1.27.60';
 
 export const ACTIVE_THREAD_STATUSES = ['published', 'active', 'ready', 'unclaimed'];
 export const isTrackedActive = item => !item?.previousEra && (item?.kind === 'thread' ? ACTIVE_THREAD_STATUSES.includes(item.status) : item?.status === 'active');
+// Core player facts and narrowly selected, evidenced negative history survive
+// optional table limits; routine historical events remain in story summaries.
+const importantHistory = /(?:关系|恋爱|婚姻|婚恋|性经历|性关系|亲密经历|感情|交往|伴侣|结婚|婚配|身世|身份|任职|阵营|重大经历|relationship|romantic|marriage|sexual|affiliation)/iu;
+const negativeHistory = /(?:从未|未曾|从来(?:没|不)|始终(?:没|未|单身)|没(?:有)?[^。；;\n]{0,32}(?:过|发生|在一起|恋爱|交往|关系|结婚)|未(?:与|和|发生|建立|发展|参加|加入|结婚|恋爱)|(?:never|has not|have not|did not)\b)/iu;
+export const isPriorityContinuityFact = row => row?.kind === 'state' && row.lifetime !== 'temporary'
+    && Boolean(row.evidence) && (row.playerEstablished === true && ['relationship', 'history', 'identity', 'profile'].includes(row.category)
+        || ['history', 'relationship'].includes(row.category) && importantHistory.test(row.key + ' ' + row.value)
+            && negativeHistory.test(row.value) && negativeHistory.test(row.evidence));
 export const isContinuityChange = item => item.kind === 'state' && ['milestone', 'staffing', 'ownership', 'profile'].includes(item.category);
 const clean = value => String(value ?? '').trim();
 const validSummary = item => item && !isRejectedSummary(item) && item.frozen !== false && item.status !== 'failed';
@@ -52,16 +60,27 @@ export function stateId(item) {
 
 // Only a small, evidenced delta is extracted in the existing Summary request.
 // Legacy Open/State prose is retained, never guessed into a completed task.
-export function parseStateChanges(text, source, known = [], { advanced = false, corrections = [] } = {}) {
+export function parseStateChanges(text, source, known = [], { advanced = false, corrections = [], playerSources = [] } = {}) {
     let rows;
     try { rows = JSON.parse(clean(text).replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { return []; }
     if (!Array.isArray(rows)) return [];
     const byId = new Map(known.map(item => [item.id, item]));
     const evidenceSources = Array.isArray(source) ? source : [source];
-    return rows.slice(0, advanced ? 96 : 24).flatMap(row => {
+    // Do not let ordinary deltas push explicit player facts past the existing cap.
+    const isPlayerSource = row => row?.playerEstablished === true && row.confirmed === true && row.kind === 'state'
+        && ['relationship', 'history', 'identity', 'profile'].includes(clean(row.category))
+        && clean(row.evidence).length >= 4 && clean(row.entity) && clean(row.evidence).includes(clean(row.entity))
+        && playerSources.some(text => String(text).includes(clean(row.evidence)));
+    const ordered = [...rows.filter(isPlayerSource), ...rows.filter(row => !isPlayerSource(row))];
+    return ordered.slice(0, advanced ? 96 : 24).flatMap(row => {
         if (!row || !['thread', 'state'].includes(row.kind) || row.confirmed !== true) return [];
-        const entity = clean(row.entity), key = clean(row.key), value = clean(row.value), evidence = clean(row.evidence);
+        const entity = clean(row.entity), key = clean(row.key), evidence = clean(row.evidence);
+        let value = clean(row.value);
         if (!entity || !key || !value || evidence.length < 4 || !evidenceSources.some(text => String(text).includes(evidence))) return [];
+        // If an explicit player quote asserts a negative relationship/history
+        // but the model drops the negation, preserve the source wording instead.
+        if (isPlayerSource(row) && ['relationship', 'history'].includes(clean(row.category))
+            && importantHistory.test(key + ' ' + evidence) && negativeHistory.test(evidence) && !negativeHistory.test(value)) value = evidence;
         if (row.kind === 'state' && /^(?:性别|gender|sex)$/iu.test(key)) {
             const escaped = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
             const explicit = new RegExp(`(?:性别|gender|sex)\\s*[:：=]\\s*${escaped(value)}|${escaped(entity)}\\s*(?:是|为)(?:一[个位名])?\\s*${escaped(value)}`, 'iu');
@@ -86,9 +105,11 @@ export function parseStateChanges(text, source, known = [], { advanced = false, 
             && playerCorrectionEvidence({ messages: [{ text: evidence }] }).includes(evidence);
         const change = { id, kind: row.kind, entity, key, value, evidence, status,
             ...(row.reviewOnly === true ? { reviewOnly: true } : {}), ...(playerCorrection ? { playerCorrection: true } : {}),
+            ...(isPlayerSource(row) ? { playerEstablished: true } : {}),
             actors: Array.isArray(row.actors) ? row.actors.map(clean).filter(Boolean) : byId.get(id)?.actors ?? [entity],
             category: clean(row.category || byId.get(id)?.category), acquisition: ['pending', 'obtained'].includes(row.acquisition) ? row.acquisition : byId.get(id)?.acquisition ?? (row.category === 'reward' ? 'pending' : 'obtained'),
             condition: Object.hasOwn(row, 'condition') ? clean(row.condition) : byId.get(id)?.condition ?? '', lifetime: ['temporary', 'permanent'].includes(row.lifetime) ? row.lifetime : byId.get(id)?.lifetime ?? 'permanent' };
+        if (change.playerEstablished && change.status === 'active') change.lifetime = 'permanent';
         if (!isContinuityChange(change)) return [change];
         if (!change.reviewOnly && !change.playerCorrection && !confirmedContinuityChange(change)) return [];
         return [{ ...change, lifetime: 'permanent' }];
@@ -157,6 +178,7 @@ function aggregateEvidence(record, kind) {
     const sections = [...story, ...transition.split('\n')].filter(Boolean);
     return { sections, kind, id: kind === 'summary' ? record.messageId : record.id,
         corrections: playerCorrectionEvidence({ messages: [{ text: transition }] }),
+        playerSources: kind === 'summary' ? (record.stateChanges ?? []).filter(row => row.playerEstablished && !row.reviewOnly).map(row => row.evidence).filter(Boolean) : [],
         startFloor: kind === 'summary' ? record.floor : record.startFloor,
         floor: kind === 'summary' ? record.floor : record.endFloor,
         fingerprint: fnv1a(JSON.stringify(kind === 'summary' ? [...story, transition].filter(Boolean) : story)) };
@@ -171,7 +193,7 @@ export function parseAggregateStateChanges(text, summaries, checkpoints, known) 
         const source = sources.get(clean(row.source).toLowerCase());
         const section = source?.sections.find(text => text.includes(clean(row.evidence)));
         if (!section) return [];
-        return parseStateChanges(JSON.stringify([row]), section, known, { advanced: true, corrections: source.corrections }).map(change => ({
+        return parseStateChanges(JSON.stringify([row]), section, known, { advanced: true, corrections: source.corrections, playerSources: source.playerSources }).map(change => ({
             ...change, evidenceSourceId: source.id, evidenceSourceKind: source.kind, evidenceFingerprint: source.fingerprint,
         }));
     });
@@ -239,6 +261,10 @@ export function projectActiveState(store, throughFloor = Infinity, { forMemory =
         records.set(recordKey, { ...old, ...change, manual: Boolean(change.manual), id: old?.id ?? change.id, ...source, history,
             evidenceOrigin: change.evidenceOrigin, displayOnly: isReferenceOnly(change),
             reviewConflicts: undefined, playerCorrection: change.playerCorrection || undefined,
+            playerEstablished: change.playerEstablished || (old?.value === change.value && old?.playerEstablished) || undefined,
+            sourceStoryTime: old?.value === change.value && old?.condition === change.condition && old?.sourceStoryTime ? old.sourceStoryTime : source.sourceStoryTime || '',
+            sourceStoryStartTime: old?.value === change.value && old?.condition === change.condition && old?.sourceStoryStartTime ? old.sourceStoryStartTime : source.sourceStoryStartTime || '',
+            sourceStoryEndTime: old?.value === change.value && old?.condition === change.condition && old?.sourceStoryEndTime ? old.sourceStoryEndTime : source.sourceStoryEndTime || '',
             evidenceStartFloor: source.evidenceStartFloor, originSourceId: change.manual ? change.sourceId : source.aggregate ? source.sourceId : old?.originSourceId ?? source.sourceId,
             condition: change.condition ?? old?.condition ?? '', actors: change.manual ? change.actors ?? [] : change.actors?.length ? change.actors : old?.actors ?? [] });
     };
@@ -264,12 +290,13 @@ export function projectActiveState(store, throughFloor = Infinity, { forMemory =
                 ? { ...change, playerCorrection: false } : change;
             events.push({ change: verified, floor: proof.floor, sequence: useCheckpoints ? 0.7 : 0.6, source: {
                 sourceId: memory.id, sourceFloor: proof.floor, evidenceStartFloor: proof.startFloor, needsReview: false, aggregate: true,
+                sourceStoryTime: kind === 'summary' ? record.storyTime || '' : '', sourceStoryStartTime: kind === 'checkpoint' ? record.storyStartTime || '' : '', sourceStoryEndTime: kind === 'checkpoint' ? record.storyEndTime || '' : '',
             } });
         }
     };
     for (const summary of summaries) {
         for (const change of summary.stateChanges ?? []) events.push({ change, floor: summary.floor, sequence: 0, source: {
-            sourceId: summary.messageId, sourceFloor: summary.floor, sourceFingerprint: summary.sourceFingerprint,
+            sourceId: summary.messageId, sourceFloor: summary.floor, sourceFingerprint: summary.sourceFingerprint, sourceStoryTime: summary.storyTime || '', sourceStoryStartTime: '', sourceStoryEndTime: '',
             needsReview: !validSummary(summary),
         } });
     }
@@ -277,7 +304,7 @@ export function projectActiveState(store, throughFloor = Infinity, { forMemory =
         const floor = Math.max(override.sourceFloor, override.appliedFloor ?? override.sourceFloor);
         if (floor > throughFloor) continue;
         events.push({ change: override, floor, sequence: override.sequence || 1,
-            source: { needsReview: false } });
+            source: { needsReview: false, sourceStoryTime: summarySources.get(override.sourceId)?.storyTime || '', sourceStoryStartTime: '', sourceStoryEndTime: '' } });
     }
     for (const memory of store.longMemories ?? []) {
         if (!validSummary(memory) || !['frozen', 'manual-edited', 'stale', 'orphaned'].includes(memory.status ?? 'frozen')
@@ -289,7 +316,7 @@ export function projectActiveState(store, throughFloor = Infinity, { forMemory =
             const [, entity, key, value, status] = match;
             const change = { kind: 'thread', entity: entity.trim(), key: key.trim(), value: value.trim(), status, evidence: line.trim() };
             change.id = stateId(change);
-            events.push({ change, floor: memory.endFloor, sequence: 0, source: { sourceId: memory.id, sourceFloor: memory.endFloor, needsReview: false, aggregate: true } });
+            events.push({ change, floor: memory.endFloor, sequence: 0, source: { sourceId: memory.id, sourceFloor: memory.endFloor, needsReview: false, aggregate: true, sourceStoryTime: '', sourceStoryStartTime: memory.storyStartTime || '', sourceStoryEndTime: memory.storyEndTime || '' } });
         }
     }
     for (const summary of summaries.filter(validSummary)) events.push({ summary, floor: summary.floor, sequence: 0.5 });
@@ -304,11 +331,11 @@ export function projectActiveState(store, throughFloor = Infinity, { forMemory =
             const resultText = summaryResultText(event.summary);
             for (const item of known) {
                 const change = explicitSummaryResult(item, event.summary, known, resultText);
-                if (change) replay(change, { sourceId: event.summary.messageId, sourceFloor: event.floor, needsReview: false });
+                if (change) replay(change, { sourceId: event.summary.messageId, sourceFloor: event.floor, needsReview: false, sourceStoryTime: event.summary.storyTime || '', sourceStoryStartTime: '', sourceStoryEndTime: '' });
             }
         } else if (event.checkpoint) {
             for (const change of checkpointResolutions(event.checkpoint, summaries, [...records.values()]))
-                replay(change, { sourceId: event.checkpoint.id, sourceFloor: event.floor, needsReview: false });
+                replay(change, { sourceId: event.checkpoint.id, sourceFloor: event.floor, needsReview: false, sourceStoryTime: '', sourceStoryStartTime: event.checkpoint.storyStartTime || '', sourceStoryEndTime: event.checkpoint.storyEndTime || '' });
         } else replay(event.change, event.source);
     }
     const latestJump = summaries.reduce((floor, row) =>
@@ -328,13 +355,13 @@ export function projectActiveState(store, throughFloor = Infinity, { forMemory =
 export function stateContext(store, throughFloor = Infinity) {
     // Ended tasks are still needed to prevent later summaries reopening them.
     return projectActiveState(store, throughFloor, { forMemory: true }).filter(item => !item.needsReview)
-        .map(({ id, kind, entity, key, value, status, condition, lifetime, acquisition, sourceFloor, previousEra }) => JSON.stringify({ id, kind, entity, key, value, status, condition, lifetime, acquisition, sourceFloor, ...(previousEra ? { previousEra: true } : {}) })).join('\n') || '无';
+        .map(({ id, kind, entity, key, value, status, condition, lifetime, acquisition, sourceFloor, sourceStoryTime, sourceStoryStartTime, sourceStoryEndTime, playerEstablished, previousEra }) => JSON.stringify({ id, kind, entity, key, value, status, condition, lifetime, acquisition, sourceFloor, ...(sourceStoryTime ? { sourceStoryTime } : {}), ...(sourceStoryStartTime || sourceStoryEndTime ? { sourceStoryStartTime, sourceStoryEndTime } : {}), ...(playerEstablished ? { playerEstablished: true } : {}), ...(previousEra ? { previousEra: true } : {}) })).join('\n') || '无';
 }
 
 export function activeStateVersion(store, throughFloor) {
     return fnv1a(JSON.stringify(projectActiveState(store, throughFloor, { forMemory: true }).sort((a, b) => a.id.localeCompare(b.id))
         .map(item => [item.id, item.entity, item.key, item.value, item.status, item.condition, item.lifetime, item.acquisition, item.needsReview,
-            item.sourceFloor, item.sourceId, item.evidence, item.manual, item.category, item.actors, item.evidenceStartFloor, item.previousEra || undefined])));
+            item.sourceFloor, item.sourceId, item.evidence, item.manual, item.category, item.actors, item.evidenceStartFloor, item.previousEra || undefined, ...(item.playerEstablished ? [true] : []), ...(item.sourceStoryTime || item.sourceStoryStartTime || item.sourceStoryEndTime ? [item.sourceStoryTime, item.sourceStoryStartTime, item.sourceStoryEndTime] : [])])));
 }
 
 export function trackedLines(store, throughFloor, kind) {
