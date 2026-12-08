@@ -1,4 +1,4 @@
-import { getAssistantMessageAt, getAssistantMessages, messageIdentity, messageContentFingerprint, messageFingerprint } from './utils.js?v=1.27.60';
+import { getAssistantMessageAt, getAssistantMessages, messageIdentity, messageContentFingerprint, messageFingerprint } from './utils.js?v=1.27.61';
 
 // Opening is an extra source of the first stage, never a permanent prompt block
 // or a renumbering of the existing assistant floors / CP5 / Long50 ranges.

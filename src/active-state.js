@@ -1,7 +1,7 @@
-import { parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.60';
-import { playerCorrectionEvidence, isLongTimeJump } from './summary-source.js?v=1.27.60';
-import { fnv1a } from './utils.js?v=1.27.60';
-import { isRejectedSummary } from './response-quality.js?v=1.27.60';
+import { parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.61';
+import { playerCorrectionEvidence, isLongTimeJump } from './summary-source.js?v=1.27.61';
+import { fnv1a } from './utils.js?v=1.27.61';
+import { isRejectedSummary } from './response-quality.js?v=1.27.61';
 
 export const ACTIVE_THREAD_STATUSES = ['published', 'active', 'ready', 'unclaimed'];
 export const isTrackedActive = item => !item?.previousEra && (item?.kind === 'thread' ? ACTIVE_THREAD_STATUSES.includes(item.status) : item?.status === 'active');
@@ -10,7 +10,7 @@ export const isTrackedActive = item => !item?.previousEra && (item?.kind === 'th
 const importantHistory = /(?:关系|恋爱|婚姻|婚恋|性经历|性关系|亲密经历|感情|交往|伴侣|结婚|婚配|身世|身份|任职|阵营|重大经历|relationship|romantic|marriage|sexual|affiliation)/iu;
 const negativeHistory = /(?:从未|未曾|从来(?:没|不)|始终(?:没|未|单身)|没(?:有)?[^。；;\n]{0,32}(?:过|发生|在一起|恋爱|交往|关系|结婚)|未(?:与|和|发生|建立|发展|参加|加入|结婚|恋爱)|(?:never|has not|have not|did not)\b)/iu;
 export const isPriorityContinuityFact = row => row?.kind === 'state' && row.lifetime !== 'temporary'
-    && Boolean(row.evidence) && (row.playerEstablished === true && ['relationship', 'history', 'identity', 'profile'].includes(row.category)
+    && Boolean(row.evidence) && (row.playerEstablished === true && ['relationship', 'history', 'identity', 'profile', 'knowledge'].includes(row.category)
         || ['history', 'relationship'].includes(row.category) && importantHistory.test(row.key + ' ' + row.value)
             && negativeHistory.test(row.value) && negativeHistory.test(row.evidence));
 export const isContinuityChange = item => item.kind === 'state' && ['milestone', 'staffing', 'ownership', 'profile'].includes(item.category);
@@ -68,7 +68,7 @@ export function parseStateChanges(text, source, known = [], { advanced = false, 
     const evidenceSources = Array.isArray(source) ? source : [source];
     // Do not let ordinary deltas push explicit player facts past the existing cap.
     const isPlayerSource = row => row?.playerEstablished === true && row.confirmed === true && row.kind === 'state'
-        && ['relationship', 'history', 'identity', 'profile'].includes(clean(row.category))
+        && ['relationship', 'history', 'identity', 'profile', 'knowledge'].includes(clean(row.category))
         && clean(row.evidence).length >= 4 && clean(row.entity) && clean(row.evidence).includes(clean(row.entity))
         && playerSources.some(text => String(text).includes(clean(row.evidence)));
     const ordered = [...rows.filter(isPlayerSource), ...rows.filter(row => !isPlayerSource(row))];
@@ -81,6 +81,9 @@ export function parseStateChanges(text, source, known = [], { advanced = false, 
         // but the model drops the negation, preserve the source wording instead.
         if (isPlayerSource(row) && ['relationship', 'history'].includes(clean(row.category))
             && importantHistory.test(key + ' ' + evidence) && negativeHistory.test(evidence) && !negativeHistory.test(value)) value = evidence;
+        // Explicit player knowledge boundaries are exact source facts: a
+        // paraphrase must not turn a private encounter into shared knowledge.
+        if (isPlayerSource(row) && clean(row.category) === 'knowledge') value = evidence;
         if (row.kind === 'state' && /^(?:性别|gender|sex)$/iu.test(key)) {
             const escaped = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
             const explicit = new RegExp(`(?:性别|gender|sex)\\s*[:：=]\\s*${escaped(value)}|${escaped(entity)}\\s*(?:是|为)(?:一[个位名])?\\s*${escaped(value)}`, 'iu');

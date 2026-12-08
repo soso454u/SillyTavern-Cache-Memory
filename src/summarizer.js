@@ -1,20 +1,20 @@
-import { selectedTableRecords, parseCharacterAppearances } from './character-tables.js?v=1.27.60';
-import { structuredReferenceRows, referenceCandidates, appearingCharacterReferences, formatCharacterReferences, parseReferenceChanges, CHARACTER_REFERENCE_RULES, referenceSignature } from './character-sources.js?v=1.27.60';
-import { isOutputTruncated } from './api-client.js?v=1.27.60';
-import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.60';
-import { isRejectedSummary } from './response-quality.js?v=1.27.60';
-import { memoryGenerationSettings } from './defaults.js?v=1.27.60';
-import { generationPrompt } from './generation-prompts.js?v=1.27.60';
-import { chatInheritedThrough, getAssistantMessages, replacePromptVariables } from './utils.js?v=1.27.60';
-import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.60';
-import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.60';
-import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.60';
-import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata, storyTimeRangeLabel } from './story-metadata.js?v=1.27.60';
-import { summaryVersion, aggregateVersion, indexSummaries } from './memory-store.js?v=1.27.60';
-import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, isContinuityChange, isPriorityContinuityFact, stateId } from './active-state.js?v=1.27.60';
-import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.60';
-import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.60';
-import { getOpeningSource, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.60';
+import { selectedTableRecords, parseCharacterAppearances } from './character-tables.js?v=1.27.61';
+import { structuredReferenceRows, referenceCandidates, appearingCharacterReferences, formatCharacterReferences, parseReferenceChanges, CHARACTER_REFERENCE_RULES, referenceSignature } from './character-sources.js?v=1.27.61';
+import { isOutputTruncated } from './api-client.js?v=1.27.61';
+import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.61';
+import { isRejectedSummary } from './response-quality.js?v=1.27.61';
+import { memoryGenerationSettings } from './defaults.js?v=1.27.61';
+import { generationPrompt } from './generation-prompts.js?v=1.27.61';
+import { chatInheritedThrough, getAssistantMessages, replacePromptVariables } from './utils.js?v=1.27.61';
+import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.61';
+import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.61';
+import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.61';
+import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata, storyTimeRangeLabel } from './story-metadata.js?v=1.27.61';
+import { summaryVersion, aggregateVersion, indexSummaries } from './memory-store.js?v=1.27.61';
+import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, isContinuityChange, isPriorityContinuityFact, stateId } from './active-state.js?v=1.27.61';
+import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.61';
+import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.61';
+import { getOpeningSource, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.61';
 
 function findSummaryEntry(chat, messageId, messageIndex) {
     const entry = getSummaryEntryAt(chat, messageIndex);

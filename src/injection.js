@@ -1,15 +1,15 @@
-import { characterTablesEnabled, selectedTableRecords, CHARACTER_TABLES, tableForRecord } from './character-tables.js?v=1.27.60';
-import { INJECTION_MODES } from './defaults.js?v=1.27.60';
-import { checkpointHistoricalFacts, collectKeepItems, formatKeepItems, formatLongFacts, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.60';
-import { stripStructuredSections } from './summary-format.js?v=1.27.60';
-import { hasLastingResult, isContinuityChange, isPriorityContinuityFact, isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState, reconcileTrackedCheckpoint } from './active-state.js?v=1.27.60';
-import { historyPublicationLimit } from './history-handoff.js?v=1.27.60';
-import { stageStartLabel } from './opening-source.js?v=1.27.60';
-import { summaryStoryBlock } from './summary-source.js?v=1.27.60';
-import { aggregateVersion } from './memory-store.js?v=1.27.60';
-import { anchorStoryTime, storyTimeRangeLabel } from './story-metadata.js?v=1.27.60';
+import { characterTablesEnabled, selectedTableRecords, CHARACTER_TABLES, tableForRecord } from './character-tables.js?v=1.27.61';
+import { INJECTION_MODES } from './defaults.js?v=1.27.61';
+import { checkpointHistoricalFacts, collectKeepItems, formatKeepItems, formatLongFacts, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.61';
+import { stripStructuredSections } from './summary-format.js?v=1.27.61';
+import { hasLastingResult, isContinuityChange, isPriorityContinuityFact, isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState, reconcileTrackedCheckpoint } from './active-state.js?v=1.27.61';
+import { historyPublicationLimit } from './history-handoff.js?v=1.27.61';
+import { stageStartLabel } from './opening-source.js?v=1.27.61';
+import { summaryStoryBlock } from './summary-source.js?v=1.27.61';
+import { aggregateVersion } from './memory-store.js?v=1.27.61';
+import { anchorStoryTime, storyTimeRangeLabel } from './story-metadata.js?v=1.27.61';
 
-export function memoryReadingRules() { return '历史事件用于继承，不要求重演；当前结果以明确的新证据为准，逐人区分认知，任务完成与奖励领取分别判断。本聊天平行线的已确认玩家设定（包括明确未发生的经历）优先于矛盾的世界书／原线与角色误解，不得反转否定事实。以最后已知剧情时间及其后更晚的原文或玩家明确时间跳跃为基准；历史相对时间仅对应来源场景，不能按当前日期重新解释。按事件发生时间判断间隔，无法确定则不编造，不把过去数月或数年的旧事称作昨天。'; }
+export function memoryReadingRules() { return '历史事件用于继承，不要求重演；当前结果以明确的新证据为准，任务完成与奖励领取分别判断。人物列表只是各场景出场索引，绝不代表共同在场或共同知情；逐人按实际目睹、听到、认出、被告知的证据确定知情范围。旁白、内心独白、私聊、他人秘密及未选中的备选剧情不自动成为角色知识；同伴关系、隔墙喊话或同时出场不证明知情。未证实知情的人不得写成已经知道或据此行动；仅在明确获悉后更新认知，区别见过外貌、知道称呼、认出真实身份。本聊天平行线的已确认玩家设定（包括明确未发生的经历）优先于矛盾的世界书／原线与角色误解，不得反转否定事实。以最后已知剧情时间及其后更晚的原文或玩家明确时间跳跃为基准；历史相对时间仅对应来源场景，不能按当前日期重新解释。按事件发生时间判断间隔，无法确定则不编造，不把过去数月或数年的旧事称作昨天。'; }
 
 export function referenceSafeSnapshot(snapshot, store, sourceRows = []) {
     if (!snapshot) return snapshot;
@@ -319,7 +319,7 @@ export function currentInjectionBlocks(store, settings, mode = settings.injectio
             return '- ' + anchoredStateLine(row, base) + (row.playerEstablished ? '（玩家明确设定）' : '');
         });
         blocks.push({ id: 'continuity:player-facts', type: 'continuity', startFloor: through, endFloor: through,
-            text: '[CONFIRMED_CONTINUITY_FACTS | 当前平行线的长期边界及已确认经历]\n' + lines.join('\n') });
+            text: '[CONFIRMED_CONTINUITY_FACTS | 当前平行线的长期边界、已确认经历及明确知情范围]\n' + lines.join('\n') });
     }
     const correctedHistory = row => row.category === 'milestone' && (row.playerCorrection || row.manual && row.history.length);
     const continuity = tracked.filter(row => !priorityIds.has(row.id) && isContinuityChange(row) && !row.needsReview
