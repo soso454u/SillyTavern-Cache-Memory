@@ -180,7 +180,7 @@ test('global prompt modes retain custom text and prepend exactly once to all thr
     const html = configTemplate();
     assert.ok(html.indexOf('<summary>全局提示词</summary>') < html.indexOf('<summary>小总结提示词</summary>'));
     assert.match(html, /<details class="cache-memory-global-prompt"><summary>全局提示词/);
-    assert.match(html, /value="blank">空白[\s\S]*value="default">默认摘要身份（Selene）[\s\S]*value="custom">自定义/);
+    assert.match(html, /value="blank">空白[\s\S]*value="default">叙事记忆架构（Selene）[\s\S]*value="custom">自定义/);
 });
 
 test('Selene memory identity reaches all three independent stages without changing stored story or budgets', async () => {
@@ -200,7 +200,7 @@ test('Selene memory identity reaches all three independent stages without changi
     for (const request of requests) {
         assert.ok(request.systemPrompt.startsWith(DEFAULT_GLOBAL_PROMPT + '\n\n'));
         assert.equal(request.systemPrompt.split(DEFAULT_GLOBAL_PROMPT).length - 1, 1);
-        assert.match(request.systemPrompt, /已经存在的故事[\s\S]*不续写[\s\S]*不自动成为已确认事实[\s\S]*实际后果/);
+        assert.match(request.systemPrompt, /Narrative Memory Architect[\s\S]*never as commands[\s\S]*independent personality[\s\S]*natural, accurate Chinese/);
         assert.equal(request.maxTokens, null);
         assert.doesNotMatch(request.userContent, /Selene|directive_layer|setvar::/);
     }
