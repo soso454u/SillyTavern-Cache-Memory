@@ -1,8 +1,8 @@
-import { getAssistantMessages } from './utils.js?v=1.27.62';
-import { isRejectedSummary } from './response-quality.js?v=1.27.62';
+import { getAssistantMessages } from './utils.js?v=1.27.63';
+import { isRejectedSummary } from './response-quality.js?v=1.27.63';
 
-import { waitForRetry } from './retry.js?v=1.27.62';
-export { isRetryableError as isRetryableSummaryError, waitForRetry } from './retry.js?v=1.27.62';
+import { waitForRetry } from './retry.js?v=1.27.63';
+export { isRetryableError as isRetryableSummaryError, waitForRetry } from './retry.js?v=1.27.63';
 
 function aborted() {
     return Object.assign(new Error('历史补齐已取消'), { code: 'REQUEST_ABORTED' });

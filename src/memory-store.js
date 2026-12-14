@@ -1,9 +1,9 @@
-import { getSummaryEntries } from './opening-source.js?v=1.27.62';
-import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.62';
-import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.62';
-import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.62';
-import { isRejectedSummary } from './response-quality.js?v=1.27.62';
-import { summaryUserSource, timeJumpEvidence, isLongTimeJump } from './summary-source.js?v=1.27.62';
+import { getSummaryEntries } from './opening-source.js?v=1.27.63';
+import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.63';
+import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.63';
+import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.63';
+import { isRejectedSummary } from './response-quality.js?v=1.27.63';
+import { summaryUserSource, timeJumpEvidence, isLongTimeJump } from './summary-source.js?v=1.27.63';
 
 export const STORE_VERSION = 6;
 const completeSummaryIndexes = new WeakSet();

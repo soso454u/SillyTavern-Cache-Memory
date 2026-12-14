@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-    DEFAULT_GLOBAL_PROMPT, DEFAULT_PROMPTS, V12761_DEFAULT_PROMPTS, NARRATIVE_LAYER_RULES,
+    DEFAULT_GLOBAL_PROMPT, DEFAULT_PROMPTS, V12761_DEFAULT_PROMPTS, V12762_SUMMARY_PROMPT, NARRATIVE_LAYER_RULES,
     globalPromptText, normalizeSettings, memoryGenerationSettings,
 } from '../src/defaults.js';
 import { generationPrompt } from '../src/generation-prompts.js';
@@ -59,6 +59,33 @@ test('v1.27.61 defaults migrate without overwriting any custom prompt or global 
     const retained = normalizeSettings({ prompts: custom, globalPromptMode: 'blank' });
     assert.deepEqual(retained.prompts, custom);
     assert.equal(retained.globalPromptMode, 'blank');
+});
+
+test('only the unedited v1.27.62 Summary upgrades, and its location rule matches the fallback', () => {
+    const previous = V12762_SUMMARY_PROMPT;
+    assert.equal(previous.length, 845);
+    assert.equal(normalizeSettings({ prompts: { summary: previous } }).prompts.summary, DEFAULT_PROMPTS.summary);
+    const edited = previous + '。';
+    const settings = normalizeSettings({ prompts: { summary: edited, state: '自定义提取' } });
+    assert.equal(settings.prompts.summary, edited);
+    assert.equal(settings.prompts.state, '自定义提取');
+    assert.match(DEFAULT_PROMPTS.summary, /缺失时只摘录当前正文明确写出的主场景原名/);
+    assert.doesNotMatch(DEFAULT_PROMPTS.summary, /只照录 SOURCE_METADATA 的已知主场景/);
+});
+
+test('the default visible format and the optional extraction block agree in both modes', () => {
+    for (const mode of ['normal', 'advanced']) {
+        const settings = memoryGenerationSettings(normalizeSettings({ globalPromptMode: 'blank' }), mode);
+        const summary = generationPrompt(settings, 'summary');
+        assert.doesNotMatch(summary, /State、Open、Quote|Quote 仅保留|收尾自查 Open/);
+        assert.equal(summary.split('[Changes]').length, 2);
+        assert.ok(summary.includes(generationPrompt(settings, 'state')));
+        const disabled = memoryGenerationSettings(normalizeSettings({ activeStateEnabled: false }), mode);
+        assert.doesNotMatch(generationPrompt(disabled, 'summary'), /Changes|reviewOnly|空增量|角色表格|持续状态增量/);
+        const long = generationPrompt(settings, 'longMemory');
+        assert.match(long, /UPDATED_FACTS 和 RETIRED_FACTS 必须引用同一楼层摘要的连续原句至少4字/);
+        assert.match(long, /仅 STATE_RESOLUTIONS 可改引 CHECKPOINT_STATE/);
+    }
 });
 
 test('runtime composition keeps source and knowledge safeguards even without the global identity', () => {

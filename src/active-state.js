@@ -1,7 +1,7 @@
-import { parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.62';
-import { playerCorrectionEvidence, isLongTimeJump } from './summary-source.js?v=1.27.62';
-import { fnv1a } from './utils.js?v=1.27.62';
-import { isRejectedSummary } from './response-quality.js?v=1.27.62';
+import { parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.63';
+import { playerCorrectionEvidence, isLongTimeJump } from './summary-source.js?v=1.27.63';
+import { fnv1a } from './utils.js?v=1.27.63';
+import { isRejectedSummary } from './response-quality.js?v=1.27.63';
 
 export const ACTIVE_THREAD_STATUSES = ['published', 'active', 'ready', 'unclaimed'];
 export const isTrackedActive = item => !item?.previousEra && (item?.kind === 'thread' ? ACTIVE_THREAD_STATUSES.includes(item.status) : item?.status === 'active');
@@ -512,8 +512,8 @@ export function trackedFactUpdates(updates, store, throughFloor, existingFacts =
 }
 
 export const STATE_EXTRACTION_RULES = `\n【持续状态增量】
-沿用 Summary 的 Open 和 State 叙述，在最后可附 [Changes]，值为 JSON 数组，无变化写 []。只输出本层明确变化，禁止整张角色卡。
-每项字段：kind(thread/state), id(更新已有事项必须复用上下文 ID；新增省略), entity(完整角色身份；同名 NPC 用剧情身份区分), key(稳定任务名或技能/属性名，等级不能作为 key), value(当前进度/最新确认值), status(published已发布/active进行中/ready条件满足待结算/unclaimed结算后待领取/completed已完成/failed失败/cancelled取消；state 为 active/expired), category(skill/attribute/reward/item/identity/knowledge/effect), acquisition(obtained/pending), condition(完成或失效条件), lifetime(permanent/temporary), actors(人物数组), evidence(本层原文连续引句，至少4字), confirmed:true。
+可见摘要后另起一行写 [Changes]，下一行写 JSON 数组，无变化写 []。数组不计入可见字数，只写必要增量。
+每项字段：kind(thread/state), id(更新已有事项必须复用上下文 ID；新增省略), entity(完整角色身份；同名 NPC 用剧情身份区分), key(稳定任务名或技能/属性名，等级不能作为 key), value(当前进度/最新确认值), status(published已发布/active进行中/ready条件满足待结算/unclaimed结算后待领取/completed已完成/failed失败/cancelled取消；state 为 active/expired), category(按下文或所选表格填写，常用 skill/attribute/reward/item/identity/knowledge/effect), acquisition(obtained/pending), condition(完成或失效条件), lifetime(permanent/temporary), actors(人物数组), evidence(本层原文连续引句，至少4字), confirmed:true。
 世界书候选任务、计划获取能力禁止提取；已正式发布的待领取奖励记 acquisition:pending，不能当作已获得的长期能力。任务正式发布后长期未提及仍 active；只凭剧情明确完成或系统结算才能 completed。已完成且领取的任务禁止恢复为进行中或待领取；后续重复任务须有明确重新发布的证据并使用区别于旧任务的新 key。首次看到的明确完成/领取结果也应记录，不依赖旧层已有 Changes。维持到入睡前等条件未满足不得提前完成。升级只更新同一技能当前等级，属性记最新确认数值，临时效果保留结束条件。NPC 认知、关系变化必须有明确证据。KEEP 仅强调关键事实，不堆放全部任务和技能。JSON 与正文合计遵守现有输出上限。`;
 
 export const STATE_AGGREGATION_RULES = `\n[CURRENT_TRACKED_STATE] 是截至本区间的已确认事项与角色状态，sourceFloor 表示最后确认楼层；NEW_SUMMARIES 或更晚 Checkpoint 中的明确变化优先于旧来源状态。已完成任务及已领取奖励不得复活为未完成/未领取；任务名称外的“任务：”“剧情判定”等格式不构成另一项任务。将仍有意义的任务进度/完成条件精简融入原 Open Threads、Current State 栏目；未提及不等于结束。区分历史事件和当前值，同一任务、属性、技能、物品或计划在当前状态中只保留一条最新确认值；旧计划被明确替代时移出当前计划，必要原因可留在原历史栏目。不得把同一条状态复制到多个栏目；人物认知差、重要 NPC 与尚未解决事项继续保留，不能因未提及而删除。同一技能仅呈现最新等级。Long Memory 只留长期能力、重要变化及必要历史结果，短期已结算任务不再作为活跃事项。无需回显 JSON，不重复 KEEP/已有 Long Facts，遵守原长度目标。`;

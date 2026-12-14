@@ -150,4 +150,5 @@ test('disabled opening auto-summary skips automatic completion but keeps manual 
     const record = await summarizer.summarizeMessage(opening.messageId, { deferAggregates: true });
     assert.equal(record.floor, 0);
     assert.equal(requests.length, 1);
+    assert.doesNotMatch(requests[0].systemPrompt, /Changes|持续状态增量|reviewOnly/);
 });
