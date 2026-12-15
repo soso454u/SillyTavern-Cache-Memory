@@ -275,6 +275,26 @@ test('background historical repair does not block the next turn Summary request'
     await f.summarizer.waitForAutomaticBackfill();
 });
 
+test('a busy repair picks up new gaps and the next CP boundary once without a manual click', async () => {
+    const f = fixture(3);
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    const complete = f.summarizer.apiClient.complete;
+    f.summarizer.apiClient.complete = async request => {
+        if (request.userContent.startsWith('[SUMMARY_SOURCE]\n合成正文1')) await held;
+        return complete(request);
+    };
+    await f.summarizer.summarizeLatest();
+    f.chat.push({ mes: '合成正文4', gen_started: 'g4' }, { mes: '合成正文5', gen_started: 'g5' });
+    await f.summarizer.summarizeLatest();
+    assert.equal((await f.summarizer.completeBeforeInjection()).busy, true);
+    release();
+    await f.summarizer.waitForAutomaticBackfill();
+    assert.equal(f.store.currentSummaries(f.chat).length, 5);
+    assert.equal(f.store.current().checkpoints.length, 1);
+    assert.equal(f.calls.length, 6);
+});
+
 test('automatic recovery skips backfill when automatic generation is disabled', async () => {
     const f = fixture(153);
     f.settings.autoSummarize = false;

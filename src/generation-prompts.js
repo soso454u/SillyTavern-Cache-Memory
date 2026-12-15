@@ -1,6 +1,6 @@
-import { CHARACTER_TABLES, normalizeCharacterTables } from './character-tables.js?v=1.27.63';
-import { DEFAULT_PROMPTS, withGlobalPrompt, NORMAL_SUMMARY_LENGTH_RULES } from './defaults.js?v=1.27.63';
-import { STATE_EXTRACTION_RULES } from './active-state.js?v=1.27.63';
+import { CHARACTER_TABLES, normalizeCharacterTables } from './character-tables.js?v=1.27.64';
+import { DEFAULT_PROMPTS, withGlobalPrompt, NORMAL_SUMMARY_LENGTH_RULES } from './defaults.js?v=1.27.64';
+import { STATE_EXTRACTION_RULES } from './active-state.js?v=1.27.64';
 
 const SUMMARY_BUDGET = `
 【普通摘要总字数预算】

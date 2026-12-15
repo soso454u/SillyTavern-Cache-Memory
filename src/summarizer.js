@@ -1,20 +1,20 @@
-import { selectedTableRecords, parseCharacterAppearances } from './character-tables.js?v=1.27.63';
-import { structuredReferenceRows, referenceCandidates, appearingCharacterReferences, formatCharacterReferences, parseReferenceChanges, CHARACTER_REFERENCE_RULES, referenceSignature } from './character-sources.js?v=1.27.63';
-import { isOutputTruncated } from './api-client.js?v=1.27.63';
-import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.63';
-import { isRejectedSummary } from './response-quality.js?v=1.27.63';
-import { memoryGenerationSettings } from './defaults.js?v=1.27.63';
-import { generationPrompt } from './generation-prompts.js?v=1.27.63';
-import { chatInheritedThrough, getAssistantMessages, replacePromptVariables } from './utils.js?v=1.27.63';
-import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.63';
-import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.63';
-import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.63';
-import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata, storyTimeRangeLabel } from './story-metadata.js?v=1.27.63';
-import { summaryVersion, aggregateVersion, indexSummaries } from './memory-store.js?v=1.27.63';
-import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, isContinuityChange, isPriorityContinuityFact, stateId } from './active-state.js?v=1.27.63';
-import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.63';
-import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.63';
-import { getOpeningSource, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.63';
+import { selectedTableRecords, parseCharacterAppearances } from './character-tables.js?v=1.27.64';
+import { structuredReferenceRows, referenceCandidates, appearingCharacterReferences, formatCharacterReferences, parseReferenceChanges, CHARACTER_REFERENCE_RULES, referenceSignature } from './character-sources.js?v=1.27.64';
+import { isOutputTruncated } from './api-client.js?v=1.27.64';
+import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.64';
+import { isRejectedSummary } from './response-quality.js?v=1.27.64';
+import { memoryGenerationSettings } from './defaults.js?v=1.27.64';
+import { generationPrompt } from './generation-prompts.js?v=1.27.64';
+import { chatInheritedThrough, getAssistantMessages, replacePromptVariables } from './utils.js?v=1.27.64';
+import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.64';
+import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.64';
+import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.64';
+import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata, storyTimeRangeLabel } from './story-metadata.js?v=1.27.64';
+import { summaryVersion, aggregateVersion, indexSummaries } from './memory-store.js?v=1.27.64';
+import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, isContinuityChange, isPriorityContinuityFact, stateId } from './active-state.js?v=1.27.64';
+import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.64';
+import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.64';
+import { getOpeningSource, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.64';
 
 function findSummaryEntry(chat, messageId, messageIndex) {
     const entry = getSummaryEntryAt(chat, messageIndex);
@@ -142,10 +142,12 @@ export class MemorySummarizer {
         this.contextRevision = 0;
         this.injectionRecovery = null;
         this.automaticBackfill = null;
+        this.pendingBackfill = null;
     }
 
     invalidateContext() {
         this.contextRevision++;
+        this.pendingBackfill = null;
         this.unsavedResponses.clear();
         this.cancelInjectionRecovery();
     }
@@ -198,9 +200,7 @@ export class MemorySummarizer {
             if (!latestSettings.enabled || !latestSettings.independentApi || latestSettings.injectionMode === 'none') return { skipped: true, remaining: 0 };
             if (this.automaticBackfill) {
                 const pending = remaining();
-                this.onStatus(pending ? 'warning' : 'success', pending
-                    ? `旧楼层记忆正在后台补齐（${pending} 项）；本轮先使用已有记忆继续生成。`
-                    : '旧楼层记忆正在后台确认；本轮使用已有记忆继续生成。');
+                if (pending) this.scheduleAutomaticBackfill({ signal });
                 return { skipped: true, busy: true, remaining: pending };
             }
             if (this.getPersistenceState().state === 'conflict') throw Object.assign(new Error('记忆存在跨设备冲突，未自动补全'), { code: 'SAVE_UNCONFIRMED' });
@@ -380,9 +380,15 @@ export class MemorySummarizer {
     }
 
     scheduleAutomaticBackfill({ signal } = {}) {
-        if (this.automaticBackfill) return this.automaticBackfill;
+        if (signal?.aborted) return null;
         const settings = this.getSettings();
         if (!settings.enabled || !settings.autoSummarize || !settings.independentApi || this.getPersistenceState().state === 'conflict') return null;
+        if (this.automaticBackfill) {
+            // The running fill has a fixed plan. Coalesce new turns into one
+            // fresh scan after it settles, without starting a second writer.
+            this.pendingBackfill = { signal, chatId: this.store.current().chatId, revision: this.contextRevision };
+            return this.automaticBackfill;
+        }
         const includeOpening = this.store.current().autoSummarizeOpening !== false;
         const task = Promise.resolve().then(async () => {
             const plan = this.getMissingMemoryPlan({ includeOpening });
@@ -399,7 +405,16 @@ export class MemorySummarizer {
         }).catch(error => {
             if (!['REQUEST_ABORTED', 'CHAT_CHANGED'].includes(error.code)) this.onStatus('warning', `后台记忆补齐暂停；新楼层仍可继续生成：${error.message}`);
             return null;
-        }).finally(() => { if (this.automaticBackfill === task) this.automaticBackfill = null; });
+        }).finally(() => {
+            if (this.automaticBackfill !== task) return;
+            this.automaticBackfill = null;
+            const pending = this.pendingBackfill;
+            this.pendingBackfill = null;
+            if (pending && !pending.signal?.aborted && pending.revision === this.contextRevision
+                && pending.chatId === this.store.current().chatId) {
+                return this.scheduleAutomaticBackfill(pending);
+            }
+        });
         this.automaticBackfill = task;
         return task;
     }

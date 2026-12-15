@@ -248,8 +248,17 @@ test('persistent validation errors keep the Rolling cap and report uncovered old
     assert.ok(f.statuses.some(([status, text]) => status === 'warning' && text.includes('只发送最近 3 层 char 正文')));
     const finalWarning = f.statuses.filter(([status]) => status === 'warning').at(-1)[1];
     assert.match(finalWarning, /自动补全未完成：[\s\S]*剧情栏为空或只有占位词/);
-    assert.match(finalWarning, /一键补全所有记忆[\s\S]*连接测试与生成日志/);
+    assert.doesNotMatch(finalWarning, /一键补全所有记忆/);
     assert.equal(f.remote.checkpoints.length, 0); assert.equal(f.remote.longMemories.length, 0);
+});
+
+test('Rolling does not ask for manual repair while background work is running', async t => {
+    const f = await runtimeFixture(t), prompt = clone(f.chat);
+    f.summarizer.completeBeforeInjection = async () => ({ busy: true, remaining: 3 });
+    await f.historyInterceptor(prompt, 10000, () => assert.fail('background repair must not abort'), 'normal');
+    assert.deepEqual(prompt, f.chat.slice(-3));
+    assert.deepEqual(f.calls, []);
+    assert.ok(!f.statuses.some(([, text]) => /覆盖未核实|一键补全所有记忆/.test(text)));
 });
 
 test('Rolling caps the request while the new chat memory is still loading', async t => {
