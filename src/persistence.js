@@ -1,7 +1,7 @@
-import { LocalMemoryStorage } from './local-memory-storage.js?v=1.27.64';
-import { aggregateVersion, summaryVersion, memoryContentDigest, mergeForCurrentChat, mergeMemoryStoresSafely, normalizeStore } from './memory-store.js?v=1.27.64';
-import { retryOperation, waitForRetry } from './retry.js?v=1.27.64';
-import { chatFileIdentity, memoryFromChatFile } from './chat-file.js?v=1.27.64';
+import { LocalMemoryStorage } from './local-memory-storage.js?v=1.27.65';
+import { aggregateVersion, summaryVersion, memoryContentDigest, mergeForCurrentChat, mergeMemoryStoresSafely, normalizeStore } from './memory-store.js?v=1.27.65';
+import { retryOperation, waitForRetry } from './retry.js?v=1.27.65';
+import { chatFileIdentity, memoryFromChatFile } from './chat-file.js?v=1.27.65';
 
 export const MEMORY_SAVE_STATES = Object.freeze({
     PENDING: 'pending',
@@ -116,12 +116,15 @@ function writerId() {
     return `writer-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-function normalizeRemote(value, chatId) {
+function normalizeRemote(value, chatId, openingDefault = true) {
     if (value?.chatId && String(value.chatId) !== chatId) {
         let scope; try { scope = JSON.parse(chatId); } catch { /* Non-scoped caller. */ }
         if (!(Number(value.version) <= 4 && Array.isArray(scope) && scope.length === 3 && value.chatId === scope[2])) throw new Error('服务器记忆的聊天身份不匹配，已停止同步');
     }
-    return normalizeStore(value, chatId);
+    // An empty server response has no preference to override a new chat's inherited choice.
+    const remote = normalizeStore(value, chatId);
+    if (value == null) remote.autoSummarizeOpening = openingDefault !== false;
+    return remote;
 }
 
 function validateAuthoritativeRecord(record, chatId) {
@@ -673,7 +676,7 @@ export class MemoryPersistenceCoordinator {
         try {
             const local = normalizeStore(clone(this.getMetadata().cache_memory), id);
             const localDigest = memoryContentDigest(local);
-            const remote = normalizeRemote(await withDeadline(() => this.readRemoteStore(id, { signal }), this.timeoutMs), id);
+            const remote = normalizeRemote(await withDeadline(() => this.readRemoteStore(id, { signal }), this.timeoutMs), id, local.autoSummarizeOpening);
             if (!active()) return this.getState(id);
             if (this.pending.has(id)) return this.flush(id);
             if (memoryContentDigest(this.getMetadata().cache_memory) !== localDigest) {
@@ -731,7 +734,7 @@ export class MemoryPersistenceCoordinator {
             || this.pending.get(id)?.sequence !== sequence) throw new Error('读取期间记忆发生变化，请重新选择文件');
         if (authority) validateAuthoritativeRecord(record, id);
         if (requireSaved && !(authority ? record.store : record)) throw new Error('服务器尚未保存此聊天的记忆，请先在有完整记忆的设备上传');
-        const remote = normalizeRemote(clone(authority ? record.store : record), id);
+        const remote = normalizeRemote(clone(authority ? record.store : record), id, this.getMetadata().cache_memory?.autoSummarizeOpening);
         if (authority) remote.sync.revision = record.revision;
         return { chatId: id, epoch, localDigest, sequence, authority, remote, hasSaved: Boolean(authority ? record.store : record),
             pending: clone(this.pending.get(id)), conflict: clone(this.conflicts.get(id)) };
@@ -754,7 +757,7 @@ export class MemoryPersistenceCoordinator {
             // ST server memory before migrating it; never initialize it empty.
             if (prepared.authority && !prepared.hasSaved) {
                 const native = await withDeadline(() => this.readRemoteStore(id, { signal }), this.timeoutMs);
-                prepared.remote = normalizeRemote(clone(native), id);
+                prepared.remote = normalizeRemote(clone(native), id, this.getMetadata().cache_memory?.autoSummarizeOpening);
                 prepared.remote.sync.revision = 0;
                 migrate = true;
             }
@@ -1185,7 +1188,9 @@ export class MemoryPersistenceCoordinator {
                 const authoritative = await withDeadline(() => useAuthority ? this.readAuthoritativeStore(chatId) : this.readRemoteStore(chatId), this.timeoutMs);
                 authoritativeRecord = useAuthority ? validateAuthoritativeRecord(authoritative, chatId) : null;
                 remoteRecovery = (useAuthority ? authoritative?.store : authoritative)?.recovery;
-                remote = normalizeRemote(useAuthority ? authoritative?.store : authoritative, chatId);
+                // Before the first write, a missing native record still has the inherited baseline.
+                remote = useAuthority ? normalizeRemote(authoritative?.store, chatId)
+                    : normalizeRemote(authoritative, chatId, entry.baseSnapshot?.autoSummarizeOpening);
                 if (useAuthority) remote.sync.revision = Number(authoritativeRecord?.revision || 0);
             } catch (error) {
                 if (!stillActive()) return this.getState(chatId);

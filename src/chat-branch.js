@@ -1,10 +1,10 @@
-import { createEmptyStore, normalizeStore } from './memory-store.js?v=1.27.64';
-import { chatFileIdentity } from './chat-file.js?v=1.27.64';
-import { chatFloorOffset, chatInheritedThrough, getAssistantMessages, resetBranchNumbering } from './utils.js?v=1.27.64';
-import { currentInjectionBlocks } from './injection.js?v=1.27.64';
-import { refreshSnapshot } from './cache-control.js?v=1.27.64';
-import { getOpeningSource, getSummaryEntries } from './opening-source.js?v=1.27.64';
-import { isUsableMemory } from './continuity.js?v=1.27.64';
+import { createEmptyStore, normalizeStore } from './memory-store.js?v=1.27.65';
+import { chatFileIdentity } from './chat-file.js?v=1.27.65';
+import { chatFloorOffset, chatInheritedThrough, getAssistantMessages, resetBranchNumbering } from './utils.js?v=1.27.65';
+import { currentInjectionBlocks } from './injection.js?v=1.27.65';
+import { refreshSnapshot } from './cache-control.js?v=1.27.65';
+import { getOpeningSource, getSummaryEntries } from './opening-source.js?v=1.27.65';
+import { isUsableMemory } from './continuity.js?v=1.27.65';
 
 const clone = value => structuredClone(value);
 function uniqueId() {
@@ -67,6 +67,7 @@ export function prepareChatBranch(rows, { mode = 'through', count, endFloor, nam
         longMemories: original.longMemories.filter(row => row.endFloor <= end),
     } : original;
     const memory = normalizeStore(clone(sourceMemory), original.chatId);
+    memory.autoSummarizeOpening = original.autoSummarizeOpening !== false;
     const inheritedThrough = mode === 'empty' ? 0 : mode === 'cutoff'
         ? Math.max(offset, Math.min(parentInheritedThrough, end))
         : Math.max(offset, parentInheritedThrough, end < latest ? latest : 0);

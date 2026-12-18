@@ -1,9 +1,9 @@
-import { getSummaryEntries } from './opening-source.js?v=1.27.64';
-import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.64';
-import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.64';
-import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.64';
-import { isRejectedSummary } from './response-quality.js?v=1.27.64';
-import { summaryUserSource, timeJumpEvidence, isLongTimeJump } from './summary-source.js?v=1.27.64';
+import { getSummaryEntries } from './opening-source.js?v=1.27.65';
+import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.65';
+import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.65';
+import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.65';
+import { isRejectedSummary } from './response-quality.js?v=1.27.65';
+import { summaryUserSource, timeJumpEvidence, isLongTimeJump } from './summary-source.js?v=1.27.65';
 
 export const STORE_VERSION = 6;
 const completeSummaryIndexes = new WeakSet();
@@ -184,7 +184,8 @@ function normalizeKeepRegistry(registry, legacy) {
 }
 
 export class MemoryStore {
-    constructor({ getMetadata, getChatId, saveMetadata, onChange = () => {} }) {
+    constructor({ getMetadata, getChatId, saveMetadata, onChange = () => {}, getOpeningDefault = () => true }) {
+        this.getOpeningDefault = getOpeningDefault;
         this.getMetadata = getMetadata;
         this.getChatId = getChatId;
         this.saveMetadata = saveMetadata;
@@ -206,6 +207,7 @@ export class MemoryStore {
         }
         const needsMigration = Number(old?.version) < STORE_VERSION || !old?.keepRegistry || Boolean(old?.recovery);
         const normalized = normalizeStore(metadata.cache_memory, this.getChatId());
+        if (old == null) normalized.autoSummarizeOpening = this.getOpeningDefault() !== false;
         // Projection reads must not detach the object receiving refreshSnapshot.
         // Otherwise the rebuilt bytes never reach the metadata being saved.
         const current = old && typeof old === 'object' && !Array.isArray(old) ? Object.assign(old, normalized) : normalized;

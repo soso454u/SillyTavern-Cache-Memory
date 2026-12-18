@@ -55,9 +55,11 @@ test('disabling opening auto-summaries hides only the opening from overview comp
     assert.equal(checkbox.disabled, false);
 });
 
-test('overview opening preference change is saved for this chat and rerenders without altering memory', () => {
+test('overview saves the opening choice for this chat and as the new chat default', () => {
     const f = fixture(); let renders = 0, status = '';
-    const ui = new CacheMemoryUI({ getChat: () => f.chat, getSettings: () => f.settings, store: {
+    const ui = new CacheMemoryUI({ getChat: () => f.chat, getSettings: () => f.settings, updateSettings: patch => {
+        f.settings = normalizeSettings({ ...f.settings, ...patch });
+    }, store: {
         current: () => f.store,
         setAutoSummarizeOpening: value => { f.store.autoSummarizeOpening = value; },
     } });
@@ -66,6 +68,7 @@ test('overview opening preference change is saved for this chat and rerenders wi
     const target = { checked: false, dataset: { openingAutosummary: '' }, matches: selector => selector === '[data-opening-autosummary]' };
     ui.handleManagerInput({ type: 'change', target });
     assert.equal(f.store.autoSummarizeOpening, false);
+    assert.equal(f.settings.defaultAutoSummarizeOpening, false);
     assert.equal(renders, 1);
     assert.match(status, /不会删除/);
 });

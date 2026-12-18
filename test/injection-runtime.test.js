@@ -85,8 +85,53 @@ async function runtimeFixture(t, { blocked = false, invalid = false, shortHistor
         }
     };
     return { ...runtime, chat, context, calls, publications, statuses, handlers, hold, runTimers,
+        async newChat(name, saved = null) {
+            context.chatId = name;
+            chat.splice(0, chat.length, { mes: '新聊天开场白', send_date: name });
+            remote = saved;
+            metadata.cache_memory = clone(saved);
+            await runtime.refreshChatState({ serverLoaded: true });
+        },
         setGenerating: value => { generating = value; }, get remote() { return remote; } };
 }
+
+test('opening opt-out survives new chats, empty server reads and reopening a saved chat', async t => {
+    const f = await runtimeFixture(t);
+    f.updateSettings({ defaultAutoSummarizeOpening: false });
+    await f.newChat('fresh');
+    assert.equal(f.store.current().autoSummarizeOpening, false);
+    await f.persistence.verify();
+    assert.equal(f.store.current().autoSummarizeOpening, false);
+    f.updateSettings({ autoSummarize: true });
+    const [opening] = modules.getSummaryEntries(f.chat);
+    assert.equal(opening.isOpening, true);
+    await f.summarizer.summarizeAutomaticEntry(opening);
+    assert.deepEqual(f.calls, []);
+    f.store.setSummaryMode('advanced');
+    await f.persistence.flush();
+    assert.equal(f.remote?.autoSummarizeOpening, false);
+    await f.newChat('synthetic', createEmptyStore(JSON.stringify(['character', 'synthetic.png', 'synthetic'])));
+    assert.equal(f.store.current().autoSummarizeOpening, true);
+    await f.newChat('second');
+    assert.equal(f.store.current().autoSummarizeOpening, false);
+    f.updateSettings({ defaultAutoSummarizeOpening: true });
+    await f.newChat('third');
+    assert.equal(f.store.current().autoSummarizeOpening, true);
+});
+
+test('a legacy chat opt-out seeds the new chat default only until a manual choice', async t => {
+    const f = await runtimeFixture(t);
+    const old = createEmptyStore(JSON.stringify(['character', 'synthetic.png', 'old']));
+    old.autoSummarizeOpening = false;
+    await f.newChat('old', old);
+    await f.newChat('first');
+    assert.equal(f.store.current().autoSummarizeOpening, false);
+    f.updateSettings({ defaultAutoSummarizeOpening: true });
+    await f.newChat('old', old);
+    assert.equal(f.store.current().autoSummarizeOpening, false);
+    await f.newChat('next');
+    assert.equal(f.store.current().autoSummarizeOpening, true);
+});
 
 test('actual interceptor waits, saves all layers, then publishes and filters the same prompt', async t => {
     const f = await runtimeFixture(t, { blocked: true }), prompt = clone(f.chat), before = clone(f.chat), aborted = [];

@@ -61,7 +61,10 @@ test('a memory-free parallel chat copies the selected raw prefix with an empty i
 });
 
 test('a branch may retain only the opening, shown as layer one, and its next reply is layer two', () => {
-    const f = fixture(), branch = f.build({ mode: 'empty', endFloor: 0 });
+    const f = fixture();
+    f.rows[0].chat_metadata.cache_memory.autoSummarizeOpening = false;
+    const branch = f.build({ mode: 'empty', endFloor: 0 });
+    assert.equal(branch.rows[0].chat_metadata.cache_memory.autoSummarizeOpening, false);
     const chat = branch.rows.slice(1);
     assert.equal(chat.length, 1); assert.equal(getSummaryEntries(chat)[0].isOpening, true);
     assert.equal(displayFloor(chat, getSummaryEntries(chat)[0].floor), 1);
