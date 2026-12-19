@@ -80,3 +80,17 @@ test('focus, visibility, reconnect and the timer cannot overlap checks, and repe
     finish({ state: 'confirmed' }); await f.settle();
     assert.equal(f.timers.size, 0);
 });
+
+test('a throttled background read respects Retry-After even on focus and reconnect', async () => {
+    const f = fixture(() => ({ state: 'deferred', retryAfterMs: 90000 }));
+    Object.assign(f.state, { chat: 'a', enabled: true });
+    f.reconcile({ immediate: true });
+    await f.advance(250);
+    f.reconcile({ immediate: true });
+    f.reconcile({ probe: true });
+    await f.advance(89999);
+    assert.equal(f.calls.length, 1);
+    await f.advance(1);
+    assert.equal(f.calls.length, 2);
+    f.controller.abort();
+});

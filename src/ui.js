@@ -1,21 +1,21 @@
-import { CHARACTER_TABLES, CHARACTER_COLUMNS, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.65';
-import { referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.65';
-import { applyUITheme } from './ui-theme.js?v=1.27.65';
-import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.65';
-import { generationPrompt } from './generation-prompts.js?v=1.27.65';
-import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.65';
-import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.65';
-import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.65';
-import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.65';
-import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.65';
-import { collectKeepItems, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.65';
-import { buildStructuredSummary } from './summary-format.js?v=1.27.65';
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.65';
-import { parseFloorSummary } from './summarizer.js?v=1.27.65';
-import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.65';
+import { CHARACTER_TABLES, CHARACTER_COLUMNS, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.66';
+import { referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.66';
+import { applyUITheme } from './ui-theme.js?v=1.27.66';
+import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.66';
+import { generationPrompt } from './generation-prompts.js?v=1.27.66';
+import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.66';
+import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.66';
+import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.66';
+import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.66';
+import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.66';
+import { collectKeepItems, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.66';
+import { buildStructuredSummary } from './summary-format.js?v=1.27.66';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.66';
+import { parseFloorSummary } from './summarizer.js?v=1.27.66';
+import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.66';
 
-import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, currentSummaryHealth, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.65';
-import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.65';
+import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, currentSummaryHealth, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.66';
+import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.66';
 
 const STYLE_ID = 'cache-memory-parent-style';
 const OWNER_KEY = '__cacheMemoryUIOwner';
@@ -705,7 +705,7 @@ export class CacheMemoryUI {
         this.style = this.doc.createElement('link');
         this.style.id = STYLE_ID;
         this.style.rel = 'stylesheet';
-        this.style.href = new URL('../style.css?v=1.27.65', import.meta.url).href;
+        this.style.href = new URL('../style.css?v=1.27.66', import.meta.url).href;
         this.doc.head.append(this.style);
         this.themeQuery = this.root.matchMedia?.('(prefers-color-scheme: dark)');
         const changeTheme = () => this.applyTheme();

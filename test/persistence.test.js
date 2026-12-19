@@ -153,3 +153,34 @@ test('remote reader rejects ambiguous HTTP 200 objects and reads verified chat m
     ])));
     assert.equal(result.version, 4);
 });
+
+test('passive HTTP 429 defers verification without claiming a save failed or succeeded', async () => {
+    const { coordinator, metadata } = coordinatorFixture();
+    const before = coordinator.getState();
+    const context = { chatId: 'chat-a', characters: [{ avatar: 'a.png' }], characterId: 0, getRequestHeaders: () => ({}) };
+    const read = coordinator.readRemoteStore;
+    coordinator.readRemoteStore = id => readSillyTavernRemoteStore(() => context, id,
+        async () => new Response('', { status: 429, headers: { 'Retry-After': '90' } }));
+    const result = await coordinator.verify('chat-a', { background: true });
+    assert.equal(result.state, 'deferred');
+    assert.equal(result.retryAfterMs, 90000);
+    assert.deepEqual(coordinator.getState(), before);
+    assert.equal((await coordinator.verify('chat-a')).state, 'failed', 'explicit verification cannot claim success');
+    coordinator.readRemoteStore = read;
+    assert.equal((await coordinator.verify('chat-a', { background: true })).state, 'confirmed');
+    assert.equal(metadata.cache_memory.chatId, 'chat-a');
+});
+
+test('plain text 429 on the optional memory service defers only background verification', async () => {
+    const { MemoryServerClient } = await import('../src/memory-server.js');
+    const client = new MemoryServerClient({ getHeaders: () => ({}),
+        fetchImpl: async () => new Response('busy', { status: 429, headers: { 'Retry-After': '120' } }) });
+    const { coordinator } = coordinatorFixture();
+    coordinator.readAuthoritativeStore = id => client.read(id);
+    const before = coordinator.getState();
+    const result = await coordinator.verify('chat-a', { background: true });
+    assert.equal(result.state, 'deferred');
+    assert.equal(result.retryAfterMs, 120000);
+    assert.deepEqual(coordinator.getState(), before);
+    assert.equal((await coordinator.verify()).state, 'failed');
+});

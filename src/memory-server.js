@@ -20,6 +20,10 @@ export class MemoryServerClient {
         const timer = setTimeout(() => controller.abort(), 40000);
         try {
             const response = await this.fetchImpl(`${BASE}${path}`, { ...init, signal: controller.signal, headers, credentials: 'same-origin', cache: 'no-store' });
+            // Reverse proxies can return a plain-text rate limit page instead of JSON.
+            if (response.status === 429) throw Object.assign(new Error('HTTP 429'), {
+                status: 429, retryAfter: response.headers?.get?.('Retry-After'),
+            });
             const data = await response.json();
             if (!response.ok) { const error = new Error(data.error || `HTTP ${response.status}`); error.status = response.status; error.data = data; throw error; }
             return data;

@@ -1,7 +1,7 @@
-import { LocalMemoryStorage } from './local-memory-storage.js?v=1.27.65';
-import { aggregateVersion, summaryVersion, memoryContentDigest, mergeForCurrentChat, mergeMemoryStoresSafely, normalizeStore } from './memory-store.js?v=1.27.65';
-import { retryOperation, waitForRetry } from './retry.js?v=1.27.65';
-import { chatFileIdentity, memoryFromChatFile } from './chat-file.js?v=1.27.65';
+import { LocalMemoryStorage } from './local-memory-storage.js?v=1.27.66';
+import { aggregateVersion, summaryVersion, memoryContentDigest, mergeForCurrentChat, mergeMemoryStoresSafely, normalizeStore } from './memory-store.js?v=1.27.66';
+import { retryOperation, waitForRetry } from './retry.js?v=1.27.66';
+import { chatFileIdentity, memoryFromChatFile } from './chat-file.js?v=1.27.66';
 
 export const MEMORY_SAVE_STATES = Object.freeze({
     PENDING: 'pending',
@@ -16,7 +16,7 @@ export function createMemoryVerificationScheduler({ getChatId, canCheck, check, 
     now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
     const interval = 60000;
     let chatId, timer = null, timerAt, lastCheck = -Infinity, nextCheck;
-    let requestedAt = Infinity, failures = 0, running = false, needsProbe = false, eligible = false;
+    let retryAt = 0, requestedAt = Infinity, failures = 0, running = false, needsProbe = false, eligible = false;
 
     const clear = () => {
         if (timer !== null) clearTimer(timer);
@@ -41,7 +41,7 @@ export function createMemoryVerificationScheduler({ getChatId, canCheck, check, 
             requestedAt = Math.min(requestedAt, force || needsProbe ? soon : Math.max(soon, lastCheck + 5000));
         }
         if (running) return;
-        const at = Math.min(nextCheck, requestedAt);
+        const at = Math.max(retryAt, Math.min(nextCheck, requestedAt));
         if (timer !== null && timerAt === at) return;
         clear();
         timerAt = at;
@@ -59,7 +59,8 @@ export function createMemoryVerificationScheduler({ getChatId, canCheck, check, 
         let failed = false;
         try {
             const result = await check(active, { probe });
-            failed = [MEMORY_SAVE_STATES.FAILED, MEMORY_SAVE_STATES.UNKNOWN].includes(result?.state);
+            failed = [MEMORY_SAVE_STATES.FAILED, MEMORY_SAVE_STATES.UNKNOWN, 'deferred'].includes(result?.state);
+            if (result?.state === 'deferred') retryAt = now() + Math.max(interval, result.retryAfterMs || 0);
         } catch (error) {
             failed = true;
             if (!signal.aborted) onError(error);
@@ -134,6 +135,14 @@ function validateAuthoritativeRecord(record, chatId) {
     if (record.store && Number(record.store.version) >= 6 && ['summaries', 'checkpoints', 'longMemories', 'keepRegistry'].some(section => !Object.hasOwn(record.store, section)))
         throw new Error('权威库记忆缺少必要分区，原副本保留');
     return record;
+}
+
+// Passive verification has not written anything. Keep the last save status intact.
+function deferredVerification(error, background) {
+    if (!background || error?.status !== 429) return null;
+    const value = error.retryAfter?.trim();
+    const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+    return { state: 'deferred', retryAfterMs: Number.isFinite(ms) ? Math.min(2147483647, Math.max(0, ms)) : 0 };
 }
 
 export class MemoryPersistenceCoordinator {
@@ -560,7 +569,8 @@ export class MemoryPersistenceCoordinator {
             if (!record?.store) {
                 // Bootstrap the optional store from native server data, never
                 // from a possibly stale page cache.
-                await this.loadLatest(id, { background });
+                const loaded = await this.loadLatest(id, { background });
+                if (loaded?.state === 'deferred') return loaded;
                 return String(this.getChatId()) === id ? this.getMetadata().cache_memory : loadedValue;
             }
             const remote = normalizeStore(clone(record.store), id);
@@ -575,6 +585,8 @@ export class MemoryPersistenceCoordinator {
             return String(this.getChatId()) === id ? this.getMetadata().cache_memory : loadedValue;
         } catch (error) {
             if (String(this.getChatId()) !== id || epoch !== this.epoch || readSequence !== this.readSequence) return loadedValue;
+            const deferred = deferredVerification(error, background);
+            if (deferred && !this.pending.has(id) && !this.conflicts.has(id)) return deferred;
             this.setState(id, MEMORY_SAVE_STATES.FAILED, `无法读取权威记忆库：${error.message}`);
             return loadedValue;
         } finally { this.endRead(signal); }
@@ -664,7 +676,10 @@ export class MemoryPersistenceCoordinator {
             } finally { if (signal) this.endRead(signal); }
         }
         if (background && this.pending.has(id)) return this.flush(id);
-        if (this.readAuthoritativeStore && this.authoritativeAvailable()) return this.sync(id, this.getMetadata().cache_memory, { background }).then(() => this.getState(id));
+        if (this.readAuthoritativeStore && this.authoritativeAvailable()) {
+            const result = await this.sync(id, this.getMetadata().cache_memory, { background });
+            return result?.state === 'deferred' ? result : this.getState(id);
+        }
         if (this.pending.has(id)) {
             const adopted = await this.adoptExternalManualUpload(id, { reportFailure: true });
             return adopted === false ? this.flush(id) : this.getState(id);
@@ -701,6 +716,8 @@ export class MemoryPersistenceCoordinator {
             return this.getState(id);
         } catch (error) {
             if (!active()) return this.getState(id);
+            const deferred = deferredVerification(error, background);
+            if (deferred && !this.pending.has(id) && !this.conflicts.has(id)) return deferred;
             return this.setState(id, MEMORY_SAVE_STATES.FAILED, `记忆完整性核验失败，原副本保留：${error.message}`);
         } finally { this.endRead(signal); }
     }
@@ -771,7 +788,11 @@ export class MemoryPersistenceCoordinator {
             this.restoreServerSnapshot(prepared);
             if (migrate) await this.enqueue(prepared.remote, 'initial authoritative migration');
         } catch (error) {
-            if (!signal.aborted && String(this.getChatId()) === id && this.epoch === epoch) this.setState(id, MEMORY_SAVE_STATES.FAILED, `读取最新服务器记忆失败：${error.message}`);
+            if (!signal.aborted && String(this.getChatId()) === id && this.epoch === epoch) {
+                const deferred = deferredVerification(error, background);
+                if (deferred && !this.pending.has(id) && !this.conflicts.has(id)) return deferred;
+                this.setState(id, MEMORY_SAVE_STATES.FAILED, `读取最新服务器记忆失败：${error.message}`);
+            }
             migrate = false;
         } finally { this.endRead(signal); resume(); }
         return migrate ? this.flush(id) : this.getState(id);
@@ -1568,7 +1589,9 @@ export async function readSillyTavernRemoteStore(getContext, chatId, fetchImpl =
         cache: 'no-store',
         body: JSON.stringify(body),
     });
-    if (!response.ok) throw new Error(`服务器读取失败：HTTP ${response.status}`);
+    if (!response.ok) throw Object.assign(new Error(`服务器读取失败：HTTP ${response.status}`), {
+        status: response.status, retryAfter: response.headers?.get?.('Retry-After'),
+    });
     const data = await response.json();
     const live = getContext();
     if (chatFileIdentity(live, chatId) !== identity) throw new Error('读取期间聊天已切换');

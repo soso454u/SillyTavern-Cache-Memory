@@ -351,3 +351,83 @@ test('automatic recovery stops on authentication or save failure without startin
         assert.equal(f.calls.length, 1); assert.equal(f.summarizer.aggregateDeferrals, 0);
     }
 });
+
+test('new turns beyond the aggregate range do not invalidate Checkpoint or Long Memory', async () => {
+    const f = fixture(5);
+    f.seedSummaries();
+    const complete = f.summarizer.apiClient.complete;
+    f.summarizer.apiClient.complete = request => {
+        f.chat.push({ mes: '后续剧情', gen_started: 'new' + f.chat.length });
+        return complete(request);
+    };
+    const cp = await f.summarizer.generateCheckpoint(1, 5);
+    assert.equal(cp.status, 'frozen');
+    const result = await f.summarizer.generateLongMemory([cp]);
+    assert.equal(result.status, 'frozen');
+    assert.equal(f.calls.length, 2);
+});
+
+test('a real edit within the aggregate range still rejects the response', async () => {
+    const f = fixture(5);
+    f.seedSummaries();
+    f.summarizer.apiClient.complete = async () => {
+        f.chat[2].mes = '修订后的原文';
+        return { content: checkpoint };
+    };
+    await assert.rejects(f.summarizer.generateCheckpoint(1, 5), { code: 'SOURCE_CHANGED' });
+    assert.equal(f.store.current().checkpoints.length, 0);
+});
+
+test('missing summary refreshes changed prior state once, never submits the first answer', async () => {
+    const f = fixture(2);
+    f.seedSummaries();
+    const [first, last] = getAssistantMessages(f.chat);
+    delete f.store.current().summaries[last.messageId];
+    const complete = f.summarizer.apiClient.complete;
+    f.summarizer.apiClient.complete = async request => {
+        const result = await complete(request);
+        if (f.calls.length === 1) {
+            f.store.getSummary(first.messageId).stateChanges = [{ id: 'task-1', kind: 'thread', entity: '角色甲', key: '任务：归途',
+                value: '尚未完成', status: 'active', acquisition: 'pending', evidence: '系统正式发布归途任务' }];
+            return { content: '[SUMMARY]\n[Event]\n这是过期内容，不能采用。' };
+        }
+        return result;
+    };
+    const result = await f.summarizer.fillMissingMemories();
+    assert.equal(result.failed, 0, result.errors.join());
+    assert.equal(f.calls.length, 2);
+    assert.match(f.calls[1].request.userContent, /归途/);
+    assert.match(f.store.getSummary(last.messageId).event, /信使/);
+});
+
+test('continuous prior state changes stop after one refresh and never commit stale content', async () => {
+    const f = fixture(2);
+    f.seedSummaries();
+    const [first, last] = getAssistantMessages(f.chat);
+    delete f.store.current().summaries[last.messageId];
+    let attempts = 0;
+    f.summarizer.apiClient.complete = async () => {
+        f.store.getSummary(first.messageId).stateChanges = [{ id: 'task-1', kind: 'thread', entity: '角色甲', key: '任务：归途',
+            value: '任务进度' + ++attempts, status: 'active', acquisition: 'pending', evidence: '系统正式发布归途任务' }];
+        return { content: summary };
+    };
+    await assert.rejects(f.summarizer.summarizeMessage(last.messageId), { code: 'SOURCE_CHANGED' });
+    assert.equal(attempts, 2);
+    assert.equal(f.store.getSummary(last.messageId), null);
+    assert.equal(f.summarizer.inFlight.size, 0);
+});
+
+test('a live edit on displayed floor 166 leaves the 152–156 checkpoint valid', async () => {
+    const f = fixture(165);
+    f.chat.unshift({ mes: '合成开场白', send_date: 'opening' });
+    f.seedSummaries();
+    const complete = f.summarizer.apiClient.complete;
+    f.summarizer.apiClient.complete = request => {
+        f.chat.at(-1).mes += '流式追加的内容';
+        return complete(request);
+    };
+    const result = await f.summarizer.generateCheckpoint(151, 155);
+    assert.equal(result.status, 'frozen');
+    assert.equal(f.calls.length, 1);
+    assert.equal(result.summaryIds.length, 5);
+});
