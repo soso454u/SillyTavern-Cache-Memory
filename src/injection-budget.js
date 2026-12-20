@@ -1,4 +1,4 @@
-export const ROLLING_TOKEN_TARGET = 18000;
+export const ROLLING_TOKEN_TARGET = 20000;
 
 export function estimateTokenCount(value) {
     let tokens = 0;
@@ -28,7 +28,11 @@ export function renderInjectionBlocks(blocks) {
 const LONG_SUMMARY_CHARS = 600;
 const numericDate = text => text.replace(/(\d{4})年(\d{1,2})月(\d{1,2})日/gu, '$1/$2/$3');
 const eventLine = /^(\s*(?:[-*] )?)关键事件[（(]([^）)]+)[）)][:：](.+)$/u;
-const protectedFact = /从未|未曾|不知情|并不知|仍不知|尚不知|误以为|误认|未告知|不知晓|不知道|隐瞒|保密|承诺|约定|发誓|约好|禁止|拒绝|结婚|离婚|领证|去世|死亡|怀孕|确诊|签约|归还|转让|背叛|条件是|坦白|决裂|分手|撤销|纠正|取消|作废|失效|澄清|并非|实际上|违约|反悔|解除契约|失忆|遇害|阵亡|未获许可|未同意|仅有.{1,8}知情/u;
+const protectedFact = /从未|未曾|承诺|约定|发誓|约好|禁止|拒绝|结婚|离婚|领证|去世|死亡|怀孕|确诊|签约|归还|转让|背叛|条件是|坦白|决裂|分手|撤销|纠正|取消|作废|失效|澄清|并非|实际上|违约|反悔|解除契约|失忆|遇害|阵亡|未获许可|未同意/u;
+const knowledge = /不知|并未|未明确答应|未(?:向.{1,8})?(?:透露|说明|告知|公开)|误以为|误认|误信|瞒着|隐瞒|保密|外泄|避免.{0,8}传到|不用知道|不让.{1,6}知道|没(?:有)?(?:告诉|说出|透露|看见)|仅有.{1,8}知情/u;
+const boundary = /私事|隐私|不(?:让|许)\p{L}{1,6}看/u;
+const outcome = /签下|成交|落定|暂存|指名赠|非卖|不卖|撤回|作罢|没(?:有)?删|已(?:经)?(?:确认|决定|改为|换成|落实)|已过去|通过(?:面试|审核|验收)|已通过|已执行|已落实|正式启用|正式生效|最终|^最后|当场|明确(?:说|表示)|承认|没收|转交|接管|敲定|应允|正式(?:在一起|确立|交往)|表白|告白|喜欢.{0,60}回应/u;
+const restriction = /条件[:：]|定规矩|计数口径|(?:每天|每日|一天).{0,12}(?:次|回)|不在.{1,10}范围|就不算|例外|只限|不得|必须.{1,12}才/u;
 const turningPoint = /告知|得知|发现|知晓|透露|答应|同意|否认|否决|确认|决定|改变|要求|必须|不许|不能|尚未|第一次|首次|完成|交付|受伤|因此|于是|最终|导致|结果|商定|宣布|接受/u;
 const pairs = new Map([['“', '”'], ['‘', '’'], ['「', '」'], ['『', '』'], ['（', '）'], ['(', ')'], ['"', '"']]);
 
@@ -97,25 +101,50 @@ function* storyEvents(block, lines, summary) {
     }
 }
 
+// Link a disclosure to the message and reply, a clarification to its cause,
+// and a decision to the proposal and amendments that led to it.
+function linkedSentences(parts) {
+    const keep = new Set();
+    let message, proposal;
+    for (const [i, text] of parts.entries()) {
+        if (/^.{0,8}解释|澄清|真相|原来是|这才明白/u.test(text)) {
+            if (i) keep.add(i - 1);
+            keep.add(i);
+        }
+        if (boundary.test(text)) {
+            for (let j = message ?? i; j <= i + 1 && j < parts.length; j++) keep.add(j);
+            message = undefined;
+        }
+        if (/消息|来信|私信|告诉/u.test(text)) message = i;
+        if (proposal === undefined && /草稿|初稿|原稿|一开始|原计划|原定|初步|拟定|提议/u.test(text)) proposal = i;
+        if (proposal !== undefined && /发送|发出|发布|提交|敲定|最终|改为|落实/u.test(text)) {
+            for (let j = proposal; j <= i; j++) keep.add(j);
+            proposal = undefined;
+        }
+    }
+    return keep;
+}
+
 function eventCandidates(event, facts, summary) {
     const terms = new Set([...event.topic.matchAll(/(?=([\u4e00-\u9fff]{2}))/gu)].map(match => match[1]));
+    const keep = linkedSentences(event.parts);
     const ranked = event.parts.map((text, i) => {
-        // A fact already told in prose may have been suppressed in the state list.
-        const essential = protectedFact.test(text) || (summary && /不能|不许/u.test(text))
-            || facts.some(row => text.includes(row.entity) && text.includes(row.value));
         let matches = 0;
-        for (const term of terms) if (text.includes(term) && ++matches === 2) break;
+        for (const term of terms) if (text.includes(term) && ++matches === 3) break;
+        // A side remark with a protected keyword must not replace the subject.
+        const central = matches >= 2 && /确认|问|发现|解释|回应|说/u.test(text)
+            || matches > 0 && /约定|约好/u.test(event.topic) && /回“|约在|约好/u.test(text);
+        // The state list may omit facts already present in the narrative.
+        if (central || protectedFact.test(text) || knowledge.test(text) || outcome.test(text) || restriction.test(text)
+            || (summary && /不能|不许/u.test(text))
+            || facts.some(row => text.includes(row.entity) && text.includes(row.value))) keep.add(i);
         const position = i === event.parts.length - 1 ? 2 : i === 0 ? 1 : 0;
-        const score = (turningPoint.test(text) ? 4 : 0) + matches * 1.5 + position
-            + (summary ? 2 : 0) - Math.min(6, text.length / 13);
-        return { event, i, essential, score };
+        const score = (turningPoint.test(text) ? 3 : 0) + matches * 3 + position + (summary ? 2 : 0);
+        return { event, i, score, matches };
     });
-    // Keep at least one complete sentence per event or Summary paragraph.
-    if (!ranked.some(part => part.essential)) {
-        const best = ranked.reduce((a, b) => b.score > a.score ? b : a);
-        best.essential = true;
-    }
-    return ranked.filter(part => !part.essential);
+    const best = ranked.reduce((a, b) => b.score > a.score ? b : a);
+    if (!keep.size || (best.matches >= 3 && turningPoint.test(event.parts[best.i]))) keep.add(best.i);
+    return ranked.filter(part => !keep.has(part.i));
 }
 
 function protectedBlockIds(store) {
@@ -136,6 +165,9 @@ export function budgetRollingBlocks(blocks, store, tracked) {
     if (excess <= 0) return blocks;
 
     const protectedIds = protectedBlockIds(store);
+    // Leave the latest stage ending and the two most recent floor summaries intact.
+    const latestStage = blocks.findLast(block => block.type === 'checkpoint');
+    const recent = blocks.filter(block => block.type === 'summary-story').slice(-2);
     const facts = tracked.filter(row => !row.needsReview && row.value?.length >= 4);
     const candidates = [], changed = new Set(), edits = new Map();
     for (const block of blocks) {
@@ -148,7 +180,7 @@ export function budgetRollingBlocks(blocks, store, tracked) {
                 edits.set(block, text.split('\n'));
             }
         }
-        if (!block.coversHistory || protectedIds.has(block.id)) continue;
+        if (recent.includes(block) || !block.coversHistory || protectedIds.has(block.id)) continue;
         const summary = block.type === 'summary-story';
         if (summary ? block.text.length < LONG_SUMMARY_CHARS : !['checkpoint', 'long-story'].includes(block.type)) continue;
         let lines = block.text.split('\n');
@@ -158,7 +190,9 @@ export function budgetRollingBlocks(blocks, store, tracked) {
             excess -= estimateTokenCount(block.text) - estimateTokenCount(lines.join('\n'));
             edits.set(block, lines);
         }
+        const lastEvent = block === latestStage ? lines.findLastIndex(line => eventLine.test(line)) : -1;
         for (const event of storyEvents(block, lines, summary)) {
+            if (event.index === lastEvent) continue;
             for (const part of eventCandidates(event, facts, summary)) candidates.push(part);
         }
     }

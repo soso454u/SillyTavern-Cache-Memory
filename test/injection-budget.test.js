@@ -5,7 +5,7 @@ import { normalizeSettings, INJECTION_MODES } from '../src/defaults.js';
 import { refreshSnapshot } from '../src/cache-control.js';
 import { buildInjection } from '../src/injection.js';
 import { estimateTokenCount, memoryOverviewStats } from '../src/memory-overview.js';
-import { ROLLING_TOKEN_TARGET } from '../src/injection-budget.js';
+import { budgetRollingBlocks, ROLLING_TOKEN_TARGET } from '../src/injection-budget.js';
 import { configTemplate } from '../src/ui-templates.js';
 
 const filler = '河畔的树影落在石板路上，行人从树下走过。'.repeat(20);
@@ -61,6 +61,42 @@ test('manual and unstructured memories can exceed the soft target without clippi
     const full = refreshSnapshot(store, { ...settings, compactRollingMemory: false }).value;
     assert.equal(refreshSnapshot(store, settings).value, full);
     assert.ok(estimateTokenCount(full) > ROLLING_TOKEN_TARGET);
+});
+
+test('soft target preserves disclosures, explanations, outcomes and the recent handoff under pressure', () => {
+    const store = createEmptyStore('synthetic');
+    const events = [
+        '林收到一封来信，钥匙在车站。她把信收起来。她说这是朋友的私事。她回信说会代为保管。',
+        '乔以为林要离开。林解释车票是替妹妹买的。乔并未告诉其他人。',
+        '初稿安排两人值班。商量后换成四人轮岗。新表发出，次日执行。',
+        '借车每天只限两次。一趟往返计一次，按此计数口径登记。救援属于例外。',
+    ];
+    const stageEnd = '信使把纸船放在水面上。三人目送它漂到桥下。';
+    const blocks = [
+        { type: 'keep', text: '留'.repeat(ROLLING_TOKEN_TARGET) },
+        { type: 'checkpoint', coversHistory: true, text: [
+            ...events.map((body, i) => `关键事件（记录${i}）：${body}${filler}`),
+            '关键事件（告别）：' + stageEnd,
+        ].join('\n') },
+        ...[1, 2].map(i => ({ type: 'summary-story', coversHistory: true,
+            text: `标题：晚归${i}\n事件：${filler}小船靠岸了。${filler}` })),
+    ];
+    const original = structuredClone(blocks);
+    const result = budgetRollingBlocks(blocks, store, []);
+    for (const event of [...events, stageEnd]) assert.ok(result[1].text.includes(event));
+    assert.ok(!result[1].text.includes(filler));
+    assert.deepEqual(result.slice(2), original.slice(2));
+    assert.deepEqual(blocks, original);
+});
+
+test('a short protected aside cannot displace the action named by the title', () => {
+    const blocks = [
+        { type: 'keep', text: '留'.repeat(ROLLING_TOKEN_TARGET) },
+        { type: 'long-story', coversHistory: true,
+            text: '关键事件（木桥修复）：工匠确认木桥修复完毕，拆掉路障后让村民先行。邻居笑他违约了。' + filler },
+    ];
+    const [, story] = budgetRollingBlocks(blocks, createEmptyStore('synthetic'), []);
+    assert.match(story.text, /修复完毕，拆掉路障后让村民先行。邻居笑他违约了。…/u);
 });
 
 test('small snapshots, disabled budgeting and frozen publication retain their existing bytes', () => {

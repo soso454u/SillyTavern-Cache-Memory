@@ -1,7 +1,7 @@
-import { parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.70';
-import { playerCorrectionEvidence, isLongTimeJump } from './summary-source.js?v=1.27.70';
-import { fnv1a } from './utils.js?v=1.27.70';
-import { isRejectedSummary } from './response-quality.js?v=1.27.70';
+import { parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.71';
+import { playerCorrectionEvidence, isLongTimeJump } from './summary-source.js?v=1.27.71';
+import { fnv1a } from './utils.js?v=1.27.71';
+import { isRejectedSummary } from './response-quality.js?v=1.27.71';
 
 export const ACTIVE_THREAD_STATUSES = ['published', 'active', 'ready', 'unclaimed'];
 export const isTrackedActive = item => !item?.previousEra && (item?.kind === 'thread' ? ACTIVE_THREAD_STATUSES.includes(item.status) : item?.status === 'active');

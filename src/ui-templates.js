@@ -1,6 +1,6 @@
-import { ROLLING_TOKEN_TARGET } from './injection-budget.js?v=1.27.70';
-import { GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.70';
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.70';
+import { ROLLING_TOKEN_TARGET } from './injection-budget.js?v=1.27.71';
+import { GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.71';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.71';
 
 export const ROOT_ID = 'cache-memory-settings';
 export const CONFIG_ID = 'cache-memory-config';
@@ -206,7 +206,7 @@ export function configTemplate() {
                         <label class="cache-memory-field">注入范围<select data-setting="injectionMode"><option value="${INJECTION_MODES.ROLLING}">最近正文＋每层更新记忆（默认）</option><option value="${INJECTION_MODES.CHECKPOINT_SHORT_HISTORY}">Checkpoint 边界＋短正文（动态摘要尾部）</option><option value="${INJECTION_MODES.NONE}">不注入记忆（旧剧情不会通过记忆发送）</option><option value="${INJECTION_MODES.CHECKPOINT_BOUNDARY}">Checkpoint 边界（保留旧策略）</option><option value="${INJECTION_MODES.LONG_BOUNDARY}">Long Memory 边界</option><option value="${INJECTION_MODES.LONG}">仅长期记忆</option><option value="${INJECTION_MODES.LONG_CHECKPOINT}">长期记忆 + 阶段记忆</option><option value="${INJECTION_MODES.LONG_CHECKPOINT_RECENT}">旧版近期模式（按阶段总结发送）</option></select></label>
                         <label class="cache-memory-field">保留最近几层 char 正文<input type="number" min="1" max="100" step="1" data-setting="recentRawFloors"></label>
                         <small class="cache-memory-help">默认 3 层，按正常 char 回复计数。Rolling 将其作为上限，记忆覆盖不足时提示。Checkpoint 短正文在覆盖不足时保留相关原文。开场在首段记忆接管前单独保留。</small>
-                        <label class="cache-memory-toggle" data-rolling-budget><span><strong>精简超长记忆</strong><small>超过约 ${ROLLING_TOKEN_TARGET} tokens 时，按整句节选历史事件，省略处标“…”。保留人物状态和手动编辑，必要时可超出目标。关闭可恢复完整注入，存档原文不变。</small></span><input type="checkbox" data-setting="compactRollingMemory"></label>
+                        <label class="cache-memory-toggle" data-rolling-budget><span><strong>精简超长记忆</strong><small>超过约 ${ROLLING_TOKEN_TARGET} tokens 时，按整句节选历史事件，省略处标“…”。优先保留近期剧情、知情范围、约定和结果。人物状态和手动编辑保留，必要时可超出目标。关闭可恢复完整注入，存档原文不变。</small></span><input type="checkbox" data-setting="compactRollingMemory"></label>
                         <div class="cache-memory-note" data-boundary-injection><i class="fa-solid fa-shield-halved"></i><span>以下冻结规则仅用于旧阶段模式：严格模式不注入逐层小总结；Checkpoint / Long Memory 提交后更新一次，其余楼层逐字冻结。Long Memory 边界可替换其覆盖的阶段注入，原始记录仍保留。</span></div>
                         <p class="cache-memory-warning" data-cache-mode-warning></p>
                         <label class="cache-memory-toggle" data-boundary-injection><span><strong>旧阶段模式：正文与记忆自动衔接</strong><small>正常续聊至少保留最近5层原文，较早原文由已发送的阶段剧情接管</small></span><input type="checkbox" data-setting="historyHandoff"></label>

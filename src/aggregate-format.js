@@ -1,4 +1,4 @@
-import { readSection } from './continuity.js?v=1.27.70';
+import { readSection } from './continuity.js?v=1.27.71';
 
 export const isEmptyAggregateSection = text => /^(?:[-*•]\s*)?(?:无|暂无|无新增|无变化|none|\[none\]|\[\])[。.]?$/iu.test(text);
 
