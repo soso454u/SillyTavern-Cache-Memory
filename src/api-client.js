@@ -1,4 +1,4 @@
-import { normalizeOutputLimits, normalizeOutputTokenLimit } from './defaults.js?v=1.27.66';
+import { normalizeOutputLimits, normalizeOutputTokenLimit } from './defaults.js?v=1.27.67';
 
 export const API_PROFILE_FIELDS = Object.freeze(['apiBaseUrl', 'model', 'temperature', 'thinkingMode', 'summaryMaxTokens', 'checkpointMaxTokens', 'longMemoryMaxTokens', 'maxTokens', 'outputLimitVersion', 'limitOutputTokens', 'tokenLimitParameter', 'generationTransport']);
 
@@ -21,14 +21,23 @@ function contentText(value) {
     return value?.text ?? value?.content ?? '';
 }
 
+// Only ordinary text blocks may become memory. Never treat reasoning as a reply.
+function replyText(value) {
+    if (typeof value === 'string') return value;
+    if (Array.isArray(value)) return value.map(replyText).join('');
+    if (!value || (value.type && !['text', 'output_text'].includes(value.type))) return '';
+    const text = value.text ?? value.content;
+    return typeof text === 'string' ? text : '';
+}
+
 function chunkParts(payload) {
     const choice = payload?.choices?.[0] ?? {};
     const delta = choice.delta ?? choice.message ?? {};
     return {
-        content: contentText(delta.content ?? choice.text ?? payload?.response),
+        content: replyText(delta.content) || replyText(choice.text) || replyText(payload?.content) || replyText(payload?.response),
         reasoning: contentText(delta.reasoning_content ?? delta.reasoning ?? delta.thinking
             ?? choice.reasoning_content ?? choice.reasoning ?? payload?.reasoning_content ?? payload?.reasoning ?? payload?.thinking),
-        finishReason: choice.finish_reason,
+        finishReason: choice.finish_reason ?? (delta.refusal ? 'refusal' : undefined),
     };
 }
 
@@ -638,10 +647,11 @@ export class SummaryApiClient {
             let rawResponse = '', liveContent = '';
             const reportBody = body => trace('response-body', { body, status: response.status,
                 statusText: response.statusText, contentType: diagnostics.contentType, headers: responseHeaders });
-            const reportResult = (data, streamed = false) => trace('response', { text: String(data?.choices?.[0]?.message?.content
-                ?? data?.choices?.[0]?.text ?? data?.content?.[0]?.text ?? data?.response ?? ''), reasoning: chunkParts(data).reasoning,
-                finishReason: data?.choices?.[0]?.finish_reason, stream: streamed, requestedStream: stream,
-                status: response.status, totalMs: diagnostics.totalMs });
+            const reportResult = (data, streamed = false) => {
+                const { content, reasoning, finishReason } = chunkParts(data);
+                trace('response', { text: content, reasoning, finishReason, stream: streamed, requestedStream: stream,
+                    status: response.status, totalMs: diagnostics.totalMs });
+            };
             let raw;
             if (kind === 'completion' && response.ok && response.body?.getReader) {
                 let streamed;
@@ -802,20 +812,23 @@ export class SummaryApiClient {
             result.diagnostics.streamFallback = true;
         }
         const { data, response, diagnostics, source } = result;
-        const content = data?.choices?.[0]?.message?.content ?? data?.choices?.[0]?.text
-            ?? data?.content?.[0]?.text ?? data?.response ?? '';
-        if (!String(content).trim()) {
-            const truncated = isOutputTruncated(data?.choices?.[0]?.finish_reason);
-            const error = new Error(truncated ? '模型接口报告输出达到 token 上限，尚未返回可用正文' : 'API 返回成功，但没有可用文本');
-            error.code = truncated ? 'OUTPUT_TRUNCATED' : 'EMPTY_RESPONSE';
+        const { content, reasoning, finishReason } = chunkParts(data);
+        if (!content.trim()) {
+            const truncated = isOutputTruncated(finishReason);
+            const filtered = ['content_filter', 'refusal'].includes(finishReason) || data?.choices?.[0]?.message?.refusal;
+            const error = new Error(truncated ? '模型接口报告输出达到 token 上限，尚未返回可用正文'
+                : filtered ? '接口明确拒绝或过滤了本次输出，没有返回摘要正文'
+                : reasoning.trim() ? '模型只返回了思考过程，没有可用文本。请检查思考模式或输出上限'
+                : '接口已响应，但没有读到正文。可在「模型接口」查看生成日志');
+            error.code = truncated ? 'OUTPUT_TRUNCATED' : filtered ? 'OUTPUT_FILTERED' : 'EMPTY_RESPONSE';
+            error.reasoningOnly = Boolean(reasoning.trim());
             error.category = 'invalid_response';
             error.status = response.status;
             error.diagnostics = diagnostics;
             report('request-error', { message: error.message, code: error.code, status: error.status, diagnostics });
             throw error;
         }
-        return { content: String(content).trim(), reasoning: String(data?.choices?.[0]?.message?.reasoning_content ?? ''),
-            status: response.status, finishReason: data?.choices?.[0]?.finish_reason, diagnostics, source };
+        return { content: content.trim(), reasoning, status: response.status, finishReason, diagnostics, source };
     }
 
     async listModels(apiKeyOverride = '') {
@@ -843,7 +856,7 @@ export class SummaryApiClient {
         }, settings);
         const { data, response, diagnostics, source } = await this.requestOpenAICompatible({ payload: { ...payload, stream }, connection });
         const parts = chunkParts(data);
-        const content = contentText(parts.content || data?.content || data?.response).trim();
+        const content = parts.content.trim();
         const reasoning = parts.reasoning.trim();
         const truncated = isOutputTruncated(parts.finishReason);
         let outcome = 'success';

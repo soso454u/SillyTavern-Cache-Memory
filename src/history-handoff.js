@@ -1,9 +1,9 @@
-import { summaryStoryBlock, summaryUserSource } from './summary-source.js?v=1.27.66';
-import { isUsableMemory } from './continuity.js?v=1.27.66';
-import { summaryVersionMatches } from './memory-store.js?v=1.27.66';
-import { getAssistantMessages, isNormalAssistant, messageFingerprint, messageIdentity } from './utils.js?v=1.27.66';
-import { getOpeningSource, getSummaryEntries, publishedOpeningCoverage } from './opening-source.js?v=1.27.66';
-import { isRejectedSummary } from './response-quality.js?v=1.27.66';
+import { summaryStoryBlock, summaryUserSource } from './summary-source.js?v=1.27.67';
+import { isUsableMemory } from './continuity.js?v=1.27.67';
+import { summaryVersionMatches } from './memory-store.js?v=1.27.67';
+import { getAssistantMessages, isNormalAssistant, messageFingerprint, messageIdentity } from './utils.js?v=1.27.67';
+import { getOpeningSource, getSummaryEntries, publishedOpeningCoverage } from './opening-source.js?v=1.27.67';
+import { isRejectedSummary } from './response-quality.js?v=1.27.67';
 
 export const RECENT_RAW_FLOORS = 5;
 

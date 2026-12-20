@@ -23,6 +23,7 @@ function renderOverview(f) {
     ui.element = (...args) => new Element(...args);
     ui.manager = { querySelector: () => null };
     ui.showSummaryHealthDetails = true;
+    ui.summarizer = f.summarizer;
     for (const method of ['backfillPanel', 'aggregationPanel', 'longMemoryControls']) ui[method] = () => new Element('div');
     return ui.renderOverview();
 }
@@ -127,4 +128,13 @@ test('healthy summaries do not show a missing-summary repair explanation', () =>
     const stats = memoryOverviewStats(f.store, f.entries, f.settings);
     assert.equal(stats.repairExplanation, '');
     assert.deepEqual(stats.summaryDetails, []);
+});
+
+test('overview shows pending counts, the reason and a direct retry even after a successful save', () => {
+    const f = fixture();
+    f.summarizer = { recovery: { paused: true, message: '第 2 层：模型返回空内容。请检查模型接口。' } };
+    const repair = descendants(renderOverview(f)).find(node => node.className.includes('cache-memory-recovery'));
+    assert.match(repair.children[0].textContent, /自动补齐已暂停.*楼层摘要 5/);
+    assert.match(repair.children[1].textContent, /模型返回空/);
+    assert.match(repair.children[2].innerHTML, /data-fill-all-memories/);
 });

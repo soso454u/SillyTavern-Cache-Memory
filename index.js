@@ -1,4 +1,4 @@
-import { getSummaryEntries, getSummaryEntryAt, displayFloor } from './src/opening-source.js?v=1.27.66';
+import { getSummaryEntries, getSummaryEntryAt, displayFloor } from './src/opening-source.js?v=1.27.67';
 import {
     chat,
     chat_metadata,
@@ -13,27 +13,27 @@ import {
 } from '../../../../script.js';
 import { extension_settings, getContext } from '../../../extensions.js';
 import { promptManager } from '../../../openai.js';
-import { SummaryApiClient } from './src/api-client.js?v=1.27.66';
-import { ApiCacheAdapterBridge, describeApiConnection } from './src/api-cache-adapter.js?v=1.27.66';
-import { API_KEY_STORAGE_KEY, INJECTION_KEY, INJECTION_MODES, MODULE_ID, normalizeLoadedSettings, normalizeSettings } from './src/defaults.js?v=1.27.66';
-import { CacheDiagnostics, refreshSnapshot, shouldRefreshInjection } from './src/cache-control.js?v=1.27.66';
-import { CacheMemoryInjectionPublisher } from './src/injection-target.js?v=1.27.66';
-import { chatFloorOffset, chatInheritedThrough, getAssistantMessages, trimBranchTimeline, resetBranchNumbering } from './src/utils.js?v=1.27.66';
-import { MemoryStore } from './src/memory-store.js?v=1.27.66';
-import { MemorySummarizer } from './src/summarizer.js?v=1.27.66';
-import { CacheMemoryUI } from './src/ui.js?v=1.27.66';
-import { createMemoryVerificationScheduler, MemoryPersistenceCoordinator, readSillyTavernRemoteStore } from './src/persistence.js?v=1.27.66';
-import { MemoryServerClient } from './src/memory-server.js?v=1.27.66';
-import { filterCoveredHistory, promptHistoryFloor } from './src/history-handoff.js?v=1.27.66';
-import { chatFileIdentity } from './src/chat-file.js?v=1.27.66';
-import { captureChatFile, chatFileDownload, prepareChatBranch, saveChatBranch } from './src/chat-branch.js?v=1.27.66';
-import { memoryContentDigest } from './src/memory-store.js?v=1.27.66';
-import { BackgroundMemoryTasks } from './src/background-memory.js?v=1.27.66';
-import { hydrateHostChat, saveHostMetadata, hostMessageIndex } from './src/host-chat.js?v=1.27.66';
-import { summaryUserSource } from './src/summary-source.js?v=1.27.66';
-import { characterCardSources, normalizeCharacterTables, characterTablesEnabled } from './src/character-tables.js?v=1.27.66';
-import { CharacterReferenceTracker, cardReferences, structuredReferenceRows } from './src/character-sources.js?v=1.27.66';
-import { referenceSafeSnapshot } from './src/injection.js?v=1.27.66';
+import { SummaryApiClient } from './src/api-client.js?v=1.27.67';
+import { ApiCacheAdapterBridge, describeApiConnection } from './src/api-cache-adapter.js?v=1.27.67';
+import { API_KEY_STORAGE_KEY, INJECTION_KEY, INJECTION_MODES, MODULE_ID, normalizeLoadedSettings, normalizeSettings } from './src/defaults.js?v=1.27.67';
+import { CacheDiagnostics, refreshSnapshot, shouldRefreshInjection } from './src/cache-control.js?v=1.27.67';
+import { CacheMemoryInjectionPublisher } from './src/injection-target.js?v=1.27.67';
+import { chatFloorOffset, chatInheritedThrough, getAssistantMessages, trimBranchTimeline, resetBranchNumbering } from './src/utils.js?v=1.27.67';
+import { MemoryStore } from './src/memory-store.js?v=1.27.67';
+import { MemorySummarizer } from './src/summarizer.js?v=1.27.67';
+import { CacheMemoryUI } from './src/ui.js?v=1.27.67';
+import { createMemoryVerificationScheduler, MemoryPersistenceCoordinator, readSillyTavernRemoteStore } from './src/persistence.js?v=1.27.67';
+import { MemoryServerClient } from './src/memory-server.js?v=1.27.67';
+import { filterCoveredHistory, promptHistoryFloor } from './src/history-handoff.js?v=1.27.67';
+import { chatFileIdentity } from './src/chat-file.js?v=1.27.67';
+import { captureChatFile, chatFileDownload, prepareChatBranch, saveChatBranch } from './src/chat-branch.js?v=1.27.67';
+import { memoryContentDigest } from './src/memory-store.js?v=1.27.67';
+import { BackgroundMemoryTasks } from './src/background-memory.js?v=1.27.67';
+import { hydrateHostChat, saveHostMetadata, hostMessageIndex } from './src/host-chat.js?v=1.27.67';
+import { summaryUserSource } from './src/summary-source.js?v=1.27.67';
+import { characterCardSources, normalizeCharacterTables, characterTablesEnabled } from './src/character-tables.js?v=1.27.67';
+import { CharacterReferenceTracker, cardReferences, structuredReferenceRows } from './src/character-sources.js?v=1.27.67';
+import { referenceSafeSnapshot } from './src/injection.js?v=1.27.67';
 
 const LOG_PREFIX = '[Cache Memory]';
 let settings;
@@ -166,6 +166,7 @@ function loadSettings() {
 }
 
 function updateSettings(patch) {
+    const previous = settings;
     const enabled = settings?.enabled;
     settings = normalizeSettings({ ...settings, ...patch });
     if (Object.hasOwn(patch, 'cacheDebug')) {
@@ -178,6 +179,10 @@ function updateSettings(patch) {
     if (Object.hasOwn(patch, 'memoryConflictPolicy')) {
         void persistence.flush().catch(error => console.warn(LOG_PREFIX, error));
         reconcileMemoryVerification?.({ immediate: true, force: true });
+    }
+    if (['enabled', 'independentApi', 'autoSummarize', 'apiBaseUrl', 'model'].some(key => previous?.[key] !== settings[key])) {
+        summarizer.resetRecovery?.();
+        ui?.queueManagerRender();
     }
     if (enabled !== settings.enabled) {
         if (!settings.enabled && !persistence.needsVerification(activeChatId)) persistence.cancelBackgroundRead();
@@ -272,6 +277,7 @@ const summarizer = new MemorySummarizer({
     onGeneration: event => ui?.recordGeneration(event),
     onStatus: (state, message, error, messageIndex) => {
         if (state !== 'settled') ui?.setStatus(state, message, error);
+        if (error?.recovery) ui?.queueManagerRender();
         ui?.queueMessageRender(messageIndex);
         if (state === 'error') console.warn(LOG_PREFIX, message);
     },
@@ -313,6 +319,16 @@ async function refreshChatState({ serverLoaded = false } = {}) {
             reconcileMemoryVerification?.();
         }
     }
+}
+
+function resumeVerifiedMemory(chatId, signal) {
+    if (signal.aborted || !chatId || activeChatId !== chatId || memoryChatId() !== chatId
+        || document.visibilityState === 'hidden' || window.navigator.onLine === false || isGenerating()
+        || !settings.enabled || !settings.autoSummarize || !settings.independentApi
+        || ui?.backfill?.active || ui?.isMissingCheckpointBackfillActive?.()
+        || ui?.importingMemory || ui?.restoringServerMemory || ui?.uploadingMemory
+        || persistence.getState(chatId).state !== 'confirmed') return;
+    summarizer.resumeAutomaticBackfill?.({ signal });
 }
 
 async function loadChatState(revision, serverLoaded, signal) {
@@ -377,6 +393,7 @@ async function loadChatState(revision, serverLoaded, signal) {
         updateInjection('chat changed');
     } else if (serverLoaded) updateInjection('chat changed');
     else if (!settings.strictCacheMode) updateInjection('history metadata changed');
+    if (switched || serverLoaded) resumeVerifiedMemory(chatId, signal);
     nextFrame(() => { ui?.refreshSummaryMode(); ui?.queueMessageRender(); ui?.queueManagerRender(); });
 }
 
@@ -777,14 +794,7 @@ function initialize() {
             if (probe) await probeMemoryServer();
             if (signal.aborted || currentChat() !== id || !canCheck(id)) return;
             const state = await persistence.verify(id, { background: true });
-            // Resume the existing summary queue after a successful reconnect.
-            if (!signal.aborted && currentChat() === id && document.visibilityState !== 'hidden'
-                && state?.state === 'confirmed' && settings.enabled && settings.autoSummarize && settings.independentApi
-                && !isGenerating() && summarizer.inFlight?.size === 0 && summarizer.pendingSummaries?.size === 0
-                && !ui?.backfill?.active && !ui?.isMissingCheckpointBackfillActive?.()
-                && summarizer.getMissingMemoryPlan().summaries.length) {
-                void summarizer.summarizeLatest().catch(error => console.warn(LOG_PREFIX, error));
-            }
+            if (currentChat() === id && state?.state === 'confirmed') resumeVerifiedMemory(id, signal);
             return state;
         },
         onError: error => console.warn(LOG_PREFIX, error),

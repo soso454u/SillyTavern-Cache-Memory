@@ -431,3 +431,101 @@ test('a live edit on displayed floor 166 leaves the 152–156 checkpoint valid',
     assert.equal(f.calls.length, 1);
     assert.equal(result.summaryIds.length, 5);
 });
+
+test('verified idle recovery fills aggregate-only gaps without another turn or duplicate calls', async () => {
+    const f = fixture(5);
+    f.settings.longMemoryInterval = 5;
+    f.seedSummaries();
+    f.summarizer.resumeAutomaticBackfill();
+    f.summarizer.resumeAutomaticBackfill();
+    await f.summarizer.waitForAutomaticBackfill();
+    assert.deepEqual(f.calls.map(row => row.kind), ['Checkpoint', 'Long']);
+    assert.equal(f.summarizer.recovery, null);
+});
+
+test('163 turns: an empty response at 149 does not strand later floors and heals on idle verification', async t => {
+    const f = fixture(163);
+    f.seedSummaries();
+    const entries = getAssistantMessages(f.chat);
+    for (const entry of entries.slice(148)) delete f.store.current().summaries[entry.messageId];
+    for (let start = 1; start <= 130; start += 5) f.store.addCheckpoint({ id: 'cp-' + start, startFloor: start, endFloor: start + 4, content: checkpoint, status: 'frozen' });
+    const complete = f.summarizer.apiClient.complete;
+    let attempts = 0, now = Date.now();
+    t.mock.method(Date, 'now', () => now);
+    f.summarizer.apiClient.complete = async request => {
+        if (request.userContent.includes('合成正文149') && ++attempts <= 4)
+            throw Object.assign(new Error('API 返回成功，但没有可用文本'), { code: 'EMPTY_RESPONSE', status: 200 });
+        return complete(request);
+    };
+    await f.summarizer.resumeAutomaticBackfill();
+    assert.equal(attempts, 4);
+    assert.ok(f.store.getSummary(entries.at(-1).messageId));
+    assert.match(f.summarizer.recovery.message, /149.*空.*自动/);
+    await f.summarizer.resumeAutomaticBackfill();
+    assert.equal(attempts, 4);
+    now += 61000;
+    await f.summarizer.resumeAutomaticBackfill();
+    assert.equal(f.summarizer.recovery, null);
+    assert.equal(f.summarizer.getMissingMemoryPlan().summaries.length, 0);
+    assert.equal(f.store.current().checkpoints.length, 32);
+    assert.equal(f.store.current().longMemories.length, 3);
+});
+
+test('idle recovery pauses on credentials and resumes after settings correction', async () => {
+    const f = fixture(5);
+    const complete = f.summarizer.apiClient.complete;
+    let calls = 0;
+    f.summarizer.apiClient.complete = async () => { calls++; throw Object.assign(new Error('Unauthorized'), { status: 401 }); };
+    await f.summarizer.resumeAutomaticBackfill();
+    assert.match(f.summarizer.recovery.message, /模型接口/);
+    await f.summarizer.resumeAutomaticBackfill();
+    assert.equal(calls, 1);
+    f.summarizer.apiClient.complete = complete;
+    f.summarizer.resetRecovery();
+    await f.summarizer.resumeAutomaticBackfill();
+    assert.equal(f.summarizer.getMissingMemoryPlan().summaries.length, 0);
+});
+
+test('a persistently empty service has a finite budget and stays paused during injection', async t => {
+    const f = fixture(20);
+    let calls = 0, now = Date.now();
+    t.mock.method(Date, 'now', () => now);
+    f.summarizer.apiClient.complete = async () => {
+        calls++;
+        throw Object.assign(new Error('empty'), { code: 'EMPTY_RESPONSE', status: 200 });
+    };
+    for (const [round, delay] of [0, 1, 3, 10].entries()) {
+        now += delay * 60000;
+        await f.summarizer.resumeAutomaticBackfill();
+        assert.equal(calls, (round + 1) * 12);
+        await f.summarizer.resumeAutomaticBackfill();
+        await f.summarizer.completeBeforeInjection();
+        assert.equal(calls, (round + 1) * 12);
+    }
+    assert.equal(f.summarizer.recovery.paused, true);
+    assert.match(f.statuses.at(-1)[1], /自动补齐已暂停/);
+});
+
+test('a manual stop prevents idle restart in the current chat', async () => {
+    const f = fixture(2);
+    f.summarizer.pauseAutomaticBackfill();
+    await f.summarizer.resumeAutomaticBackfill();
+    assert.equal(f.calls.length, 0);
+    f.summarizer.invalidateContext();
+    await f.summarizer.resumeAutomaticBackfill();
+    assert.equal(f.calls.length, 2);
+});
+
+test('an empty latest reply waits for recovery instead of spending two retry budgets in a row', async () => {
+    const f = fixture(1);
+    let calls = 0;
+    f.summarizer.apiClient.complete = async () => {
+        calls++;
+        throw Object.assign(new Error('empty'), { status: 200, code: 'EMPTY_RESPONSE', reasoningOnly: true });
+    };
+    await f.summarizer.summarizeLatest();
+    await f.summarizer.waitForAutomaticBackfill();
+    assert.equal(calls, 4);
+    assert.match(f.summarizer.recovery.message, /思考过程.*自动复查/);
+    assert.equal(f.statuses.filter(([state]) => state === 'warning' || state === 'error').length, 1);
+});

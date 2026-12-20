@@ -76,9 +76,12 @@ test('manual summary, automatic summary, checkpoint and long memory all use the 
     const chat = [{ is_user: true, mes: 'U1' }, { is_user: false, name: 'A', mes: 'A1', gen_started: '1', send_date: '1' }];
     const store = new MemoryStore({ getMetadata: () => metadata, getChatId: () => 'chat-a', saveMetadata: () => {} });
     const summarizer = new MemorySummarizer({ store, apiClient: client, getSettings: () => settings, getChat: () => chat });
+    // This route test expects precisely two replies and no extra opening request.
+    store.setAutoSummarizeOpening(false);
     await summarizer.summarizeMessage(getAssistantMessages(chat)[0].messageId);
     chat.push({ is_user: true, mes: 'U2' }, { is_user: false, name: 'A', mes: 'A2', gen_started: '2', send_date: '2' });
     await summarizer.summarizeLatest();
+    await summarizer.waitForAutomaticBackfill();
     assert.equal(Object.keys(store.current().summaries).length, 2);
     assert.equal(store.current().checkpoints.length, 1);
     assert.equal(store.current().longMemories.length, 1);
@@ -428,5 +431,29 @@ for (const truncated of [false, true]) test(`empty successful API output retries
     } else {
         assert.equal((await pending).status, 'frozen');
         assert.equal(requests.length, 2); assert.deepEqual(waits, [2000]);
+    }
+});
+
+test('ordinary JSON text blocks are read consistently without storing thought blocks', async t => {
+    const { client, root } = fixture(t);
+    const blocks = [{ type: 'thinking', text: '不可作摘要' }, { type: 'text', text: '合成' }, { type: 'output_text', text: '正文' }];
+    for (const data of [{ content: blocks }, { choices: [{ message: { content: blocks } }] }, { content: '合成正文' }]) {
+        root.fetch = async () => new Response(JSON.stringify(data));
+        assert.equal((await client.complete({ userContent: 'body' })).content, '合成正文');
+        assert.equal((await client.test({ stream: false })).content, '合成正文');
+    }
+});
+
+test('generation distinguishes empty, reasoning only, explicit filtering and output caps', async t => {
+    const { client, root } = fixture(t);
+    for (const [reasoning, finish, code, hint] of [
+        ['', 'stop', 'EMPTY_RESPONSE', /没有读到正文/],
+        ['synthetic-private', 'stop', 'EMPTY_RESPONSE', /只返回了思考/],
+        ['', 'content_filter', 'OUTPUT_FILTERED', /过滤/],
+        ['synthetic-private', 'length', 'OUTPUT_TRUNCATED', /token 上限/],
+    ]) {
+        root.fetch = async () => new Response(JSON.stringify({ choices: [{ message: { content: '', reasoning_content: reasoning }, finish_reason: finish }] }));
+        await assert.rejects(client.complete({ userContent: 'body' }), error => error.code === code
+            && hint.test(error.message) && !error.message.includes('synthetic-private'));
     }
 });

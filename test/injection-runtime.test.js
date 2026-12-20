@@ -392,3 +392,23 @@ test('world activation listener is gated by character tables and duplicate event
     f.handlers.get('changed')();
     assert.deepEqual(f.ui.callbacks.getCharacterReferences(), []);
 });
+
+test('verified chat load repairs summary, stage and long without new messages or a click', async t => {
+    const f = await runtimeFixture(t, { generating: false });
+    f.updateSettings({ autoSummarize: true });
+    await f.refreshChatState({ serverLoaded: true });
+    await f.summarizer.waitForAutomaticBackfill();
+    assert.deepEqual(f.calls, ['Summary', 'CP', 'Long']);
+    assert.equal(f.remote.longMemories.length, 1);
+    f.remote.longMemories.length = 0;
+    f.remote.checkpoints.length = 0;
+    // A separate verified chat can already have all summaries but no aggregates.
+    const saved = clone(f.remote);
+    saved.chatId = JSON.stringify(['character', 'synthetic.png', 'ready']);
+    f.context.chatId = 'ready';
+    Object.assign(f.remote, saved);
+    f.context.chatMetadata.cache_memory = clone(saved);
+    await f.refreshChatState({ serverLoaded: true });
+    await f.summarizer.waitForAutomaticBackfill();
+    assert.deepEqual(f.calls, ['Summary', 'CP', 'Long', 'CP', 'Long']);
+});
