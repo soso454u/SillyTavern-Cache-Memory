@@ -1,14 +1,15 @@
-import { budgetRollingBlocks, renderInjectionBlocks } from './injection-budget.js?v=1.27.71';
-import { characterTablesEnabled, selectedTableRecords, CHARACTER_TABLES, tableForRecord } from './character-tables.js?v=1.27.71';
-import { INJECTION_MODES } from './defaults.js?v=1.27.71';
-import { checkpointHistoricalFacts, collectKeepItems, formatKeepItems, formatLongFacts, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.71';
-import { stripStructuredSections } from './summary-format.js?v=1.27.71';
-import { hasLastingResult, isContinuityChange, isPriorityContinuityFact, isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState, reconcileTrackedCheckpoint } from './active-state.js?v=1.27.71';
-import { historyPublicationLimit } from './history-handoff.js?v=1.27.71';
-import { stageStartLabel } from './opening-source.js?v=1.27.71';
-import { summaryStoryBlock } from './summary-source.js?v=1.27.71';
-import { aggregateVersion } from './memory-store.js?v=1.27.71';
-import { anchorStoryTime, storyTimeRangeLabel } from './story-metadata.js?v=1.27.71';
+import { budgetRollingBlocks, renderInjectionBlocks } from './injection-budget.js?v=1.27.72';
+import { mergeStateRows, pastStateSelector } from './injection-state.js?v=1.27.72';
+import { characterTablesEnabled, selectedTableRecords, CHARACTER_TABLES, tableForRecord } from './character-tables.js?v=1.27.72';
+import { INJECTION_MODES } from './defaults.js?v=1.27.72';
+import { checkpointHistoricalFacts, collectKeepItems, formatKeepItems, formatLongFacts, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.72';
+import { stripStructuredSections } from './summary-format.js?v=1.27.72';
+import { hasLastingResult, isContinuityChange, isPriorityContinuityFact, isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState, reconcileTrackedCheckpoint } from './active-state.js?v=1.27.72';
+import { historyPublicationLimit } from './history-handoff.js?v=1.27.72';
+import { stageStartLabel } from './opening-source.js?v=1.27.72';
+import { summaryStoryBlock } from './summary-source.js?v=1.27.72';
+import { aggregateVersion } from './memory-store.js?v=1.27.72';
+import { anchorStoryTime, storyTimeRangeLabel } from './story-metadata.js?v=1.27.72';
 
 export function memoryReadingRules() { return '历史事件用于继承，不要求重演；当前结果以明确的新证据为准，任务完成与奖励领取分别判断。人物列表只是各场景出场索引，绝不代表共同在场或共同知情；逐人按实际目睹、听到、认出、被告知的证据确定知情范围。旁白、内心独白、私聊、他人秘密及未选中的备选剧情不自动成为角色知识；同伴关系、隔墙喊话或同时出场不证明知情。未证实知情的人不得写成已经知道或据此行动；仅在明确获悉后更新认知，区别见过外貌、知道称呼、认出真实身份。本聊天平行线的已确认玩家设定（包括明确未发生的经历）优先于矛盾的世界书／原线与角色误解，不得反转否定事实。以最后已知剧情时间及其后更晚的原文或玩家明确时间跳跃为基准；历史相对时间仅对应来源场景，不能按当前日期重新解释。按事件发生时间判断间隔，无法确定则不编造，不把过去数月或数年的旧事称作昨天。'; }
 
@@ -18,7 +19,10 @@ export function referenceSafeSnapshot(snapshot, store, sourceRows = []) {
         .filter(row => row.displayOnly || ['world-info','character-card'].includes(row.evidenceOrigin) || sourceRows.includes(row));
     if (!rows.length) return snapshot;
     const lines=new Set(rows.flatMap(row=>{const base=`${row.entity} · ${row.key}：${row.value}`;return [`- ${base}`,`- ${base}${row.condition?`；条件：${row.condition}`:''}${row.acquisition==='pending'?'（未领取）':''}`];}));
-    const clean=text=>String(text??'').split('\n').filter(line=>!lines.has(line.trim().replace(/（玩家明确设定）$/u, '').replace(/（来源剧情(?:时间|区间)：[^\n]*）$/u, ''))).join('\n');
+    const clean = text => String(text ?? '').split('\n').filter(line => {
+        const bare = line.trim().replace(/（玩家明确设定）$/u, '');
+        return !lines.has(bare) && !lines.has(bare.replace(/(?:（来源剧情(?:时间|区间)：[^\n]*）| \[\d{4}\/[^\]]+\]|（第\d+层）)$/u, ''));
+    }).join('\n');
     let value=snapshot.value;
     const blocks=snapshot.blocks?.map(block=>{
         if(block.coversHistory)return block;
@@ -144,11 +148,11 @@ function continuityLine(row) {
 // Old CPs and Longs stay in the store; only uncovered durable facts are sent.
 // Publish only real enduring/relevant deltas. Never turn routine temporary
 // states into an ever-growing role sheet in the cache prompt.
-export function relevantSnapshotRows(store, throughFloor) {
+export function relevantSnapshotRows(store, throughFloor, tracked = projectActiveState(store, throughFloor, { forMemory: true })) {
     const durable = /^(?:identity|relationship|knowledge|skill|attribute|reward|history|personality|preference)$/u;
     const important = /(?:伤|疾病|毒|昏迷|限制|禁令|身份|关系|认知|秘密|调查|证据|能力|技能|等级|积分|点数|余额|股份|股权|债务|契约|承诺|禁忌|任务|计划|线索|物品归属|监控|药效|影响|危险|异能)/u;
     const trivialDone = /(?:行李箱密码|便签位置|便利贴位置|临时站位|当前姿势|普通衣着|已成功开箱|已收拾完毕)/u;
-    return projectActiveState(store, throughFloor, { forMemory: true }).filter(item => {
+    return tracked.filter(item => {
         if (item.needsReview || !isTrackedActive(item) || (item.category === 'history' && !isPriorityContinuityFact(item)) || isContinuityChange(item)) return false;
         if (item.kind === 'thread') return !/^(?:普通消息|随手问候|等待回复)$/u.test(item.key);
         if (trivialDone.test(item.key + item.value) && item.lifetime === 'temporary') return false;
@@ -322,14 +326,30 @@ export function currentInjectionBlocks(store, settings, mode = settings.injectio
         blocks.push({ id: 'continuity:player-facts', type: 'continuity', startFloor: through, endFloor: through,
             text: '[CONFIRMED_CONTINUITY_FACTS | 当前平行线的长期边界、已确认经历及明确知情范围]\n' + lines.join('\n') });
     }
+    const summaries = Object.values(store.summaries ?? {}).filter(row => isUsableMemory(row) && row.floor <= completed);
+    const times = [
+        ...summaries.filter(row => row.storyTime)
+            .map(row => ({ floor: row.floor, time: row.storyTime })),
+        ...[...store.checkpoints, ...store.longMemories].filter(row => isUsableMemory(row) && row.endFloor <= completed && (row.currentStoryTime || row.storyEndTime))
+            .map(row => ({ floor: row.endFloor, time: row.currentStoryTime || row.storyEndTime })),
+    ].filter(row => row.time && !/^(?:无|未知|不详|none|null)[。.]?$/iu.test(row.time.trim())).sort((a, b) => b.floor - a.floor);
+    const latestTime = times[0];
+    const compact = rolling && settings.compactRollingMemory !== false;
     const correctedHistory = row => row.category === 'milestone' && (row.playerCorrection || row.manual && row.history.length);
     const continuity = tracked.filter(row => !priorityIds.has(row.id) && isContinuityChange(row) && !row.needsReview
         && (isTrackedActive(row) || correctedHistory(row)) && currentTrackedValue(row));
+    const relevant = !['advanced', 'ensemble'].includes(store.summaryMode) && settings.activeStateEnabled !== false
+        ? relevantSnapshotRows(store, through, tracked).filter(row => !priorityIds.has(row.id) && currentTrackedValue(row) && !alreadyWritten(row)) : [];
+    for (const row of relevant) displayedStates.set(row.id, row);
+    const rows = compact ? mergeStateRows(relevant) : relevant;
+    const pastRows = new Set(compact ? [...continuity, ...rows].filter(pastStateSelector(summaries, latestTime)) : []);
+    const trackedLine = row => continuityLine(row) + (row.acquisition === 'pending' ? '（尚未领取）' : '')
+        + (row.condition ? `；条件：${row.condition}` : '');
     for (const [historical, id, heading] of [
         [true, 'continuity:history', '[CONFIRMED_HISTORY | 已确认经历，缺记不等于未发生]'],
         [false, 'continuity:current', '[CURRENT_CONTINUITY | 截至此处已确认的持续状态]'],
     ]) {
-        const lines = continuity.filter(row => (row.category === 'milestone') === historical)
+        const lines = continuity.filter(row => !pastRows.has(row) && (row.category === 'milestone') === historical)
             .map(row => {
                 const line = continuityLine(row);
                 if (line) displayedStates.set(row.id, row);
@@ -342,13 +362,19 @@ export function currentInjectionBlocks(store, settings, mode = settings.injectio
         if (lines.length) blocks.push({ id, type: 'continuity', startFloor: through, endFloor: through,
             text: heading + '\n' + lines.map(line => '- ' + line).join('\n') });
     }
-    if (!['advanced', 'ensemble'].includes(store.summaryMode) && settings.activeStateEnabled !== false) {
-        const lines = relevantSnapshotRows(store, through).filter(row => !priorityIds.has(row.id) && currentTrackedValue(row) && !alreadyWritten(row))
-            .map(row => {
-                displayedStates.set(row.id, row);
-                return anchoredStateLine(row, continuityLine(row) + (row.acquisition === 'pending' ? '（尚未领取）' : '')
-                    + (row.condition ? `；条件：${row.condition}` : ''));
-            }).filter(uncovered);
+    if (pastRows.size) {
+        const lines = Array.from(pastRows, row => {
+            displayedStates.set(row.id, row);
+            const line = trackedLine(row);
+            const dated = anchorStoryTime(line, { time: row.sourceStoryTime, start: row.sourceStoryStartTime,
+                end: row.sourceStoryEndTime, always: true });
+            return dated !== line ? dated : line + `（第${row.sourceFloor + floorOffset}层）`;
+        }).filter(uncovered);
+        if (lines.length) blocks.push({ id: 'continuity:past', type: 'continuity', startFloor: through, endFloor: through,
+            text: '[PAST_STATE | 仅为当时记录，年龄、职务和进度以较新证据为准，勿推定已完成或失效]\n' + lines.map(line => '- ' + line).join('\n') });
+    }
+    if (rows.length) {
+        const lines = rows.filter(row => !pastRows.has(row)).map(row => anchoredStateLine(row, trackedLine(row))).filter(uncovered);
         if (lines.length) blocks.push({ id: 'continuity:tracked', type: 'continuity', startFloor: through, endFloor: through,
             text: `[TRACKED_STATE | 截至第${through + floorOffset}层]\n${lines.map(line => '- ' + line).join('\n')}` });
     }
@@ -396,18 +422,11 @@ export function currentInjectionBlocks(store, settings, mode = settings.injectio
         keepIds: keeps.map(row => row.id), text: '[KEEP]\n' + formatted
     });
     if (blocks.length) {
-        const times = [
-            ...Object.values(store.summaries ?? {}).filter(row => isUsableMemory(row) && row.floor <= completed && row.storyTime)
-                .map(row => ({ floor: row.floor, time: row.storyTime })),
-            ...[...store.checkpoints, ...store.longMemories].filter(row => isUsableMemory(row) && row.endFloor <= completed && (row.currentStoryTime || row.storyEndTime))
-                .map(row => ({ floor: row.endFloor, time: row.currentStoryTime || row.storyEndTime })),
-        ].filter(row => row.time && !/^(?:无|未知|不详|none|null)[。.]?$/iu.test(row.time.trim())).sort((a, b) => b.floor - a.floor);
-        const latestTime = times[0];
         blocks.push({ id: 'continuity:reading-rules', type: 'continuity', startFloor: through, endFloor: through,
             text: '[STORY_TIME_REFERENCE]\n' + (latestTime ? `最后已知剧情时间（截至第${latestTime.floor + floorOffset}层）：${latestTime.time}。\n` : '最后已知剧情时间：未知。\n')
                 + memoryReadingRules() });
     }
-    return rolling && settings.compactRollingMemory !== false ? budgetRollingBlocks(blocks, store, tracked) : blocks;
+    return compact ? budgetRollingBlocks(blocks, store, tracked) : blocks;
 }
 
 export { renderInjectionBlocks };

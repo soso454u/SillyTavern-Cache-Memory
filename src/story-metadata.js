@@ -159,7 +159,7 @@ export function storyTimeRangeLabel(start, end) {
     return first && last ? (first === last ? first : first + ' 至 ' + last) : first ? '仅知起点 ' + first : last ? '仅知终点 ' + last : '';
 }
 
-function calendarDate(value) {
+export function calendarDate(value) {
     const source = cleanValue(value);
     if (/(?:至|~|～|[–—])\s*(?:\d{1,4}[年/.\-]|\d{1,2}日)/u.test(source)) return null;
     const match = source.match(/^(\d{4})\s*[年/.\-]\s*(\d{1,2})\s*[月/.\-]\s*(\d{1,2})(?:日)?(?=$|\s|周|[上下午晚晨傍凌])/u);

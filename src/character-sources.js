@@ -1,7 +1,7 @@
-import { characterCardSources, characterCardFields, CHARACTER_COLUMNS } from './character-tables.js?v=1.27.71';
-import { chatFileIdentity } from './chat-file.js?v=1.27.71';
-import { stateId } from './active-state.js?v=1.27.71';
-import { fnv1a } from './utils.js?v=1.27.71';
+import { characterCardSources, characterCardFields, CHARACTER_COLUMNS } from './character-tables.js?v=1.27.72';
+import { chatFileIdentity } from './chat-file.js?v=1.27.72';
+import { stateId } from './active-state.js?v=1.27.72';
+import { fnv1a } from './utils.js?v=1.27.72';
 
 const text = value => typeof value === 'string' ? value.trim() : '';
 const enabled = row => row && row.disable !== true && row.disabled !== true && row.enabled !== false;

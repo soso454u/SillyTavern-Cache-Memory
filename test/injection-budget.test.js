@@ -5,7 +5,8 @@ import { normalizeSettings, INJECTION_MODES } from '../src/defaults.js';
 import { refreshSnapshot } from '../src/cache-control.js';
 import { buildInjection } from '../src/injection.js';
 import { estimateTokenCount, memoryOverviewStats } from '../src/memory-overview.js';
-import { budgetRollingBlocks, ROLLING_TOKEN_TARGET } from '../src/injection-budget.js';
+import { budgetRollingBlocks, renderInjectionBlocks, ROLLING_TOKEN_TARGET, ROLLING_TOKEN_LIMIT } from '../src/injection-budget.js';
+import { mergeStateRows, pastStateSelector } from '../src/injection-state.js';
 import { configTemplate } from '../src/ui-templates.js';
 
 const filler = '河畔的树影落在石板路上，行人从树下走过。'.repeat(20);
@@ -97,6 +98,52 @@ test('a short protected aside cannot displace the action named by the title', ()
     ];
     const [, story] = budgetRollingBlocks(blocks, createEmptyStore('synthetic'), []);
     assert.match(story.text, /修复完毕，拆掉路障后让村民先行。邻居笑他违约了。…/u);
+});
+
+test('reserve protects a promise, follow-up and disclosure before routine detail, and is bounded', () => {
+    const store = createEmptyStore('reserve');
+    const report = '队长授权向领航员出示地图。领航员如约交还地图。他想起当年在港口的约定。他答应归队却没有出现。';
+    const blocks = [
+        { type: 'keep', text: '留'.repeat(ROLLING_TOKEN_TARGET) },
+        { type: 'long-story', coversHistory: true, text: '关键事件（归队）：' + report + filler },
+    ];
+    const excerpt = () => renderInjectionBlocks(budgetRollingBlocks(blocks, store, []));
+    const first = excerpt();
+    assert.ok(first.includes(report));
+    assert.ok(!first.includes(filler));
+    assert.ok(estimateTokenCount(first) > ROLLING_TOKEN_TARGET);
+    blocks[1].text += '海员回到港口，想起当年一同远航的朋友。'.repeat(400);
+    assert.ok(estimateTokenCount(excerpt()) <= ROLLING_TOKEN_LIMIT);
+    assert.match(excerpt(), /授权向领航员出示地图/);
+});
+
+test('only merge matching evidence with the same scope, without changing the source', () => {
+    const row = { kind: 'state', entity: '甲、乙', actors: ['甲', '乙'], sourceFloor: 4, sourceId: 'm4',
+        category: 'identity', key: '职务', value: '两人均为向导' };
+    const echo = { ...row, actors: ['甲、乙'], key: '职务与驻地', value: '两人均为向导，驻扎山城',
+        aggregate: true, sourceId: 'cp1', evidenceSourceId: 'm4' };
+    const originals = structuredClone([row, echo]);
+    const merged = mergeStateRows([row, echo]);
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].value, echo.value);
+    assert.deepEqual([row, echo], originals);
+    for (const change of [{ condition: '仅冬季' }, { actors: ['甲'] }, { manual: true }, { sourceFloor: 3 },
+        { evidenceSourceId: 'm3' }, { value: '两人均为向导，但已离职' }, { acquisition: 'pending' }]) {
+        assert.equal(mergeStateRows([row, { ...echo, ...change }]).length, 2);
+    }
+    assert.equal(mergeStateRows([row, echo].map(r => ({ ...r, category: 'knowledge' }))).length, 2);
+});
+
+test('old snapshots are dated using source floors, including reverse jumps and missing dates', () => {
+    const row = { kind: 'state', category: 'profile', key: '年龄与职业', value: '三十岁，向导',
+        sourceFloor: 5, sourceStoryTime: '2030年5月9日' };
+    const earlier = pastStateSelector([], { floor: 8, time: '2021年7月1日' });
+    assert.ok(earlier(row));
+    assert.ok(!earlier({ ...row, sourceFloor: 8 }));
+    assert.ok(!earlier({ ...row, key: '别名', value: '五岁时取名阿河' }));
+    assert.ok(!earlier({ ...row, manual: true }));
+    assert.ok(!pastStateSelector([], undefined)(row));
+    assert.ok(pastStateSelector([{ floor: 7, timelineJump: '三年后' }], undefined)(row));
 });
 
 test('small snapshots, disabled budgeting and frozen publication retain their existing bytes', () => {

@@ -1,4 +1,5 @@
 export const ROLLING_TOKEN_TARGET = 20000;
+export const ROLLING_TOKEN_LIMIT = 25000;
 
 export function estimateTokenCount(value) {
     let tokens = 0;
@@ -125,9 +126,15 @@ function linkedSentences(parts) {
     return keep;
 }
 
-function eventCandidates(event, facts, summary) {
+// Use the extra budget for evidence of what changed, who knew, and how
+// someone responded. Rank these separately from routine scene description.
+const boundaryEvidence = /授权|代为|替.{1,8}回|未读|未看|没有(?:点开|打开)|(?:回|消息).{0,16}没(?:有)?看|(?:应|承诺|说好).{0,20}却(?:没|未|仍)/u;
+const followThrough = /如约|兑现|履行|无异议|已完成|已成功|回绝|但要求|提出要|叮嘱.{0,15}(?:别|不要|若|如果)|规定以后|说到做到|说话要算|没有表露|想起当年|回想起|又(?:一次|叫|喊)/u;
+const reaction = /一反常态|再次|难得|未表露|表面.{1,12}心里|立刻|特意|小心|轻轻|接受|得知/u;
+function eventCandidates(event, facts, summary, nearBoundary) {
     const terms = new Set([...event.topic.matchAll(/(?=([\u4e00-\u9fff]{2}))/gu)].map(match => match[1]));
     const keep = linkedSentences(event.parts);
+    const focus = event.parts.map(text => boundaryEvidence.test(text) ? 5 : followThrough.test(text) ? 4 : 0);
     const ranked = event.parts.map((text, i) => {
         let matches = 0;
         for (const term of terms) if (text.includes(term) && ++matches === 3) break;
@@ -140,7 +147,12 @@ function eventCandidates(event, facts, summary) {
             || facts.some(row => text.includes(row.entity) && text.includes(row.value))) keep.add(i);
         const position = i === event.parts.length - 1 ? 2 : i === 0 ? 1 : 0;
         const score = (turningPoint.test(text) ? 3 : 0) + matches * 3 + position + (summary ? 2 : 0);
-        return { event, i, score, matches };
+        let priority = focus[i];
+        if (!priority && reaction.test(text)) {
+            const paired = focus[i + 1] || focus[i - 1];
+            priority = paired ? 4 : nearBoundary ? 3 : 2;
+        } else if (!priority && turningPoint.test(text) && matches) priority = 1;
+        return { event, i, score, matches, priority };
     });
     const best = ranked.reduce((a, b) => b.score > a.score ? b : a);
     if (!keep.size || (best.matches >= 3 && turningPoint.test(event.parts[best.i]))) keep.add(best.i);
@@ -174,7 +186,8 @@ export function budgetRollingBlocks(blocks, store, tracked) {
         // The shared reading rules already anchor relative dates to their sources.
         if (block.type === 'continuity' && block.id !== 'continuity:reading-rules') {
             const text = block.text.replace(/（来源剧情(?:时间|区间)：[^）\n]*）(?=(?:（玩家明确设定）)?$)/gmu,
-                anchor => numericDate(anchor.replace('；相对时间以来源为基准', '')));
+                anchor => numericDate(anchor.replace('；相对时间以来源为基准', ''))
+                    .replace(/^（来源剧情时间：(\d{4}\/[^\]]+)）$/u, ' [$1]'));
             if (text !== block.text) {
                 excess -= estimateTokenCount(block.text) - estimateTokenCount(text);
                 edits.set(block, text.split('\n'));
@@ -190,21 +203,27 @@ export function budgetRollingBlocks(blocks, store, tracked) {
             excess -= estimateTokenCount(block.text) - estimateTokenCount(lines.join('\n'));
             edits.set(block, lines);
         }
-        const lastEvent = block === latestStage ? lines.findLastIndex(line => eventLine.test(line)) : -1;
+        const lastEvent = block.type === 'checkpoint' ? lines.findLastIndex(line => eventLine.test(line)) : -1;
         for (const event of storyEvents(block, lines, summary)) {
-            if (event.index === lastEvent) continue;
-            for (const part of eventCandidates(event, facts, summary)) candidates.push(part);
+            if (!summary) {
+                const short = event.prefix + event.parts.join('');
+                excess -= estimateTokenCount(lines[event.index]) - estimateTokenCount(short);
+                lines[event.index] = short;
+            }
+            if (block === latestStage && event.index === lastEvent) continue;
+            const nearBoundary = block === latestStage || event.index === lastEvent || summary;
+            for (const part of eventCandidates(event, facts, summary, nearBoundary)) candidates.push(part);
         }
     }
-    // Stable ties favour recent events. Selection never changes reading order.
-    candidates.sort((a, b) => a.score - b.score);
-    for (const { event, i } of candidates) {
-        if (excess <= 0) break;
-        if (!changed.has(event)) {
-            excess -= estimateTokenCount(event.lines[event.index]) - estimateTokenCount(event.prefix + event.parts.join(''));
-            changed.add(event);
-        }
-        excess -= estimateTokenCount(event.parts[i]) - 1;
+    // Trim routine prose toward the soft target; spend the reserve only on
+    // context. Never truncate protected facts or edits to meet either budget.
+    candidates.sort((a, b) => a.priority - b.priority || a.score - b.score);
+    for (const { event, i, priority } of candidates) {
+        if (excess <= 0 || (priority && excess <= ROLLING_TOKEN_LIMIT - ROLLING_TOKEN_TARGET)) break;
+        changed.add(event);
+        // Adjacent omissions share one ellipsis.
+        const left = event.parts[i - 1] === null, right = event.parts[i + 1] === null;
+        excess -= estimateTokenCount(event.parts[i]) - 1 + Number(left) + Number(right);
         event.parts[i] = null;
     }
     for (const { block, lines, index, prefix, parts } of changed) {
