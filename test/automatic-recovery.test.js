@@ -529,3 +529,23 @@ test('an empty latest reply waits for recovery instead of spending two retry bud
     assert.match(f.summarizer.recovery.message, /思考过程.*自动复查/);
     assert.equal(f.statuses.filter(([state]) => state === 'warning' || state === 'error').length, 1);
 });
+
+test('an empty current floor defers only that floor while older gaps, stages and long memory catch up', async () => {
+    const f = fixture(6), complete = f.summarizer.apiClient.complete;
+    f.settings.longMemoryInterval = 5;
+    let attempts = 0;
+    f.summarizer.apiClient.complete = async request => {
+        if (request.userContent.startsWith('[SUMMARY_SOURCE]\n合成正文6')) {
+            attempts++;
+            throw Object.assign(new Error('empty'), { code: 'EMPTY_RESPONSE', status: 200 });
+        }
+        return complete(request);
+    };
+    await f.summarizer.summarizeLatest();
+    await f.summarizer.waitForAutomaticBackfill();
+    assert.equal(attempts, 4);
+    assert.deepEqual(f.summarizer.getMissingMemoryPlan().summaries.map(row => row.floor), [6]);
+    assert.equal(f.store.current().checkpoints.length, 1);
+    assert.equal(f.store.current().longMemories.length, 1);
+    assert.equal(f.summarizer.recovery.attempts, 1);
+});

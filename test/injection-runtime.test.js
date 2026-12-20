@@ -66,7 +66,7 @@ async function runtimeFixture(t, { blocked = false, invalid = false, shortHistor
     }
     const bindings = { ...modules, chat, chat_metadata: metadata,
         eventSource: { on: (name, fn) => handlers.set(name, fn), off: name => handlers.delete(name) }, event_types: {
-            GENERATION_STOPPED: 'stopped', GENERATION_ENDED: 'ended', CHAT_CHANGED: 'changed',
+            CHARACTER_MESSAGE_RENDERED: 'rendered', GENERATION_STOPPED: 'stopped', GENERATION_ENDED: 'ended', CHAT_CHANGED: 'changed',
             MESSAGE_DELETED: 'deleted', MESSAGE_SWIPED: 'swiped', MESSAGE_EDITED: 'edited', MESSAGE_UPDATED: 'updated', MESSAGE_RECEIVED: 'received', MESSAGE_SWIPE_DELETED: 'swipeDeleted', WORLD_INFO_ACTIVATED: 'worldActivated', GENERATION_STARTED: 'started',
         },
         extension_prompt_roles: {}, extension_prompt_types: {}, getCurrentChatId: () => context.chatId, isGenerating: () => generating,
@@ -411,4 +411,89 @@ test('verified chat load repairs summary, stage and long without new messages or
     await f.refreshChatState({ serverLoaded: true });
     await f.summarizer.waitForAutomaticBackfill();
     assert.deepEqual(f.calls, ['Summary', 'CP', 'Long', 'CP', 'Long']);
+});
+
+test('live replies save every final floor even without an end event, then repair older gaps and aggregates', async t => {
+    const f = await runtimeFixture(t);
+    f.updateSettings({ autoSummarize: true });
+    const complete = t.mock.method(f.summarizer.apiClient, 'complete');
+    f.chat.push({ mes: '游戏中的用户输入', is_user: true }, { mes: '未完成', gen_started: 'g6' });
+    f.handlers.get('received')(6);
+    f.runTimers();
+    assert.deepEqual(f.calls, []);
+    f.chat[6].mes = '第六层的最终正文';
+    f.setGenerating(false);
+    f.runTimers();
+    await f.summarizer.queue;
+    await f.summarizer.waitForAutomaticBackfill();
+    assert.match(complete.mock.calls[0].arguments[0].userContent, /第六层的最终正文/);
+    assert.match(complete.mock.calls[1].arguments[0].userContent, /运行时合成正文2/);
+    assert.deepEqual(f.calls, ['Summary', 'Summary', 'CP', 'Long']);
+    assert.equal(Object.keys(f.remote.summaries).length, 6);
+
+    f.chat.push({ mes: '第七层的最终正文', gen_started: 'g7' });
+    f.handlers.get('rendered')(7);
+    f.runTimers();
+    await f.summarizer.queue;
+    await f.summarizer.waitForAutomaticBackfill();
+    assert.equal(Object.keys(f.remote.summaries).length, 7);
+    f.handlers.get('received')(7);
+    f.handlers.get('ended')();
+    f.runTimers();
+    await f.summarizer.queue;
+    await f.summarizer.waitForAutomaticBackfill();
+    assert.equal(f.calls.filter(kind => kind === 'Summary').length, 3);
+});
+
+test('a new floor is saved while an earlier automatic gap is still waiting for the model', async t => {
+    const f = await runtimeFixture(t, { generating: false, blocked: true });
+    f.updateSettings({ autoSummarize: true });
+    f.summarizer.resumeAutomaticBackfill();
+    await settle();
+    assert.deepEqual(f.calls, ['Summary']);
+    f.chat.push({ mes: '后台补齐时的新回复', gen_started: 'g6' });
+    f.handlers.get('received')(5);
+    f.handlers.get('ended')();
+    f.runTimers();
+    await f.summarizer.queue;
+    assert.equal(f.remote.summaries[getAssistantMessages(f.chat).at(-1).messageId]?.status, 'frozen');
+    assert.deepEqual(f.calls, ['Summary', 'Summary']);
+    f.hold.resolve();
+    await f.summarizer.waitForAutomaticBackfill();
+    assert.deepEqual(f.calls, ['Summary', 'Summary', 'CP', 'Long']);
+});
+
+test('an idle check for a streaming reply is cancelled when leaving the chat', async t => {
+    const f = await runtimeFixture(t);
+    f.updateSettings({ autoSummarize: true });
+    f.handlers.get('received')(1);
+    f.handlers.get('changed')();
+    f.setGenerating(false);
+    f.runTimers();
+    assert.equal(f.summarizer.pendingSummaries.size, 0);
+    assert.deepEqual(f.calls, []);
+});
+
+test('opening and each of four replies get separate summaries with automatic generation enabled', async t => {
+    const f = await runtimeFixture(t);
+    f.updateSettings({ autoSummarize: true });
+    await f.newChat('playing');
+    f.setGenerating(false);
+    f.runTimers();
+    await f.summarizer.queue;
+    await f.summarizer.waitForAutomaticBackfill();
+    assert.deepEqual(Object.values(f.remote.summaries).map(row => row.floor), [0]);
+    for (let turn = 1; turn <= 4; turn++) {
+        f.setGenerating(true);
+        f.chat.push({ is_user: true, mes: '用户输入' + turn }, { mes: '角色回复' + turn, gen_started: 'turn' + turn });
+        f.handlers.get('received')(f.chat.length - 1);
+        f.handlers.get('ended')();
+        f.setGenerating(false);
+        f.runTimers();
+        await f.summarizer.queue;
+        await f.summarizer.waitForAutomaticBackfill();
+        assert.equal(f.calls.length, turn + 1);
+        assert.equal(f.remote.summaries[getAssistantMessages(f.chat).at(-1).messageId]?.floor, turn);
+    }
+    assert.deepEqual(f.calls, Array(5).fill('Summary'));
 });

@@ -1,4 +1,4 @@
-import { getSummaryEntries, getSummaryEntryAt, displayFloor } from './src/opening-source.js?v=1.27.72';
+import { getSummaryEntries, getSummaryEntryAt, displayFloor } from './src/opening-source.js?v=1.27.73';
 import {
     chat,
     chat_metadata,
@@ -13,33 +13,33 @@ import {
 } from '../../../../script.js';
 import { extension_settings, getContext } from '../../../extensions.js';
 import { promptManager } from '../../../openai.js';
-import { SummaryApiClient } from './src/api-client.js?v=1.27.72';
-import { ApiCacheAdapterBridge, describeApiConnection } from './src/api-cache-adapter.js?v=1.27.72';
-import { API_KEY_STORAGE_KEY, INJECTION_KEY, INJECTION_MODES, MODULE_ID, normalizeLoadedSettings, normalizeSettings } from './src/defaults.js?v=1.27.72';
-import { CacheDiagnostics, refreshSnapshot, shouldRefreshInjection } from './src/cache-control.js?v=1.27.72';
-import { CacheMemoryInjectionPublisher } from './src/injection-target.js?v=1.27.72';
-import { chatFloorOffset, chatInheritedThrough, getAssistantMessages, trimBranchTimeline, resetBranchNumbering } from './src/utils.js?v=1.27.72';
-import { MemoryStore } from './src/memory-store.js?v=1.27.72';
-import { MemorySummarizer } from './src/summarizer.js?v=1.27.72';
-import { CacheMemoryUI } from './src/ui.js?v=1.27.72';
-import { createMemoryVerificationScheduler, MemoryPersistenceCoordinator, readSillyTavernRemoteStore } from './src/persistence.js?v=1.27.72';
-import { MemoryServerClient } from './src/memory-server.js?v=1.27.72';
-import { filterCoveredHistory, promptHistoryFloor } from './src/history-handoff.js?v=1.27.72';
-import { chatFileIdentity } from './src/chat-file.js?v=1.27.72';
-import { captureChatFile, chatFileDownload, prepareChatBranch, saveChatBranch } from './src/chat-branch.js?v=1.27.72';
-import { memoryContentDigest } from './src/memory-store.js?v=1.27.72';
-import { BackgroundMemoryTasks } from './src/background-memory.js?v=1.27.72';
-import { hydrateHostChat, saveHostMetadata, hostMessageIndex } from './src/host-chat.js?v=1.27.72';
-import { summaryUserSource } from './src/summary-source.js?v=1.27.72';
-import { characterCardSources, normalizeCharacterTables, characterTablesEnabled } from './src/character-tables.js?v=1.27.72';
-import { CharacterReferenceTracker, cardReferences, structuredReferenceRows } from './src/character-sources.js?v=1.27.72';
-import { referenceSafeSnapshot } from './src/injection.js?v=1.27.72';
+import { SummaryApiClient } from './src/api-client.js?v=1.27.73';
+import { ApiCacheAdapterBridge, describeApiConnection } from './src/api-cache-adapter.js?v=1.27.73';
+import { API_KEY_STORAGE_KEY, INJECTION_KEY, INJECTION_MODES, MODULE_ID, normalizeLoadedSettings, normalizeSettings } from './src/defaults.js?v=1.27.73';
+import { CacheDiagnostics, refreshSnapshot, shouldRefreshInjection } from './src/cache-control.js?v=1.27.73';
+import { CacheMemoryInjectionPublisher } from './src/injection-target.js?v=1.27.73';
+import { chatFloorOffset, chatInheritedThrough, getAssistantMessages, trimBranchTimeline, resetBranchNumbering } from './src/utils.js?v=1.27.73';
+import { MemoryStore } from './src/memory-store.js?v=1.27.73';
+import { MemorySummarizer } from './src/summarizer.js?v=1.27.73';
+import { CacheMemoryUI } from './src/ui.js?v=1.27.73';
+import { createMemoryVerificationScheduler, MemoryPersistenceCoordinator, readSillyTavernRemoteStore } from './src/persistence.js?v=1.27.73';
+import { MemoryServerClient } from './src/memory-server.js?v=1.27.73';
+import { filterCoveredHistory, promptHistoryFloor } from './src/history-handoff.js?v=1.27.73';
+import { chatFileIdentity } from './src/chat-file.js?v=1.27.73';
+import { captureChatFile, chatFileDownload, prepareChatBranch, saveChatBranch } from './src/chat-branch.js?v=1.27.73';
+import { memoryContentDigest } from './src/memory-store.js?v=1.27.73';
+import { BackgroundMemoryTasks } from './src/background-memory.js?v=1.27.73';
+import { hydrateHostChat, saveHostMetadata, hostMessageIndex } from './src/host-chat.js?v=1.27.73';
+import { summaryUserSource } from './src/summary-source.js?v=1.27.73';
+import { characterCardSources, normalizeCharacterTables, characterTablesEnabled } from './src/character-tables.js?v=1.27.73';
+import { CharacterReferenceTracker, cardReferences, structuredReferenceRows } from './src/character-sources.js?v=1.27.73';
+import { referenceSafeSnapshot } from './src/injection.js?v=1.27.73';
 
 const LOG_PREFIX = '[Cache Memory]';
 let settings;
 let initialized = false;
 let ui;
-let pendingSwipeIndex = null;
+let replyCheckTimer = null;
 let observedAssistantEntries = new Map();
 const pendingMessageChanges = new Set();
 const pendingMessageEdits = new Map();
@@ -167,7 +167,6 @@ function loadSettings() {
 
 function updateSettings(patch) {
     const previous = settings;
-    const enabled = settings?.enabled;
     settings = normalizeSettings({ ...settings, ...patch });
     if (Object.hasOwn(patch, 'cacheDebug')) {
         diagnostics.reset();
@@ -184,7 +183,9 @@ function updateSettings(patch) {
         summarizer.resetRecovery?.();
         ui?.queueManagerRender();
     }
-    if (enabled !== settings.enabled) {
+    if (previous.enabled !== settings.enabled
+        || settings.enabled && settings.autoSummarize && settings.independentApi
+            && (!previous.autoSummarize || !previous.independentApi)) {
         if (!settings.enabled && !persistence.needsVerification(activeChatId)) persistence.cancelBackgroundRead();
         reconcileMemoryVerification?.({ immediate: settings.enabled, force: true });
     }
@@ -323,11 +324,12 @@ async function refreshChatState({ serverLoaded = false } = {}) {
 
 function resumeVerifiedMemory(chatId, signal) {
     if (signal.aborted || !chatId || activeChatId !== chatId || memoryChatId() !== chatId
-        || document.visibilityState === 'hidden' || window.navigator.onLine === false || isGenerating()
+        || document.visibilityState === 'hidden' || window.navigator.onLine === false
         || !settings.enabled || !settings.autoSummarize || !settings.independentApi
         || ui?.backfill?.active || ui?.isMissingCheckpointBackfillActive?.()
         || ui?.importingMemory || ui?.restoringServerMemory || ui?.uploadingMemory
         || persistence.getState(chatId).state !== 'confirmed') return;
+    if (isGenerating()) return queueReplyCheck(400);
     summarizer.resumeAutomaticBackfill?.({ signal });
 }
 
@@ -589,7 +591,29 @@ function reconcileMessageSummary(messageIndex, { autoSummarize = true } = {}) {
         });
 }
 
+// Some hosts emit MESSAGE_RECEIVED while streaming and omit GENERATION_ENDED.
+// Keep one idle check for the chat, never summarize an intermediate chunk.
+function queueReplyCheck(delay = 100) {
+    const chatId = memoryChatId();
+    if (!chatId) return;
+    if (replyCheckTimer !== null) cancelScheduled(replyCheckTimer);
+    replyCheckTimer = schedule(() => {
+        replyCheckTimer = null;
+        if (memoryChatId() !== chatId) return;
+        if (isGenerating() || refreshingChat) return queueReplyCheck(400);
+        const latest = getSummaryEntries(chat).at(-1);
+        if (latest) pendingMessageChanges.add(latest.messageIndex);
+        const indices = [...pendingMessageChanges];
+        pendingMessageChanges.clear();
+        for (const index of indices) reconcileMessageSummary(index);
+        // A duplicate or already saved turn can still have older gaps.
+        resumeVerifiedMemory(chatId, runtimeController.signal);
+    }, delay);
+}
+
 function clearPendingMessageEdits() {
+    if (replyCheckTimer !== null) cancelScheduled(replyCheckTimer);
+    replyCheckTimer = null;
     for (const { id } of pendingMessageEdits.values()) cancelScheduled(id);
     pendingMessageEdits.clear();
     pendingMessageChanges.clear();
@@ -603,8 +627,9 @@ function reconcileQueuedMessageEdit(key, { beforeGeneration = false } = {}) {
     if (memoryChatId() !== chatId) return;
     const currentIndex = chat[index] === message ? index : message ? chat.indexOf(message) : -1;
     if (currentIndex < 0) return;
-    if (isGenerating()) {
+    if (beforeGeneration || isGenerating() || refreshingChat) {
         pendingMessageChanges.add(currentIndex);
+        queueReplyCheck(400);
         if (!beforeGeneration) return;
     }
     reconcileMessageSummary(currentIndex, { autoSummarize: !beforeGeneration });
@@ -616,9 +641,10 @@ function queueMessageEdit(messageIndex) {
     const key = JSON.stringify([chatId, index]);
     const pending = pendingMessageEdits.get(key);
     if (pending) cancelScheduled(pending.id);
-    if (isGenerating()) {
+    if (isGenerating() || refreshingChat) {
         pendingMessageEdits.delete(key);
         pendingMessageChanges.add(index);
+        queueReplyCheck(400);
         return;
     }
     // The host awaits other listeners between EDITED and UPDATED. Combine
@@ -639,23 +665,12 @@ function bindEvents() {
     }
     bindEvent(event_types.GENERATION_ENDED, () => {
         diagnostics.clearPending();
-        const chatId = memoryChatId();
-        const indices = new Set(pendingMessageChanges);
-        pendingMessageChanges.clear();
-        if (pendingSwipeIndex !== null) indices.add(pendingSwipeIndex);
-        pendingSwipeIndex = null;
-        schedule(() => {
-            if (memoryChatId() !== chatId) return;
-            const latest = getAssistantMessages(chat).at(-1);
-            if (latest) indices.add(latest.messageIndex);
-            for (const index of indices) reconcileMessageSummary(index);
-        }, 100);
+        queueReplyCheck();
     });
     bindEvent(event_types.CHAT_CHANGED, () => {
         characterReferences.reset();
         ui?.clearCharacterSourcePreview?.();
         clearPendingMessageEdits();
-        pendingSwipeIndex = null;
         backgroundTasks?.stopIfOpened();
         diagnostics.clearPending();
         cacheDebugState = {};
@@ -672,18 +687,13 @@ function bindEvents() {
         ui?.queueManagerRender();
     });
     bindEvent(event_types.CHAT_LOADED, () => schedule(() => refreshChatState({ serverLoaded: true })));
-    bindEvent(event_types.CHARACTER_MESSAGE_RENDERED, () => nextFrame(() => ui?.queueMessageRender()));
-    bindEvent(event_types.MORE_MESSAGES_LOADED, () => nextFrame(() => ui?.queueMessageRender()));
-    bindEvent(event_types.MESSAGE_SWIPED, messageIndex => {
-        const chatId = memoryChatId(), index = hostMessageIndex(messageIndex);
-        if (index === null) return;
-        pendingSwipeIndex = index;
-        schedule(() => {
-            if (memoryChatId() !== chatId || pendingSwipeIndex !== index || isGenerating()) return;
-            pendingSwipeIndex = null;
-            reconcileMessageSummary(index);
-        }, 50);
+    bindEvent(event_types.CHARACTER_MESSAGE_RENDERED, messageIndex => {
+        nextFrame(() => ui?.queueMessageRender());
+        const index = hostMessageIndex(messageIndex) ?? chat.length - 1;
+        if (index === chat.length - 1 && !observedAssistantEntries.has(index)
+            && activeChatId === memoryChatId() && !refreshingChat) queueMessageEdit(index);
     });
+    bindEvent(event_types.MORE_MESSAGES_LOADED, () => nextFrame(() => ui?.queueMessageRender()));
     bindEvent(event_types.MESSAGE_DELETED, () => {
         if (memoryChatId() !== activeChatId) return;
         if (chat.some(row => row == null)) return;
@@ -701,8 +711,13 @@ function bindEvents() {
         observedAssistantEntries = new Map(entries.map(entry => [entry.messageIndex, entry]));
         schedule(refreshChatState);
     });
+    bindEvent(event_types.MESSAGE_RECEIVED, messageIndex => {
+        const index = hostMessageIndex(messageIndex);
+        if (index === null || !chat[index]) queueReplyCheck();
+        else queueMessageEdit(index);
+    });
     for (const name of new Set([event_types.MESSAGE_EDITED, event_types.MESSAGE_UPDATED,
-        event_types.MESSAGE_RECEIVED, event_types.MESSAGE_SWIPE_DELETED])) {
+        event_types.MESSAGE_SWIPED, event_types.MESSAGE_SWIPE_DELETED])) {
         bindEvent(name, queueMessageEdit);
     }
 }
@@ -867,7 +882,6 @@ export function onHotUnload() {
     activeChatId = null;
     publishedMemoryValue = null;
     ui = undefined;
-    pendingSwipeIndex = null;
     observedAssistantEntries.clear();
     injectionPublisher.dispose();
     initialized = false;
