@@ -1,8 +1,8 @@
-import { fnv1a } from './utils.js?v=1.27.73';
-import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.73';
-import { storyTimeForEvidence, anchorStoryTime, storyTimeRangeLabel } from './story-metadata.js?v=1.27.73';
-import { isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState } from './active-state.js?v=1.27.73';
-import { isRejectedSummary } from './response-quality.js?v=1.27.73';
+import { fnv1a } from './utils.js?v=1.27.74';
+import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.74';
+import { storyTimeForEvidence, anchorStoryTime, storyTimeRangeLabel } from './story-metadata.js?v=1.27.74';
+import { isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState } from './active-state.js?v=1.27.74';
+import { isRejectedSummary } from './response-quality.js?v=1.27.74';
 
 export const hasAggregateContent = item => Boolean(String(item?.content ?? '').trim() || item?.memoryKind === 'facts' && Array.isArray(item.factUpdates));
 

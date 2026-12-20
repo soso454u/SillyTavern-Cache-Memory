@@ -1,32 +1,32 @@
-import { ModelList } from './model-list.js?v=1.27.73';
-import { CHARACTER_TABLES, CHARACTER_COLUMNS, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.73';
-import { referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.73';
-import { applyUITheme } from './ui-theme.js?v=1.27.73';
-import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.73';
-import { generationPrompt } from './generation-prompts.js?v=1.27.73';
-import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.73';
-import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.73';
-import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, INJECTION_MODES } from './defaults.js?v=1.27.73';
-import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.73';
-import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.73';
-import { collectKeepItems, isUsableMemory, projectLongFacts } from './continuity.js?v=1.27.73';
-import { buildStructuredSummary } from './summary-format.js?v=1.27.73';
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.73';
-import { parseFloorSummary } from './summarizer.js?v=1.27.73';
-import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.73';
+import { ModelList } from './model-list.js?v=1.27.74';
+import { CHARACTER_TABLES, CHARACTER_COLUMNS, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.74';
+import { referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.74';
+import { applyUITheme } from './ui-theme.js?v=1.27.74';
+import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.74';
+import { generationPrompt } from './generation-prompts.js?v=1.27.74';
+import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.74';
+import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.74';
+import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, INJECTION_MODES } from './defaults.js?v=1.27.74';
+import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.74';
+import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.74';
+import { collectKeepItems, isUsableMemory, projectLongFacts } from './continuity.js?v=1.27.74';
+import { buildStructuredSummary } from './summary-format.js?v=1.27.74';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.74';
+import { parseFloorSummary } from './summarizer.js?v=1.27.74';
+import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.74';
 
-import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.73';
-import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.73';
+import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.74';
+import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.74';
 
-import { ROOT_ID, CONFIG_ID, MANAGER_ID, settingsTemplate, configTemplate } from './ui-templates.js?v=1.27.73';
-import { compactRanges, memoryOverviewStats, summarySourceAudit } from './memory-overview.js?v=1.27.73';
+import { ROOT_ID, CONFIG_ID, MANAGER_ID, settingsTemplate, configTemplate } from './ui-templates.js?v=1.27.74';
+import { compactRanges, memoryOverviewStats, summarySourceAudit } from './memory-overview.js?v=1.27.74';
 import { CHECKPOINT_SECTIONS, isEmptyAggregateSection, longMemoryFields, hasLongStory, isLegacyLong, aggregateLengthStatus,
-    aggregateReadingSections, parseCheckpointSections, buildCheckpointContent, parseLongMemorySections, buildLongMemoryContent } from './aggregate-format.js?v=1.27.73';
+    aggregateReadingSections, parseCheckpointSections, buildCheckpointContent, parseLongMemorySections, buildLongMemoryContent } from './aggregate-format.js?v=1.27.74';
 
 // Keep existing consumers of the UI entry point working.
 export { configTemplate, memoryOverviewStats, summarySourceAudit, hasLongStory, parseCheckpointSections, buildCheckpointContent,
     parseLongMemorySections, buildLongMemoryContent };
-export { estimateTokenCount, summaryHealthDetails } from './memory-overview.js?v=1.27.73';
+export { estimateTokenCount, summaryHealthDetails } from './memory-overview.js?v=1.27.74';
 
 const STYLE_ID = 'cache-memory-parent-style';
 const OWNER_KEY = '__cacheMemoryUIOwner';
@@ -232,7 +232,7 @@ export class CacheMemoryUI {
         this.style = this.doc.createElement('link');
         this.style.id = STYLE_ID;
         this.style.rel = 'stylesheet';
-        this.style.href = new URL('../style.css?v=1.27.73', import.meta.url).href;
+        this.style.href = new URL('../style.css?v=1.27.74', import.meta.url).href;
         this.doc.head.append(this.style);
         this.themeQuery = this.root.matchMedia?.('(prefers-color-scheme: dark)');
         const changeTheme = () => this.applyTheme();
@@ -1207,7 +1207,7 @@ export class CacheMemoryUI {
         if (error?.recovery === 'done') {
             this.noticeKeys?.delete('recovery:retry');
             this.noticeKeys?.delete('recovery:paused');
-            if (this.missingCheckpointState?.kind === 'all' && this.missingCheckpointState.status === 'failed')
+            if (this.missingCheckpointState?.kind === 'all' && ['failed', 'waiting', 'incomplete'].includes(this.missingCheckpointState.status))
                 this.missingCheckpointState.status = 'idle';
         }
         if (state === 'error' || state === 'warning') this.notifyOutside(state, text,
@@ -1960,6 +1960,7 @@ export class CacheMemoryUI {
         const filling = this.isMissingCheckpointBackfillActive();
         const automatic = Boolean(this.summarizer?.automaticBackfill);
         const recovery = this.summarizer?.recovery;
+        const waiting = recovery && !recovery.paused && !automatic;
         const plan = this.summarizer?.getMissingMemoryPlan?.({ includeOpening: store.autoSummarizeOpening !== false, timeline });
         const gaps = [plan?.summaries?.length ?? Math.max(0, overview.summaries.expected - overview.summaries.generated),
             plan?.checkpoints?.length ?? Math.max(0, overview.checkpoints.expected - overview.checkpoints.actual),
@@ -1970,24 +1971,24 @@ export class CacheMemoryUI {
         const busy = filling || automatic || this.backfill?.active;
         if (pending.length || busy) {
             repair.dataset.state = busy ? 'healthy' : 'incomplete';
-            const label = busy ? '正在补齐记忆' : recovery?.paused ? '自动补齐已暂停' : '还有记忆待补';
+            const label = busy ? '正在补齐记忆' : waiting ? '等待自动重试' : recovery?.paused ? '自动补齐已暂停' : '还有记忆待补';
             repair.append(this.element('strong', '', [label, ...pending].join(' · ')));
             const saveState = this.persistence?.getState?.(store.chatId)?.state;
             const help = busy ? '可以继续聊天，已保存的内容会保留。'
                 : !settings.enabled || !settings.autoSummarize ? '要自动补齐，请在「常规」开启插件和「自动生成小总结」。'
-                : !settings.independentApi ? '请在「模型接口」开启独立模型接口并测试连接。'
+                : !settings.independentApi && !recovery ? '请在「模型接口」开启独立模型接口并测试连接。'
                 : saveState === 'conflict' ? '请先在上方处理保存冲突，避免覆盖已有记忆。'
                 : saveState === 'failed' ? '正在等待保存确认。请检查网络和上方的保存状态。'
                 : recovery?.message ?? '联网并确认保存后会自动补齐，也可以现在开始。';
             repair.append(this.element('p', '', help));
         }
         const actions = this.element('div', 'cache-memory-actions');
-        actions.innerHTML = `<button type="button" class="menu_button cache-memory-primary" data-fill-all-memories ${busy || this.importingMemory || this.restoringServerMemory ? 'disabled' : ''}>一键补全所有记忆</button><button type="button" class="menu_button" data-cancel-missing-checkpoints ${filling || automatic ? '' : 'hidden'}>安全停止补全</button>`;
+        actions.innerHTML = `<button type="button" class="menu_button cache-memory-primary" data-fill-all-memories ${busy || this.importingMemory || this.restoringServerMemory ? 'disabled' : ''}>一键补全所有记忆</button><button type="button" class="menu_button" data-cancel-missing-checkpoints ${filling || automatic || waiting ? '' : 'hidden'}>${waiting && !busy ? '停止自动重试' : '安全停止补全'}</button>`;
         if (pending.length || busy) repair.append(actions);
         else quick.append(actions);
         if (this.missingCheckpointState.kind === 'all' && !['idle', 'waiting'].includes(this.missingCheckpointState.status) && !automatic) {
             const state = this.missingCheckpointState;
-            const labels = { running: '正在补全', cancelling: '正在停止', completed: '补全完成', cancelled: '已停止', failed: '补全未完成' };
+            const labels = { running: '正在补全', cancelling: '正在停止', completed: '补全完成', cancelled: '已停止', failed: '补全未完成', incomplete: '仍有记忆待补' };
             const range = state.currentRange;
             quick.append(this.element('p', '', `${labels[state.status] ?? state.status} · ${state.phase ?? ''}${range ? ` 第 ${this.shownFloor(range.startFloor)}–${this.shownFloor(range.endFloor)} 层` : ''} · ${state.processed}/${state.total} · 已生成 ${state.created}${state.errors?.length ? `\n${state.errors.at(-1)}` : ''}`));
         }
@@ -2561,17 +2562,20 @@ export class CacheMemoryUI {
                 const remaining = this.summarizer.getMissingMemoryPlan({ onlyLong });
                 const incomplete = remaining.summaries.length + remaining.checkpoints.length + remaining.longMemories.length;
                 const blocked = remaining.blockedLongMemories?.length ?? 0;
-                if (!onlyLong && (result.failed || incomplete) && this.getSettings().enabled
-                    && this.getSettings().autoSummarize && this.getSettings().independentApi && this.summarizer.noteRecovery) {
-                    this.summarizer.noteRecovery(result.issue, incomplete);
+                const settings = this.getSettings?.();
+                if (!onlyLong && (result.failed || incomplete) && !controller.signal.aborted
+                    && settings?.enabled && settings.autoSummarize) {
+                    const manualThrough = settings.independentApi ? undefined : remaining.latestFloor;
+                    this.summarizer.noteRecovery(result.issue, incomplete, manualThrough);
                     this.missingCheckpointState.status = 'waiting';
                     return;
                 }
                 if (!result.failed && incomplete) {
-                    this.missingCheckpointState.status = 'failed';
-                    this.missingCheckpointState.errors = [`仍有 ${incomplete} 条记忆未补齐，请查看对应分类`];
+                    this.missingCheckpointState.status = 'incomplete';
+                    this.missingCheckpointState.errors = [`仍有 ${incomplete} 条记忆未补齐。${onlyLong ? '请检查来源阶段总结。' : '自动补齐未开启，可手动继续补全。'}`];
+                    return;
                 }
-                notify(result.failed || incomplete ? 'error' : blocked ? 'warning' : 'success', result.failed ? result.errors.at(-1) : incomplete ? this.missingCheckpointState.errors[0]
+                notify(result.failed ? 'error' : blocked ? 'warning' : 'success', result.failed ? result.errors.at(-1)
                     : `${onlyLong ? '大总结合成' : '补全'}完成：新增 ${result.created} 条记忆，并已从服务器读回确认${blocked ? `；另有 ${blocked} 段缺少来源小总结，未请求模型` : ''}`);
             }
         } catch (error) {
@@ -3075,6 +3079,10 @@ export class CacheMemoryUI {
 
     showTaskProgress(state) {
         if (!state || ['idle', 'waiting'].includes(state.status)) return;
+        if (state.status === 'incomplete') {
+            this.setStatus('warning', state.errors.at(-1));
+            return;
+        }
         const generated = state.created ?? state.success ?? 0;
         const done = ['completed', 'failed', 'cancelled'].includes(state.status);
         const failed = state.status === 'failed' || Boolean(state.failed);
@@ -3436,7 +3444,8 @@ export class CacheMemoryUI {
             return;
         }
         if (event.target.closest('[data-cancel-missing-checkpoints]')) {
-            if (this.summarizer.automaticBackfill && !this.isMissingCheckpointBackfillActive()) {
+            const recovery = this.summarizer.recovery;
+            if ((this.summarizer.automaticBackfill || recovery && !recovery.paused) && !this.isMissingCheckpointBackfillActive()) {
                 const task = this.summarizer.automaticBackfill;
                 this.summarizer.pauseAutomaticBackfill();
                 await task;

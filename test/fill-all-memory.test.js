@@ -131,3 +131,66 @@ test('one-click UI does not require an uploaded record before filling memory and
     assert.equal(reads, 0); assert.equal(ui.missingCheckpointState.status, 'completed');
     assert.equal(ui.missingCheckpointState.created, 1); assert.equal(ui.missingCheckpointController, null);
 });
+
+function manualBatch() {
+    const f = fixture(5);
+    const settings = normalizeSettings({ independentApi: false });
+    const notices = [];
+    f.summarizer.getSettings = () => settings;
+    f.summarizer.retryDelay = async () => {};
+    const ui = Object.assign(Object.create(CacheMemoryUI.prototype), {
+        store: f.store, summarizer: f.summarizer, getSettings: () => settings,
+        missingCheckpointRunId: 0, missingCheckpointState: { status: 'idle' },
+        renderManager() {}, renderMessageMemories() {}, queueManagerRender() {},
+        setStatus: (state, text) => notices.push({ state, text }),
+    });
+    f.summarizer.onStatus = ui.setStatus;
+    return { ...f, ui, notices };
+}
+
+test('one-click completion reports a retry for new gaps with zero failures and limits it to that batch', async t => {
+    const f = manualBatch();
+    let now = Date.now();
+    t.mock.method(Date, 'now', () => now);
+    const complete = f.summarizer.apiClient.complete;
+    f.summarizer.apiClient.complete = async request => {
+        f.chat.push({ mes: '补全中新增', gen_started: 'g6' }, { mes: '补全中新增二', gen_started: 'g7' });
+        return complete(request);
+    };
+    await f.ui.startMissingMemoryBackfill();
+    assert.equal(f.ui.missingCheckpointState.failed, 0);
+    assert.equal(f.notices.at(-1).state, 'warning');
+    assert.match(f.notices.at(-1).text, /仍有 2 条记忆未补齐.*1 分钟.*自动重试.*1\/3/);
+    f.summarizer.apiClient.complete = complete;
+    f.chat.push({ mes: '之后的新楼层', gen_started: 'g8' });
+    await f.summarizer.resumeAutomaticBackfill();
+    assert.deepEqual(f.calls, ['Checkpoint']);
+    now += 60000;
+    await f.summarizer.resumeAutomaticBackfill();
+    assert.deepEqual(f.calls, ['Checkpoint', 'Summary', 'Summary']);
+    assert.deepEqual(f.summarizer.getMissingMemoryPlan().summaries.map(row => row.floor), [8]);
+    assert.equal(f.summarizer.canResumeBackfill(), false);
+    assert.equal(f.summarizer.recovery, null);
+});
+
+test('temporary failure schedules a retry that can be stopped, credentials pause immediately', async t => {
+    let now = Date.now();
+    t.mock.method(Date, 'now', () => now);
+    for (const status of [503, 401]) {
+        const f = manualBatch();
+        let calls = 0;
+        f.summarizer.apiClient.complete = async () => { calls++; throw Object.assign(new Error('HTTP ' + status), { status }); };
+        await f.ui.startMissingMemoryBackfill();
+        if (status === 503) {
+            assert.match(f.notices.at(-1).text, /自动重试/);
+            await f.ui.handleManagerClick({ target: { closest: selector => selector === '[data-cancel-missing-checkpoints]' ? {} : null } });
+            assert.equal(f.summarizer.recovery.stopped, true);
+        } else {
+            assert.match(f.notices.at(-1).text, /已暂停.*密钥/);
+            assert.doesNotMatch(f.notices.at(-1).text, /自动重试/);
+        }
+        now += 60000;
+        await f.summarizer.resumeAutomaticBackfill();
+        assert.equal(calls, status === 503 ? 4 : 1);
+    }
+});

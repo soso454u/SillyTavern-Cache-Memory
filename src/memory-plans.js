@@ -1,8 +1,8 @@
-import { hasAggregateContent, isUsableMemory } from './continuity.js?v=1.27.73';
-import { indexSummaries, summaryForEntry } from './memory-store.js?v=1.27.73';
-import { getSummaryEntries } from './opening-source.js?v=1.27.73';
-import { summaryUserSource } from './summary-source.js?v=1.27.73';
-import { chatInheritedThrough } from './utils.js?v=1.27.73';
+import { hasAggregateContent, isUsableMemory } from './continuity.js?v=1.27.74';
+import { indexSummaries, summaryForEntry } from './memory-store.js?v=1.27.74';
+import { getSummaryEntries } from './opening-source.js?v=1.27.74';
+import { summaryUserSource } from './summary-source.js?v=1.27.74';
+import { chatInheritedThrough } from './utils.js?v=1.27.74';
 
 export function needsSummary(entry, record, chat, getChat) {
     return !isUsableMemory(record) || Object.hasOwn(record, 'userSourceFingerprint')
@@ -36,9 +36,9 @@ export function nextUncoveredFloor(sources, startFloor) {
     return next;
 }
 
-export function planMissingMemories(store, settings, chat, { onlyLong = false, includeOpening = true, timeline } = {}) {
+export function planMissingMemories(store, settings, chat, { onlyLong = false, includeOpening = true, timeline, throughFloor = Infinity } = {}) {
     const entries = timeline?.entries ?? getSummaryEntries(chat);
-    const latest = Math.max(entries.at(-1)?.floor ?? 0, chatInheritedThrough(chat));
+    const latest = Math.min(throughFloor, Math.max(entries.at(-1)?.floor ?? 0, chatInheritedThrough(chat)));
     const latestFloor = onlyLong ? Math.max(latest, ...store.checkpoints.filter(isUsableMemory).map(row => row.endFloor)) : latest;
     const interval = Math.max(1, Number(settings.checkpointInterval) || 5);
     const longSpan = Math.ceil(Math.max(interval, Number(settings.longMemoryInterval) || 50) / interval) * interval;
@@ -55,7 +55,7 @@ export function planMissingMemories(store, settings, chat, { onlyLong = false, i
         return { latestFloor, summaries: [], checkpoints: [], longMemories: ready, blockedLongMemories };
     }
     const { byFloor } = indexSummaries(store);
-    const summaries = entries.filter(entry => (includeOpening || !entry.isOpening)
+    const summaries = entries.filter(entry => entry.floor <= throughFloor && (includeOpening || !entry.isOpening)
         && needsSummary(entry, summaryForEntry(store, entry, byFloor), chat));
     return { latestFloor, summaries, checkpoints: missingRanges(store.checkpoints, interval, latestFloor), longMemories };
 }

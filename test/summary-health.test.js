@@ -138,3 +138,13 @@ test('overview shows pending counts, the reason and a direct retry even after a 
     assert.match(repair.children[1].textContent, /模型返回空/);
     assert.match(repair.children[2].innerHTML, /data-fill-all-memories/);
 });
+
+test('a pending manual retry shows timing and a stop control when automatic API use is off', () => {
+    const f = fixture();
+    f.settings.independentApi = false;
+    f.summarizer = { recovery: { manualThrough: 4, paused: false, message: '约 1 分钟后自动重试。' } };
+    const repair = descendants(renderOverview(f)).find(node => node.className.includes('cache-memory-recovery'));
+    assert.match(repair.children[0].textContent, /等待自动重试/);
+    assert.match(repair.children[1].textContent, /1 分钟后自动重试/);
+    assert.match(repair.children[2].innerHTML, /data-cancel-missing-checkpoints\s*>停止自动重试/);
+});
