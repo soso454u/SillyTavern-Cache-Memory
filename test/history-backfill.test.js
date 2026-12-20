@@ -405,3 +405,16 @@ test('default prompts adopt user-provided formats, new budgets apply and custom 
     assert.deepEqual([migrated.summaryMaxTokens, migrated.checkpointMaxTokens, migrated.longMemoryMaxTokens], [1234, 1234, 1234]);
     assert.deepEqual([migrated.summaryMaxLength, migrated.checkpointMaxLength, migrated.longMemoryMaxLength], [777, 888, 999]);
 });
+
+test('a contiguous run of 300 saved summaries reports the final count without per-floor UI updates', async () => {
+    const f = fixture(300);
+    const store = f.store.current();
+    for (const { messageId, floor } of getAssistantMessages(f.chat)) {
+        store.summaries[messageId] = { messageId, floor, status: 'frozen', event: '已保存' };
+    }
+    const result = await f.backfill.start();
+    assert.equal(result.processed, 300);
+    assert.equal(result.skipped, 300);
+    assert.equal(f.calls.length, 0);
+    assert.deepEqual(f.progress.map(row => row.status), ['running', 'completed']);
+});

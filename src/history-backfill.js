@@ -1,4 +1,4 @@
-import { getAssistantMessages } from './utils.js?v=1.27.67';
+import { indexSummaries } from './memory-store.js?v=1.27.67';
 import { isRejectedSummary } from './response-quality.js?v=1.27.67';
 
 import { waitForRetry } from './retry.js?v=1.27.67';
@@ -101,32 +101,44 @@ export class HistoryBackfill {
         this.summarizer.aggregateDeferrals++;
         this.publish({}, runId);
         try {
+            // A run of already-saved floors is one synchronous scan. Never
+            // reuse the store or its lookup index across a request or pause.
+            let snapshot, byFloor;
             for (const entry of entries) {
-                await this.boundary();
-                this.publish({ currentFloor: entry.floor }, runId);
-                const existing = this.store.getSummaryForEntry(entry);
+                if (!snapshot) {
+                    await this.boundary();
+                    snapshot = this.store.current();
+                    if (snapshot.chatId !== this.chatId) { this.cancel({ discard: true }); throw aborted(); }
+                    byFloor = null;
+                }
+                if (!snapshot.summaries[entry.messageId]) byFloor ??= indexSummaries(snapshot).byFloor;
+                const existing = this.store.getSummaryForEntry(entry, snapshot, byFloor);
                 const failed = existing?.status === 'failed' || isRejectedSummary(existing);
                 const selected = mode === 'all' || mode === 'selected' || (!existing && ['missing', 'missing-failed'].includes(mode))
                     || (failed && ['failed', 'missing-failed'].includes(mode));
-                if (!selected) this.state.skipped++;
-                else {
-                    await this.boundary();
-                    try {
-                        const record = await this.summarizer.summarizeMessage(entry.messageId, {
-                            overwrite: Boolean(existing), deferAggregates: true, signal: this.controller.signal,
-                            expectedFingerprint: entry.fingerprint, retryDelay: this.delay,
-                            onRetry: ({ attempt, waitMs, error }) => this.publish({ retries: this.state.retries + 1,
-                                error: `第 ${entry.floor} 层将在 ${waitMs / 1000} 秒后自动重试 ${attempt}/3：${error.message}` }, runId),
-                        });
-                        if (record) this.state.success++;
-                        else this.state.skipped++;
-                        this.state.error = this.lastFailure;
-                    } catch (error) {
-                        if (['CHAT_CHANGED', 'REQUEST_ABORTED'].includes(error.code)) throw error;
-                        this.state.failed++;
-                        this.state.error = `第 ${entry.floor} 层：${error.message}`;
-                        this.lastFailure = this.state.error;
-                    }
+                if (!selected) {
+                    this.state.skipped++;
+                    this.state.processed++;
+                    continue;
+                }
+                snapshot = null;
+                this.publish({ currentFloor: entry.floor }, runId);
+                await this.boundary();
+                try {
+                    const record = await this.summarizer.summarizeMessage(entry.messageId, {
+                        overwrite: Boolean(existing), deferAggregates: true, signal: this.controller.signal,
+                        expectedFingerprint: entry.fingerprint, retryDelay: this.delay,
+                        onRetry: ({ attempt, waitMs, error }) => this.publish({ retries: this.state.retries + 1,
+                            error: `第 ${entry.floor} 层将在 ${waitMs / 1000} 秒后自动重试 ${attempt}/3：${error.message}` }, runId),
+                    });
+                    if (record) this.state.success++;
+                    else this.state.skipped++;
+                    this.state.error = this.lastFailure;
+                } catch (error) {
+                    if (['CHAT_CHANGED', 'REQUEST_ABORTED'].includes(error.code)) throw error;
+                    this.state.failed++;
+                    this.state.error = `第 ${entry.floor} 层：${error.message}`;
+                    this.lastFailure = this.state.error;
                 }
                 this.publish({ processed: this.state.processed + 1 }, runId);
             }

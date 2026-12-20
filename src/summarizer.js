@@ -307,9 +307,12 @@ export class MemorySummarizer {
         }
     }
 
-    isSummarizing(messageId, chatId = this.store.current().chatId) {
-        const prefix = `${chatId}:${messageId}:`;
-        return [...this.inFlight, ...this.pendingSummaries.keys()].some(key => key.startsWith(prefix));
+    isSummarizing(messageId, chatId) {
+        if (!this.inFlight.size && !this.pendingSummaries.size) return false;
+        const prefix = `${chatId ?? this.store.current().chatId}:${messageId}:`;
+        for (const key of this.inFlight) if (key.startsWith(prefix)) return true;
+        for (const key of this.pendingSummaries.keys()) if (key.startsWith(prefix)) return true;
+        return false;
     }
 
     enqueue(task) {
@@ -368,10 +371,10 @@ export class MemorySummarizer {
             return options.recoverPending ? this.summarizeAutomaticEntry(entry, options) : this.summarizeEntry(entry, options);
         }).finally(() => {
             this.pendingSummaries.delete(key);
-            this.onStatus('settled', '', undefined, options.messageIndex);
+            this.onStatus('settled', '', undefined, selected?.messageIndex);
         });
         this.pendingSummaries.set(key, pending);
-        this.onStatus('busy', '摘要已排队', undefined, options.messageIndex);
+        this.onStatus('busy', '摘要已排队', undefined, selected?.messageIndex);
         return pending;
     }
 
@@ -512,7 +515,7 @@ export class MemorySummarizer {
 
     async summarizeEntry(entry, options = {}) {
         let { overwrite = false } = options;
-        const { deferAggregates = false, signal, retryDelay, onRetry, messageIndex } = options;
+        const { deferAggregates = false, signal, retryDelay, onRetry, messageIndex = entry.messageIndex } = options;
         const existing = this.store.getSummaryForEntry(entry);
         // Reuse saved floor memory regardless of identity/source drift. Only
         // an explicit overwrite regenerates it; missing-floor scans do not.
@@ -750,10 +753,9 @@ export class MemorySummarizer {
         const settings = this.getSettings();
         const checkpoints = this.store.current().checkpoints.filter(isUsableMemory).sort((a, b) => a.startFloor - b.startFloor);
         let startFloor = 1;
-        while (true) {
-            const next = checkpoints.find(item => item.startFloor === startFloor && item.endFloor >= item.startFloor);
-            if (!next) break;
-            startFloor = next.endFloor + 1;
+        for (const item of checkpoints) {
+            if (item.startFloor > startFloor) break;
+            if (item.startFloor === startFloor && item.endFloor >= startFloor) startFloor = item.endFloor + 1;
         }
         return { startFloor, endFloor: startFloor + settings.checkpointInterval - 1 };
     }
@@ -761,7 +763,6 @@ export class MemorySummarizer {
     getMissingMemoryPlan({ onlyLong = false, includeOpening = true, timeline = null } = {}) {
         const settings = this.getSettings(), store = this.store.current();
         const chat = timeline?.chat ?? this.getChat(), assistants = timeline?.entries ?? getSummaryEntries(chat);
-        const { byFloor } = indexSummaries(store);
         const latest = Math.max(assistants.at(-1)?.floor ?? 0, chatInheritedThrough(chat));
         const latestFloor = onlyLong ? Math.max(latest, ...store.checkpoints.filter(isUsableMemory).map(row => row.endFloor)) : latest;
         const checkpointInterval = Math.max(1, Number(settings.checkpointInterval) || 5);
@@ -794,6 +795,7 @@ export class MemorySummarizer {
             }
             return { latestFloor, summaries: [], checkpoints: [], longMemories: ready, blockedLongMemories };
         }
+        const { byFloor } = indexSummaries(store);
         return { latestFloor, summaries: assistants.filter(entry => (includeOpening || !entry.isOpening)
             && this.summaryNeedsUpdate(entry, this.store.getSummaryForEntry(entry, store, byFloor), chat)),
             checkpoints: missingRanges(store.checkpoints, checkpointInterval), longMemories };
@@ -902,24 +904,28 @@ export class MemorySummarizer {
         } finally { this.aggregateDeferrals--; }
     }
 
-    getMissingCheckpointPlan() {
+    getMissingCheckpointPlan(timeline) {
         const interval = Math.max(1, Number(this.getSettings().checkpointInterval) || 5);
-        const chat = this.getChat(), assistants = getAssistantMessages(chat);
-        const latestFloor = Math.max(assistants.at(-1)?.floor ?? 0, chatInheritedThrough(chat));
-        const byFloor = new Map(assistants.map(entry => [entry.floor, entry]));
-        const summaries = new Map(this.store.currentSummaries(chat).map(record => [record.floor, record]));
-        const store = this.store.current();
+        const chat = timeline?.chat ?? this.getChat(), entries = timeline?.entries ?? getSummaryEntries(chat);
+        const latestFloor = Math.max(entries.at(-1)?.floor ?? 0, chatInheritedThrough(chat));
+        const checkpoints = new Map();
+        for (const item of this.store.current().checkpoints) {
+            if (item.endFloor === item.startFloor + interval - 1 && !checkpoints.has(item.startFloor)) checkpoints.set(item.startFloor, item);
+        }
+        let byFloor, summaries;
         const candidates = [];
         const blocked = [];
         const existing = [];
         for (let startFloor = 1; startFloor + interval - 1 <= latestFloor; startFloor += interval) {
             const endFloor = startFloor + interval - 1;
             const range = { startFloor, endFloor };
-            const checkpoint = store.checkpoints.find(item => item.startFloor === startFloor && item.endFloor === endFloor);
+            const checkpoint = checkpoints.get(startFloor);
             if (checkpoint && hasAggregateContent(checkpoint)) {
                 existing.push({ ...range, checkpointId: checkpoint.id });
                 continue;
             }
+            byFloor ??= new Map(entries.map(entry => [entry.floor, entry]));
+            summaries ??= new Map(this.store.currentSummaries(chat, entries).map(record => [record.floor, record]));
             const missingFloors = [];
             for (let floor = startFloor; floor <= endFloor; floor += 1) {
                 const entry = byFloor.get(floor);

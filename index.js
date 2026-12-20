@@ -278,7 +278,7 @@ const summarizer = new MemorySummarizer({
     onStatus: (state, message, error, messageIndex) => {
         if (state !== 'settled') ui?.setStatus(state, message, error);
         if (error?.recovery) ui?.queueManagerRender();
-        ui?.queueMessageRender(messageIndex);
+        if (Number.isInteger(messageIndex)) ui?.queueMessageRender(messageIndex);
         if (state === 'error') console.warn(LOG_PREFIX, message);
     },
 });

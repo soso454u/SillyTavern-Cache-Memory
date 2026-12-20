@@ -323,11 +323,7 @@ export class MemoryStore {
     }
 
     currentSummaries(chat, entries = getSummaryEntries(chat)) {
-        const store = this.current(), byFloor = new Map();
-        for (const item of Object.values(store.summaries)) {
-            const rows = byFloor.get(item.floor) ?? [];
-            rows.push(item); byFloor.set(item.floor, rows);
-        }
+        const store = this.current(), { byFloor } = indexSummaries(store);
         const records = entries.flatMap(entry => {
             const record = this.getSummaryForEntry(entry, store, byFloor);
             return isUsableMemory(record) ? [record] : [];
