@@ -1,7 +1,7 @@
-import { INJECTION_MODES } from './defaults.js?v=1.27.69';
-import { buildInjection, currentInjectionBlocks, renderInjectionBlocks, referenceSafeSnapshot } from './injection.js?v=1.27.69';
-import { fnv1a } from './utils.js?v=1.27.69';
-import { compareRequests, fingerprint, inspectRequest, requestReport } from '../server-plugin/cache-memory-api-adapter/request-integrity.mjs?v=1.27.69';
+import { INJECTION_MODES } from './defaults.js?v=1.27.70';
+import { currentInjectionBlocks, renderInjectionBlocks, referenceSafeSnapshot } from './injection.js?v=1.27.70';
+import { fnv1a } from './utils.js?v=1.27.70';
+import { compareRequests, fingerprint, inspectRequest, requestReport } from '../server-plugin/cache-memory-api-adapter/request-integrity.mjs?v=1.27.70';
 
 export function effectiveInjectionMode(settings) {
     if ([INJECTION_MODES.ROLLING, INJECTION_MODES.CHECKPOINT_SHORT_HISTORY].includes(settings.injectionMode)) return settings.injectionMode;
@@ -44,8 +44,7 @@ export function refreshSnapshot(store, settings, reason = 'manual edit', sourceS
         && (!previousMode || previousMode === mode)) return { value: referenceSafeSnapshot(previous,sourceStore,settings.sourceOnlyFacts).value, changed: false };
     const blocks = settings.enabled && mode !== INJECTION_MODES.NONE
         ? currentInjectionBlocks(sourceStore, settings, mode) : [];
-    const value = !settings.enabled || mode === INJECTION_MODES.NONE ? '' : frozen
-        ? renderInjectionBlocks(blocks, sourceStore) : buildInjection(sourceStore, settings);
+    const value = renderInjectionBlocks(blocks);
     const changed = value !== (previous?.value ?? '');
     const coverageChanged = mode === INJECTION_MODES.CHECKPOINT_SHORT_HISTORY && (previousMode !== mode
         || JSON.stringify(previous?.blocks) !== JSON.stringify(blocks));

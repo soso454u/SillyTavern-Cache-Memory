@@ -5,6 +5,7 @@
 <script type="module">
 import { CacheMemoryUI } from '../src/ui.js';
 import { MemoryStore } from '../src/memory-store.js';
+import { MemorySummarizer } from '../src/summarizer.js';
 import { normalizeSettings } from '../src/defaults.js';
 import { refreshSnapshot } from '../src/cache-control.js';
 import { filterCoveredHistory } from '../src/history-handoff.js';
@@ -18,14 +19,19 @@ const store = new MemoryStore({getChatId:()=> 'synthetic-rolling',getMetadata:()
 for(const entry of getAssistantMessages(chat)) store.addSummary({messageId:entry.messageId,floor:entry.floor,event:`合成事件${entry.floor}`,status:'frozen'});
 for(const endFloor of [5,10]) store.addCheckpoint({id:`cp-${endFloor}`,startFloor:endFloor-4,endFloor,content:`[Stage Story]\n合成历史${endFloor}`,status:'frozen',...(endFloor===5?{openingContentFingerprint:getOpeningSource(chat).contentFingerprint}:{})});
 const updateInjection = reason => refreshSnapshot(store.current(),{...settings,injectionFloor:12},reason);
+const apiClient = {hasApiKey:()=>false,complete:()=>{throw Error('禁止调用模型');}};
+const summarizer = new MemorySummarizer({store,getSettings:()=>settings,getChat:()=>chat,apiClient});
 const ui = window.rollingUI = new CacheMemoryUI({store,getSettings:()=>settings,updateSettings:patch=>settings=normalizeSettings({...settings,...patch}),
-    persistSettings:async()=>{},getChat:()=>chat,updateInjection,apiClient:{hasApiKey:()=>false,complete:()=>{throw Error('禁止调用模型');}},summarizer:{isSummarizing:()=>false}});
+    persistSettings:async()=>{},getChat:()=>chat,updateInjection,apiClient,summarizer});
 ui.mountSettings();
 const check=(name,passed)=>{results.push({name,passed:Boolean(passed)});if(!passed)throw Error(name);};
 const send=()=>filterCoveredHistory(structuredClone(chat),chat,store.current().injectionSnapshot,store.current().injectionSnapshot.value,{summaries:store.current().summaries,lastUserOnly:settings.lastUserOnly});
 try {
  document.querySelector('[data-open-settings]').click();document.querySelector('[data-settings-tab="injection"]').click();
  const panel=document.querySelector('[data-settings-panel="injection"]'), mode=panel.querySelector('[data-setting="injectionMode"]'), count=panel.querySelector('[data-setting="recentRawFloors"]');
+ const compact = panel.querySelector('[data-setting="compactRollingMemory"]');
+ check('默认开启精简超长记忆',compact.checked && !compact.closest('label').hidden);
+ compact.click();check('可恢复完整注入',settings.compactRollingMemory===false);compact.click();
  check('默认最近正文模式且层数为3',mode.value==='rolling'&&count.value==='3'&&!count.disabled);
  check('阶段冻结开关不干扰每层更新',document.querySelector('[data-setting="strictCacheMode"]').disabled&&panel.querySelector('[data-setting="historyHandoff"]').disabled);
  check('Legacy boundary controls are hidden in rolling mode',[...panel.querySelectorAll('[data-boundary-injection]')].every(el=>getComputedStyle(el).display==='none'));
@@ -35,12 +41,15 @@ try {
  count.value='5';count.dispatchEvent(new Event('change',{bubbles:true}));
  check('调整层数立即生效',settings.recentRawFloors===5&&send().messages.filter(row=>!row.is_user).length===5);
  mode.value='checkpoint_boundary';mode.dispatchEvent(new Event('change',{bubbles:true}));
+ check('旧阶段模式隐藏精简选项',compact.closest('label').hidden);
  check('可切换旧阶段模式',settings.injectionMode==='checkpoint_boundary'&&count.disabled&&!panel.querySelector('[data-setting="historyHandoff"]').disabled);
  mode.value='rolling';mode.dispatchEvent(new Event('change',{bubbles:true}));count.value='3';count.dispatchEvent(new Event('change',{bubbles:true}));
  panel.querySelector('[data-setting="lastUserOnly"]').click();
  check('独立user开关仍只留本轮输入',send().messages.filter(row=>row.is_user).length===1&&send().messages.filter(row=>!row.is_user).length===3);
  check('聊天正文和记忆原始记录不变',JSON.stringify(chat)===original&&JSON.stringify(store.current().summaries)===records);
  check('说明包含缺失保护和历史记忆策略',panel.textContent.includes('缺少可核实记忆')&&panel.textContent.includes('每层更新记忆'));
+ document.querySelector('[data-settings-tab="manager"]').click();ui.renderManager();
+ check('检查与修复按类型显示注入估算',/阶段剧情 [1-9]\d* · 楼层摘要 [1-9]\d*/u.test(document.querySelector('[data-memory-diagnostics]').textContent));
  check('没有横向溢出',document.documentElement.scrollWidth<=innerWidth);
  document.querySelector('#results').textContent=JSON.stringify(results,null,2);
 }catch(error){document.querySelector('#results').textContent=`失败：${error.stack}`;window.rollingFailure=error.message;}

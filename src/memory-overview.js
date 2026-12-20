@@ -1,26 +1,10 @@
-import { INJECTION_MODES } from './defaults.js?v=1.27.69';
-import { isTrackedActive } from './active-state.js?v=1.27.69';
-import { collectKeepItems, isUsableMemory, projectLongFacts } from './continuity.js?v=1.27.69';
-import { currentSummaryHealth, indexSummaries, memoryHealth, summaryForEntry } from './memory-store.js?v=1.27.69';
+import { INJECTION_MODES } from './defaults.js?v=1.27.70';
+import { isTrackedActive } from './active-state.js?v=1.27.70';
+import { collectKeepItems, isUsableMemory, projectLongFacts } from './continuity.js?v=1.27.70';
+import { currentSummaryHealth, indexSummaries, memoryHealth, summaryForEntry } from './memory-store.js?v=1.27.70';
+import { estimateTokenCount } from './injection-budget.js?v=1.27.70';
 
-export function estimateTokenCount(value) {
-    let tokens = 0;
-    let asciiLength = 0;
-    const flushAscii = () => {
-        tokens += Math.ceil(asciiLength / 4);
-        asciiLength = 0;
-    };
-    for (const character of String(value ?? '')) {
-        if (character.codePointAt(0) <= 0x7f) {
-            if (!/\s/.test(character)) asciiLength += 1;
-        } else {
-            flushAscii();
-            if (!/\s/u.test(character)) tokens += 1;
-        }
-    }
-    flushAscii();
-    return tokens;
-}
+export { estimateTokenCount };
 
 // Diagnostics only. Matching source fingerprints cannot prove factual fidelity.
 export function summarySourceAudit(store, assistants) {
@@ -124,6 +108,16 @@ export function memoryOverviewStats(store, assistants, settings, { includeCollec
         if (details.length) issues.push(`${type} 待处理 ${details.length} 段（${details.slice(0, 8).map(row => `${row.id || '未生成'} 第${shownRangeStart(row.startFloor)}–${shownFloor(row.endFloor)}层：${row.label}`).join('；')}）。`);
     }
     const injectionValue = String(safeStore.injectionSnapshot?.value ?? '');
+    const estimatedTokens = estimateTokenCount(injectionValue);
+    const tokenBreakdown = { long: 0, checkpoint: 0, summary: 0, continuity: 0, other: 0 };
+    for (const block of safeStore.injectionSnapshot?.blocks ?? []) {
+        const group = block.type === 'long-story' ? 'long' : block.type === 'checkpoint' ? 'checkpoint'
+            : block.type === 'summary-story' ? 'summary' : ['continuity', 'table', 'snapshot'].includes(block.type) ? 'continuity' : 'other';
+        if (group !== 'other') tokenBreakdown[group] += estimateTokenCount(block.text);
+    }
+    // Include the wrapper and any unclassified legacy text in the total.
+    const { long, checkpoint, summary, continuity } = tokenBreakdown;
+    tokenBreakdown.other = Math.max(0, estimatedTokens - long - checkpoint - summary - continuity);
     const blockCount = (safeStore.injectionSnapshot?.blocks ?? []).filter(block => block.type === 'checkpoint'
         || block.type === 'story' && /^(?:story:cp:|story:legacy:)/u.test(block.id ?? '')).length;
     // Count outer injection blocks, not their inner [CHECKPOINT] format header.
@@ -155,7 +149,7 @@ export function memoryOverviewStats(store, assistants, settings, { includeCollec
             ? `当前仅有 ${usableCount} 条可用摘要，尚未凑齐 ${checkpointInterval} 层阶段总结；重新注入不会自动生成。`
             : '已有摘要但阶段总结尚未生成，可在概览补齐。')
             : !blockCount && !textCount ? '已有阶段总结尚未进入冻结快照；可手动重新注入，或等待原有发布边界。' : '', missingLongExplanation].filter(Boolean).join(' '),
-        estimatedTokens: estimateTokenCount(injectionValue),
+        estimatedTokens, tokenBreakdown,
         recentBodyWindow: rolling ? `最多最近 ${settings.recentRawFloors} 层 char`
             : shortHistory ? `最近${settings.recentRawFloors}层 char（缺记忆时额外保留）` : '由 SillyTavern 上下文设置控制',
         storedSummaryRecords: Object.keys(safeStore.summaries).length,

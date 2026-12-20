@@ -1,11 +1,11 @@
-import { normalizeCharacterTables } from './character-tables.js?v=1.27.69';
-import { normalizeThemeMode } from './ui-theme.js?v=1.27.69';
-import { ENSEMBLE_PROMPTS } from './ensemble-prompts.js?v=1.27.69';
+import { normalizeCharacterTables } from './character-tables.js?v=1.27.70';
+import { normalizeThemeMode } from './ui-theme.js?v=1.27.70';
+import { ENSEMBLE_PROMPTS } from './ensemble-prompts.js?v=1.27.70';
 export { ENSEMBLE_PROMPTS };
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.69';
-import { DEFAULT_API_CACHE_POLICY, normalizeApiCacheConnections, normalizeApiCachePolicy } from './api-cache-adapter.js?v=1.27.69';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.70';
+import { DEFAULT_API_CACHE_POLICY, normalizeApiCacheConnections, normalizeApiCachePolicy } from './api-cache-adapter.js?v=1.27.70';
 
-export const PLUGIN_VERSION = '1.27.69';
+export const PLUGIN_VERSION = '1.27.70';
 
 export const MODULE_ID = 'cache_memory';
 export const METADATA_KEY = 'cache_memory';
@@ -1922,6 +1922,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     historyHandoff: false,
     lastUserOnly: false,
     recentRawFloors: 3,
+    compactRollingMemory: true,
     injectionPolicyVersion: 2,
     cacheDebug: false,
     apiCacheAdapterEnabled: false,
@@ -2003,6 +2004,7 @@ export function normalizeSettings(saved = {}) {
         historyHandoff: source.historyHandoff === true,
         lastUserOnly: source.lastUserOnly === true,
         recentRawFloors: Math.round(number(source.recentRawFloors, 3, 1, 100)),
+        compactRollingMemory: source.compactRollingMemory !== false,
         injectionPolicyVersion: 2,
         cacheDebug: source.cacheDebug === true,
         apiCacheAdapterEnabled: false,

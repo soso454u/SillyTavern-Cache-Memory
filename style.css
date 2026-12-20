@@ -590,6 +590,7 @@ body.cache-memory-config-open { overflow: hidden; }
     .cache-memory-stat span { font-size: 11px; }
     .cache-memory-config-panel .cache-memory-task-feedback { margin-inline: 10px; }
 }
+[data-rolling-budget][hidden],
 [data-boundary-injection][hidden] {
     display: none !important;
 }
