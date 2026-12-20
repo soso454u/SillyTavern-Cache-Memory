@@ -41,7 +41,7 @@ test('Long cards expose single-range regeneration for old manually edited record
         append(...nodes) { this.children.push(...nodes); }
     }
     const f = fixture(), bodies = [];
-    const context = { element: (tag, _class, text) => new Element(tag, text), store: f.store,
+    const context = { shownFloor: f.ui.shownFloor.bind(f.ui), element: (tag, _class, text) => new Element(tag, text), store: f.store,
         longMemoryControls: () => new Element('section'), line: (label, text) => new Element('p', `${label}：${text ?? ''}`),
         isEditing: () => false, isMissingCheckpointBackfillActive: () => false,
         foldCard({ renderBody }) { const body = new Element('div'); renderBody(body); bodies.push(body); return body; } };

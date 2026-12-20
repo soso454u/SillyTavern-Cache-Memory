@@ -1,27 +1,35 @@
-import { CHARACTER_TABLES, CHARACTER_COLUMNS, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.67';
-import { referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.67';
-import { applyUITheme } from './ui-theme.js?v=1.27.67';
-import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.67';
-import { generationPrompt } from './generation-prompts.js?v=1.27.67';
-import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.67';
-import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.67';
-import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.67';
-import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.67';
-import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.67';
-import { collectKeepItems, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.67';
-import { buildStructuredSummary } from './summary-format.js?v=1.27.67';
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.67';
-import { parseFloorSummary } from './summarizer.js?v=1.27.67';
-import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.67';
+import { ModelList } from './model-list.js?v=1.27.68';
+import { CHARACTER_TABLES, CHARACTER_COLUMNS, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.68';
+import { referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.68';
+import { applyUITheme } from './ui-theme.js?v=1.27.68';
+import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.68';
+import { generationPrompt } from './generation-prompts.js?v=1.27.68';
+import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.68';
+import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.68';
+import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, INJECTION_MODES } from './defaults.js?v=1.27.68';
+import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.68';
+import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.68';
+import { collectKeepItems, isUsableMemory, projectLongFacts } from './continuity.js?v=1.27.68';
+import { buildStructuredSummary } from './summary-format.js?v=1.27.68';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.68';
+import { parseFloorSummary } from './summarizer.js?v=1.27.68';
+import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.68';
 
-import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, currentSummaryHealth, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.67';
-import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.67';
+import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.68';
+import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.68';
+
+import { ROOT_ID, CONFIG_ID, MANAGER_ID, settingsTemplate, configTemplate } from './ui-templates.js?v=1.27.68';
+import { compactRanges, memoryOverviewStats, summarySourceAudit } from './memory-overview.js?v=1.27.68';
+import { CHECKPOINT_SECTIONS, isEmptyAggregateSection, longMemoryFields, hasLongStory, isLegacyLong, aggregateLengthStatus,
+    aggregateReadingSections, parseCheckpointSections, buildCheckpointContent, parseLongMemorySections, buildLongMemoryContent } from './aggregate-format.js?v=1.27.68';
+
+// Keep existing consumers of the UI entry point working.
+export { configTemplate, memoryOverviewStats, summarySourceAudit, hasLongStory, parseCheckpointSections, buildCheckpointContent,
+    parseLongMemorySections, buildLongMemoryContent };
+export { estimateTokenCount, summaryHealthDetails } from './memory-overview.js?v=1.27.68';
 
 const STYLE_ID = 'cache-memory-parent-style';
 const OWNER_KEY = '__cacheMemoryUIOwner';
-const ROOT_ID = 'cache-memory-settings';
-const CONFIG_ID = 'cache-memory-config';
-const MANAGER_ID = 'cache-memory-manager';
 const WAND_CONTAINER_ID = 'cache-memory-wand-container';
 const WAND_ENTRY_ID = 'cache-memory-wand-entry';
 const CHARACTER_WORKSHEETS = [
@@ -30,270 +38,7 @@ const CHARACTER_WORKSHEETS = [
     { key: 'history', label: '旧值历史' },
     { key: 'sources', label: '设定来源' },
 ];
-const isEmptyAggregateSection = text => /^(?:[-*•]\s*)?(?:无|暂无|无新增|无变化|none|\[none\]|\[\])[。.]?$/iu.test(text);
-
-const CHECKPOINT_SECTIONS = Object.freeze([
-    ['stageStory', 'Stage Story', '本阶段剧情总结'],
-    ['storySoFar', 'Story So Far', '必要前情'],
-    ['characters', 'Characters', '人物状态'],
-    ['currentState', 'Current State', '当前世界状态'],
-    ['secretsKnowledge', 'Secrets & Knowledge', '秘密与认知差'],
-    ['openThreads', 'Open Threads', '未解决事项'],
-    ['continuityLocks', 'Continuity Locks', '连续性锁'],
-]);
-
-const LONG_MEMORY_SECTIONS = Object.freeze([
-    ['longMemory', 'LONG_MEMORY', '必要前情'],
-    ['updatedFacts', 'UPDATED_FACTS', '长期事实更新'],
-    ['retiredFacts', 'RETIRED_FACTS', '已结束的历史事实'],
-    ['storyArc', 'STORY_ARC', '本段剧情大总结'],
-    ['trackedState', 'CURRENT_TRACKED_STATE', '角色状态'],
-    ...CHECKPOINT_SECTIONS,
-]);
-
-const longMemoryFields = fields => [...LONG_MEMORY_SECTIONS.filter(([key]) => key === 'storyArc' && Object.hasOwn(fields, key)),
-    ...LONG_MEMORY_SECTIONS.filter(([key], index) => key !== 'storyArc' && (index < 3 || Object.hasOwn(fields, key)))];
-export function hasLongStory(content) {
-    const text = readSection(content, 'STORY_ARC');
-    return Boolean(text.trim()) && !/^(?:[-*•]\s*)?(?:无|none|无新增)[。.]?$/iu.test(text.trim());
-}
-const isLegacyLong = memory => !hasLongStory(memory.content) && (memory.memoryKind === 'facts'
-    || /\[(?:LONG_MEMORY|UPDATED_FACTS|RETIRED_FACTS)\]/iu.test(String(memory.content ?? '')));
-
 const trackedStatusLabel = status => ({ active: '有效', published: '已发布', ready: '待结算', unclaimed: '待领取', completed: '已完成', failed: '失败', cancelled: '已取消', expired: '已结束' }[status] || status);
-
-export function estimateTokenCount(value) {
-    let tokens = 0;
-    let asciiLength = 0;
-    const flushAscii = () => {
-        tokens += Math.ceil(asciiLength / 4);
-        asciiLength = 0;
-    };
-    for (const character of String(value ?? '')) {
-        if (character.codePointAt(0) <= 0x7f) {
-            if (!/\s/.test(character)) asciiLength += 1;
-        } else {
-            flushAscii();
-            if (!/\s/u.test(character)) tokens += 1;
-        }
-    }
-    flushAscii();
-    return tokens;
-}
-
-// Diagnostics only. Matching source fingerprints cannot prove factual fidelity.
-export function summarySourceAudit(store, assistants) {
-    const { byFloor } = indexSummaries(store);
-    return (assistants ?? []).map(entry => {
-        const record = summaryForEntry(store, entry, byFloor);
-        let status = 'matched', label = '正文版本一致';
-        if (!record) { status = 'missing'; label = '没有已保存摘要'; }
-        else if (record.status === 'failed') { status = 'failed'; label = '摘要生成失败'; }
-        else if (!isUsableMemory(record)) { status = 'unknown'; label = '摘要状态待核对'; }
-        else if (record.sourceContentFingerprint) {
-            if (record.sourceContentFingerprint !== entry.contentFingerprint) {
-                status = 'changed'; label = '当前正文与摘要来源版本不同';
-            }
-        } else if (!record.sourceFingerprint || record.sourceFingerprint !== entry.fingerprint) {
-            status = 'unknown'; label = '来源无法确认（旧记录或消息身份变化）';
-        }
-        return { floor: entry.floor, entry, record, status, label };
-    });
-}
-
-function completedRanges(latestFloor, interval) {
-    const ranges = [];
-    for (let startFloor = 1; startFloor + interval - 1 <= latestFloor; startFloor += interval) {
-        ranges.push([startFloor, startFloor + interval - 1]);
-    }
-    return ranges;
-}
-
-function compactRanges(ranges) {
-    const labels = ranges.slice(0, 4).map(([start, end]) => `第${start}–${end}层`);
-    return `${labels.join('、')}${ranges.length > labels.length ? ` 等 ${ranges.length} 段` : ''}`;
-}
-
-export function summaryHealthDetails(store, assistants, byFloor = indexSummaries(store).byFloor) {
-    const summaries = store?.summaries && typeof store.summaries === 'object' ? store.summaries : {};
-    const entries = Array.isArray(assistants) ? assistants : [];
-    const matched = new Set();
-    const details = [];
-    for (const entry of entries) {
-        const record = summaryForEntry(store, entry, byFloor);
-        if (record) matched.add(record);
-        const health = currentSummaryHealth(record, entry);
-        if (health.code !== 'valid') details.push({ floor: entry.floor, messageId: entry.messageId, isOpening: Boolean(entry.isOpening),
-            reason: health.code, label: health.code === 'missing' ? '尚未生成摘要，可补全' : health.label, current: true });
-    }
-    for (const [key, record] of Object.entries(summaries)) {
-        if (matched.has(record)) continue;
-        if (store?.autoSummarizeOpening === false && Number(record?.floor) === 0) { matched.add(record); continue; }
-        const id = String(record?.messageId || key);
-        const related = entries.find(entry => entry.relatedMessageIds?.includes(key)
-            || record.sourceMessageKey && record.sourceMessageKey === entry.sourceMessageKey
-            || entry.messageId === id);
-        const reason = related ? 'old-version' : 'source-unloaded';
-        const label = reason === 'old-version'
-            ? '当前消息的旧版本 / 重复存储记录，未参与整理' : '来源消息当前未加载；摘要保留且不自动判定 orphaned';
-        const floor = record?.floor;
-        details.push({ floor: Number.isSafeInteger(floor) && floor >= 0 ? floor : null, messageId: id, reason, label, current: false });
-    }
-    return details.sort((a, b) => (a.floor ?? Infinity) - (b.floor ?? Infinity) || a.messageId.localeCompare(b.messageId));
-}
-
-export function memoryOverviewStats(store, assistants, settings) {
-    const safeStore = {
-        summaries: {}, checkpoints: [], longMemories: [], keepRegistry: {},
-        ...(store && typeof store === 'object' ? store : {}),
-    };
-    const entries = (Array.isArray(assistants) ? assistants : [])
-        .filter(entry => !(entry.isOpening && safeStore.autoSummarizeOpening === false));
-    const floorOffset = entries.some(entry => entry.isOpening) ? 1 : 0;
-    const shownFloor = floor => floor + floorOffset;
-    const shownRangeStart = floor => floorOffset && floor === 1 ? 1 : shownFloor(floor);
-    const checkpointInterval = Math.max(1, Number(settings?.checkpointInterval) || 5);
-    const longMemoryInterval = Math.ceil(Math.max(checkpointInterval, Number(settings?.longMemoryInterval) || 50) / checkpointInterval) * checkpointInterval;
-    const checkpoints = safeStore.checkpoints.filter(isUsableMemory);
-    const longMemories = safeStore.longMemories.filter(isUsableMemory);
-    const latestFloor = Math.max(entries.at(-1)?.floor ?? 0, ...checkpoints.map(row => row.endFloor), ...longMemories.map(row => row.endFloor), 0);
-    const checkpointRanges = completedRanges(latestFloor, checkpointInterval);
-    const longRanges = completedRanges(latestFloor, longMemoryInterval);
-    const { byFloor } = indexSummaries(safeStore);
-    const summaryDetails = summaryHealthDetails(safeStore, entries, byFloor);
-    const currentIssues = summaryDetails.filter(item => item.current);
-    const usableSummaries = entries.filter(entry => currentSummaryHealth(summaryForEntry(safeStore, entry, byFloor), entry).code === 'valid');
-    const generatedSummaries = entries.filter(entry => {
-        const row = summaryForEntry(safeStore, entry, byFloor);
-        return isUsableMemory(row);
-    });
-    const missingCheckpointRanges = checkpointRanges.filter(([start, end]) => !checkpoints.some(item => item.startFloor === start && item.endFloor === end));
-    const missingSummaryFloors = currentIssues.map(item => item.floor);
-    const missingLongRanges = longRanges.filter(([start, end]) => !longMemories.some(item => item.startFloor === start && item.endFloor === end));
-    const longDueThrough = longRanges.at(-1)?.[1] ?? 0;
-    const checkpointGapsBlockingLong = missingCheckpointRanges.filter(([, end]) => end <= longDueThrough);
-    const issues = [];
-    if (missingSummaryFloors.length) {
-        issues.push(`Summary 待处理：${missingSummaryFloors.length} 层（${currentIssues.slice(0, 8).map(item => `第${shownFloor(item.floor)}层${item.isOpening ? '（开场白）' : ''}：${item.label}`).join('；')}）。`);
-    }
-    const aggregateDetails = [];
-    for (const [type, ranges, list] of [['Checkpoint', missingCheckpointRanges, safeStore.checkpoints], ['Long Memory', missingLongRanges, safeStore.longMemories]]) {
-        for (const [start, end] of ranges) {
-            const item = list.find(row => row.startFloor === start && row.endFloor === end);
-            aggregateDetails.push({ type, id: item?.id, startFloor: start, endFloor: end, ...memoryHealth(item) });
-        }
-        const details = aggregateDetails.filter(row => row.type === type);
-        if (details.length) issues.push(`${type} 待处理 ${details.length} 段（${details.slice(0, 8).map(row => `${row.id || '未生成'} 第${shownRangeStart(row.startFloor)}–${shownFloor(row.endFloor)}层：${row.label}`).join('；')}）。`);
-    }
-    const injectionValue = String(safeStore.injectionSnapshot?.value ?? '');
-    const blockCount = (safeStore.injectionSnapshot?.blocks ?? []).filter(block => block.type === 'checkpoint'
-        || block.type === 'story' && /^(?:story:cp:|story:legacy:)/u.test(block.id ?? '')).length;
-    // Count outer injection blocks, not their inner [CHECKPOINT] format header.
-    const textCount = injectionValue.match(/^\[(?:LATEST_CHECKPOINT|CHECKPOINT_[^\]\n]+|CHECKPOINT\s*\|[^\]\n]+)\]/gm)?.length ?? 0;
-    const longBlockCount = (safeStore.injectionSnapshot?.blocks ?? []).filter(block => block.type === 'long-story'
-        || block.type === 'story' && String(block.id ?? '').startsWith('story:long:')).length;
-    const longTextCount = injectionValue.match(/^\[LONG_STORY_[^\]\n]+\]/gm)?.length ?? 0;
-    const missingLongExplanation = checkpoints.length && missingLongRanges.length
-        ? `尚缺大总结：${compactRanges(missingLongRanges.map(([start, end]) => [shownRangeStart(start), shownFloor(end)]))}。目前保留相应小总结；可到“长期总结”页生成，需调用模型。` : '';
-    const shortHistory = settings?.injectionMode === INJECTION_MODES.CHECKPOINT_SHORT_HISTORY;
-    const rolling = settings?.injectionMode === INJECTION_MODES.ROLLING;
-    return {
-        summaries: { actual: usableSummaries.length, generated: generatedSummaries.length, expected: entries.length },
-        checkpoints: { actual: checkpoints.length, expected: checkpointRanges.length },
-        longMemories: { actual: longMemories.length, expected: longRanges.length },
-        activeLongFacts: projectLongFacts(safeStore).facts.filter(item => isTrackedActive(item)).length,
-        activeKeeps: collectKeepItems(safeStore).filter(item => isTrackedActive(item)).length,
-        injectedCheckpoints: safeStore.injectionSnapshot?.blocks?.length ? blockCount : textCount,
-        injectedLongMemories: safeStore.injectionSnapshot?.blocks?.length ? longBlockCount : longTextCount,
-        injectedSummaries: (safeStore.injectionSnapshot?.blocks ?? []).filter(block => block.type === 'summary-story').length,
-        injectedTables: (safeStore.injectionSnapshot?.blocks ?? []).filter(block => ['table', 'snapshot'].includes(block.type)).length,
-        injectionExplanation: shortHistory
-            ? `CP／Long 作为冻结前缀。本次请求用楼层摘要接续尚未覆盖的旧剧情，保留最近 ${settings.recentRawFloors} 层 char 正文。此处只统计冻结部分。`
-            : rolling
-            ? `最多发送最近 ${settings.recentRawFloors} 层 char 正文，开场白也计入此上限。更早剧情由长期总结／阶段总结和楼层摘要接续；缺少摘要时，旧正文仍会按上限省略。`
-            : [!checkpoints.length ? (usableSummaries.length < checkpointInterval
-            ? `当前仅有 ${usableSummaries.length} 条可用摘要，尚未凑齐 ${checkpointInterval} 层阶段总结；重新注入不会自动生成。`
-            : '已有摘要但阶段总结尚未生成，可在概览补齐。')
-            : !blockCount && !textCount ? '已有阶段总结尚未进入冻结快照；可手动重新注入，或等待原有发布边界。' : '', missingLongExplanation].filter(Boolean).join(' '),
-        estimatedTokens: estimateTokenCount(injectionValue),
-        recentBodyWindow: rolling ? `最多最近 ${settings.recentRawFloors} 层 char`
-            : shortHistory ? `最近${settings.recentRawFloors}层 char（缺记忆时额外保留）` : '由 SillyTavern 上下文设置控制',
-        storedSummaryRecords: Object.keys(safeStore.summaries).length,
-        summaryDetails, aggregateDetails,
-        repairExplanation: currentIssues.length ? '可点击「一键补全所有记忆」，从现有聊天正文生成缺少的摘要，再补齐阶段／长期总结。若补全失败，请在「模型接口」检查独立接口的连接测试，并在「高级生成设置 → 生成日志」查看原因。' : '',
-        issues,
-    };
-}
-
-export function parseCheckpointSections(content) {
-    const text = String(content ?? '');
-    const parts = text.split(/^\s*\[([^\]\n]+)\]\s*$/m);
-    const names = parts.filter((_, index) => index % 2 === 1).map(name => name.toLowerCase());
-    const allowed = ['checkpoint', 'keep', 'resolved_keep', 'superseded_keep', 'state_resolutions',
-        ...CHECKPOINT_SECTIONS.map(([, section]) => section.toLowerCase())];
-    // Recognize narrative CPs without displaying protocol markers. Unknown or
-    // duplicated custom fields keep the raw editor so no content is lost on save.
-    const wrapper = readSection(text, 'CHECKPOINT');
-    if (parts[0].trim() || (wrapper && !isEmptyAggregateSection(wrapper)) || !names.some(name => ['checkpoint', 'stage story'].includes(name))
-        || new Set(names).size !== names.length || names.some(name => !allowed.includes(name))) return null;
-    const fields = Object.fromEntries(CHECKPOINT_SECTIONS.filter(([, section]) => names.includes(section.toLowerCase()))
-        .map(([key, section]) => [key, readSection(text, section)]));
-    return Object.values(fields).some(Boolean) ? fields : null;
-}
-
-export function buildCheckpointContent(fields) {
-    return ['[CHECKPOINT]', ...CHECKPOINT_SECTIONS.filter(([key]) => Object.hasOwn(fields, key))
-        .flatMap(([key, section]) => [`[${section}]`, String(fields[key] ?? '').trim() || '无'])]
-        .join('\n');
-}
-
-export function parseLongMemorySections(content) {
-    const text = String(content ?? '');
-    const parts = text.split(/^\s*\[([^\]\n]+)\]\s*$/m);
-    const names = parts.filter((_, index) => index % 2 === 1).map(name => name.toUpperCase());
-    // Custom formats remain fully visible and editable without losing extra sections.
-    if (parts[0].trim() || !names.some(name => ['LONG_MEMORY', 'STORY_ARC'].includes(name)) || new Set(names).size !== names.length
-        || names.some(name => !LONG_MEMORY_SECTIONS.some(([, section]) => section.toUpperCase() === name))) return null;
-    return Object.fromEntries(LONG_MEMORY_SECTIONS.filter(([, section], index) => index < 3 || names.includes(section.toUpperCase()))
-        .map(([key, section]) => [key, readSection(text, section)]));
-}
-
-export function buildLongMemoryContent(fields) {
-    return longMemoryFields(fields).flatMap(([key, section]) => [`[${section}]`, String(fields[key] ?? '').trim()
-        || (['longMemory', 'updatedFacts', 'retiredFacts'].includes(key) ? '无' : '')]).join('\n');
-}
-
-function aggregateLengthStatus(baseStatus, record, sections) {
-    if (record.status === 'failed' || !String(record.content ?? '').trim()) return baseStatus;
-    const count = sections.map(section => section.text).filter(Boolean).join('\n').length;
-    return count ? `${baseStatus} · ${count} 字` : baseStatus;
-}
-
-const AGGREGATE_READING_LABELS = new Map([
-    ...LONG_MEMORY_SECTIONS.map(([, section, label]) => [section.toLowerCase(), label]),
-    ['checkpoint', '阶段概述'], ['events', '阶段事件'], ['keep', '持续事项'],
-]);
-const AGGREGATE_INTERNAL_SECTIONS = new Set(['resolved_keep', 'superseded_keep', 'state_resolutions']);
-
-// Reading is tolerant of imported and custom formats. The editor still uses
-// its stricter parser so saving cannot discard unfamiliar sections.
-function aggregateReadingSections(content, { long = false } = {}) {
-    const parts = String(content ?? '').replace(/\r\n?/g, '\n').split(/^[ \t]*\[([^\][\n{}"]+)\][ \t]*$/m);
-    const sections = [];
-    const story = [];
-    if (parts[0].trim()) sections.push({ label: '', text: parts[0].trim() });
-    for (let index = 1; index < parts.length; index += 2) {
-        const heading = parts[index].trim();
-        const name = heading.toLowerCase();
-        if (AGGREGATE_INTERNAL_SECTIONS.has(name)) continue;
-        const label = AGGREGATE_READING_LABELS.get(name);
-        const text = parts[index + 1].trim();
-        if (label && (!text || isEmptyAggregateSection(text))) continue;
-        const destination = long && name === 'story_arc' ? story : sections;
-        destination.push({ label: label ?? heading, text });
-    }
-    return [...story, ...sections];
-}
 
 function appendAggregateReading(ui, body, sections) {
     if (!sections.length) {
@@ -382,249 +127,33 @@ export function formatSummaryFailure(record) {
     return `${category}\n${record.error || '未知错误'}\n代理状态：${d.proxy || '未知'}\n上游状态：${d.upstream || '未提供'}`;
 }
 
-// Measure after mounting: one line for short content, a bounded scroll area for long text.
+// Group style reads and height writes so opening a multi-field editor does
+// not force a new layout for every field.
+function resizeEditors(inputs) {
+    const visible = [];
+    for (const input of inputs) {
+        const view = input.ownerDocument?.defaultView;
+        if (!view || !input.getClientRects().length) continue;
+        const style = view.getComputedStyle(input);
+        const border = (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.borderBottomWidth) || 0);
+        const expanded = input.dataset?.memoryExpanded === 'true';
+        const limit = expanded ? Math.min(480, view.innerHeight * 0.55)
+            : input.dataset?.memoryCompact === 'true' ? Math.min(136, view.innerHeight * 0.24) : Math.min(240, view.innerHeight * 0.35);
+        visible.push({ input, border, limit, expanded });
+    }
+    for (const { input } of visible) input.style.height = 'auto';
+    const heights = visible.map(({ input, expanded, limit, border }) => expanded ? limit : Math.min(limit, input.scrollHeight + border));
+    visible.forEach(({ input }, index) => { input.style.height = `${heights[index]}px`; });
+}
+
 export function resizeMemoryTextarea(input) {
-    const view = input.ownerDocument?.defaultView;
-    if (!view || !input.getClientRects().length) return;
-    const style = view.getComputedStyle(input);
-    const border = (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.borderBottomWidth) || 0);
-    const expanded = input.dataset?.memoryExpanded === 'true';
-    const limit = expanded ? Math.min(480, view.innerHeight * 0.55)
-        : input.dataset?.memoryCompact === 'true' ? Math.min(136, view.innerHeight * 0.24) : Math.min(240, view.innerHeight * 0.35);
-    input.style.height = 'auto';
-    input.style.height = `${expanded ? limit : Math.min(limit, input.scrollHeight + border)}px`;
+    resizeEditors([input]);
 }
 
 function settingsHost(doc) {
     return doc.querySelector('#extensions_settings2')
         ?? doc.querySelector('#extensions_settings')
         ?? doc.querySelector('#extensions_settings_block');
-}
-
-function memoryConflictPolicySelect() {
-    return `<select data-setting="memoryConflictPolicy">
-        <option value="ask">每次手动处理</option>
-        <option value="local">自动以本机为准</option>
-        <option value="server">自动以服务器为准</option>
-    </select>`;
-}
-
-function settingsTemplate() {
-    return `
-        <div id="${ROOT_ID}" class="inline-drawer cache-memory-settings">
-            <div class="inline-drawer-toggle inline-drawer-header">
-                <b>缓存记忆</b>
-                <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
-            </div>
-            <div class="inline-drawer-content">
-                <div class="cache-memory-launcher-options">
-                    <label class="checkbox_label"><input type="checkbox" data-setting="enabled"><span>启用缓存记忆</span></label>
-                    <label class="checkbox_label"><input type="checkbox" data-setting="showWandButton"><span>在魔法棒菜单中显示</span></label>
-                </div>
-                <label class="cache-memory-launcher-policy"><span>记忆同步冲突默认处理</span>${memoryConflictPolicySelect()}</label>
-                <div class="cache-memory-actions cache-memory-launcher-actions">
-                    <button type="button" class="menu_button" data-open-settings><i class="fa-solid fa-sliders"></i> 打开设置</button>
-                    <button type="button" class="menu_button" data-open-manager><i class="fa-solid fa-box-archive"></i> 记忆管理</button>
-                </div>
-                <div class="cache-memory-launcher-footer">
-                    <div class="cache-memory-status" data-cache-status data-state="idle" role="status">等待生成</div>
-                    <small class="cache-memory-version">v${PLUGIN_VERSION}</small>
-                </div>
-            </div>
-        </div>`;
-}
-
-function managerPanelTemplate() {
-    return `
-        <section id="${MANAGER_ID}" class="cache-memory-tab-panel cache-memory-manager-panel" role="tabpanel" data-settings-panel="manager">
-            <nav class="cache-memory-manager-tabs" aria-label="记忆管理页面">
-                <button type="button" data-manager-view="overview">概览</button><button type="button" data-manager-view="summaries">楼层摘要</button><button type="button" data-manager-view="checkpoints">阶段总结</button><button type="button" data-manager-view="long">长期总结</button><button type="button" data-manager-view="tables">角色表格</button>
-            </nav>
-            <div class="cache-memory-save-state" data-memory-save-box data-state="unknown"><strong>保存</strong><span data-memory-save-status>状态未知</span></div>
-            <div class="cache-memory-conflict-tools">
-                <div class="cache-memory-actions" data-memory-conflict-actions hidden>
-                    <button type="button" class="menu_button" data-memory-conflict="merge">合并双方</button>
-                    <button type="button" class="menu_button" data-memory-conflict="export">导出冲突副本</button>
-                    <button type="button" class="menu_button cache-memory-danger" data-memory-conflict="server">以服务器为准</button>
-                    <button type="button" class="menu_button cache-memory-danger" data-memory-conflict="local">以本机为准</button>
-                </div>
-                <div data-conflict-details></div>
-            </div>
-            <div class="cache-memory-manager-content" data-manager-content></div>
-            <div class="cache-memory-manager-tools">
-                <p class="cache-memory-action-status" data-manager-action-status role="status" aria-live="polite" hidden></p>
-                <section class="cache-memory-maintenance" data-manager-overview-only>
-                    <h4>备份、导入与恢复</h4>
-                    <div class="cache-memory-actions" role="group" aria-label="文件与聊天">
-                        <button type="button" class="menu_button" data-export>下载记忆 JSON</button>
-                        <button type="button" class="menu_button" data-export-chat>下载聊天＋记忆</button>
-                        <button type="button" class="menu_button" data-import-merge>导入记忆 JSON</button>
-                        <button type="button" class="menu_button" data-create-branch>创建平行线聊天</button>
-                        <input type="file" accept="application/json,.json" data-import-merge-file hidden>
-                    </div>
-                    <div class="cache-memory-actions cache-memory-maintenance-secondary" role="group" aria-label="服务器与恢复副本">
-                        <button type="button" class="menu_button" data-save-memory title="以当前本机记忆为准上传，覆盖前备份服务器原数据">上传记忆到服务器</button>
-                        <button type="button" class="menu_button" data-read-server>从服务器恢复记忆</button>
-                        <button type="button" class="menu_button" data-upload-backup hidden>下载上传前服务器备份</button>
-                        <button type="button" class="menu_button" data-pending-backup hidden>下载待保存副本</button>
-                        <button type="button" class="menu_button" data-find-recovery>查找恢复副本</button>
-                    </div>
-                    <div data-recovery-candidates hidden></div>
-                </section>
-                <section class="cache-memory-maintenance" data-manager-overview-only>
-                    <h4>检查与修复</h4>
-                    <p class="cache-memory-maintenance-status" data-memory-diagnostics></p>
-                    <div class="cache-memory-actions">
-                        <button type="button" class="menu_button" data-validate-memory>检查记忆状态</button>
-                        <button type="button" class="menu_button" data-audit-open>对照原文和摘要</button>
-                        <button type="button" class="menu_button" data-reinject>重新注入</button>
-                        <button type="button" class="menu_button" data-reparse-summaries>重新解析摘要</button>
-                        <button type="button" class="menu_button" data-cleanup-summaries title="清理已确认归属且已有当前摘要的旧 Swipe 和重复记录">清理旧摘要</button>
-                        <button type="button" class="menu_button" data-trim-chat-memory>记忆只保留到第 N 层</button>
-                        <button type="button" class="menu_button cache-memory-danger" data-clear-current-chat>清空当前聊天记忆</button>
-                    </div>
-                    <div class="cache-memory-summary-audit" data-summary-audit hidden></div>
-                </section>
-                <details class="cache-memory-advanced-records"><summary>高级资料与旧版记录</summary>
-                    <div class="cache-memory-actions"><button type="button" data-manager-view="facts">长期事实</button><button type="button" data-manager-view="keeps">KEEP</button><button type="button" data-manager-view="threads">旧版任务记录</button><button type="button" data-manager-view="states">旧版角色状态</button></div>
-                </details>
-            </div>
-        </section>`;
-}
-
-export function configTemplate() {
-    return `
-        <div id="${CONFIG_ID}" class="cache-memory-overlay" hidden>
-            <div class="cache-memory-config-frame">
-            <div class="cache-memory-config-panel" role="dialog" aria-modal="true" aria-labelledby="cache-memory-config-title">
-                <div class="cache-memory-pinned">
-                <header class="cache-memory-dialog-header">
-                    <div class="cache-memory-dialog-title" title="拖动标题栏移动弹窗">
-                        <i class="fa-solid fa-brain" aria-hidden="true"></i>
-                        <div><h3 id="cache-memory-config-title">缓存记忆</h3><small class="cache-memory-auto-save" data-settings-save-state data-state="saved" role="status">已自动保存</small></div>
-                    </div>
-                    <div class="cache-memory-header-actions"><div class="cache-memory-theme-controls" role="group" aria-label="界面主题"><button type="button" data-theme-mode="light" aria-label="日间模式" title="日间模式" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button><button type="button" data-theme-mode="dark" aria-label="夜间模式" title="夜间模式" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 13A8.5 8.5 0 0 1 11 3.5 8.5 8.5 0 1 0 20.5 13Z"/></svg></button><button type="button" data-theme-mode="system" aria-label="跟随系统深浅色" title="跟随系统深浅色" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4M12 4v13"/></svg></button></div><button type="button" class="menu_button cache-memory-icon-button" data-settings-close title="关闭" aria-label="关闭"><span aria-hidden="true">×</span></button></div>
-                </header>
-                <nav class="cache-memory-tabs" role="tablist" aria-label="Cache Memory 设置">
-                    <button type="button" class="cache-memory-tab is-active" role="tab" aria-selected="true" data-settings-tab="manager"><i class="fa-solid fa-box-archive"></i><span>记忆管理</span></button>
-                    <button type="button" class="cache-memory-tab" role="tab" aria-selected="false" data-settings-tab="general"><i class="fa-solid fa-layer-group"></i><span>常规</span></button>
-                    <button type="button" class="cache-memory-tab" role="tab" aria-selected="false" data-settings-tab="api"><i class="fa-solid fa-key"></i><span>模型接口</span></button>
-                    <button type="button" class="cache-memory-tab" role="tab" aria-selected="false" data-settings-tab="injection"><i class="fa-solid fa-syringe"></i><span>记忆注入</span></button>
-                    <button type="button" class="cache-memory-tab" role="tab" aria-selected="false" data-settings-tab="prompts"><i class="fa-solid fa-file-lines"></i><span>提示词</span></button>
-                    <button type="button" class="cache-memory-tab" role="tab" aria-selected="false" data-settings-tab="tools"><i class="fa-solid fa-list-check"></i><span>功能区</span></button>
-                </nav>
-                <div class="cache-memory-task-feedback cache-memory-status" data-cache-status data-state="idle" role="status" aria-live="polite" hidden></div>
-                </div>
-                <div class="cache-memory-config-content is-manager-view">
-                    ${managerPanelTemplate()}
-                    <section class="cache-memory-tab-panel" role="tabpanel" data-settings-panel="tools" hidden>
-                        <h4>其他聊天后台总结</h4>
-                        <p class="cache-memory-help">点击聊天名称选择，右侧可先查看原文。选好后，一键补全各自聊天的记忆。</p>
-                        <div class="cache-memory-background-source">
-                        <label class="cache-memory-field">角色<select data-background-character></select></label>
-                        <button type="button" class="menu_button" data-background-refresh>读取聊天列表</button>
-                        </div>
-                        <div class="cache-memory-background-list-heading"><strong>选择聊天</strong><span data-background-selection role="status" aria-live="polite">已选 0 / 共 0 份聊天</span></div>
-                        <div class="cache-memory-background-list" data-background-chats role="group" aria-label="选择要后台总结的聊天">请先读取聊天列表。</div>
-                        <div class="cache-memory-background-toolbar"><div class="cache-memory-actions"><button type="button" class="menu_button" data-background-all>全选</button><button type="button" class="menu_button" data-background-none>清空选择</button></div><div class="cache-memory-actions"><button type="button" class="menu_button cache-memory-primary" data-background-start>一键后台总结</button><button type="button" class="menu_button" data-background-stop disabled>停止任务</button></div></div>
-                        <p data-background-status role="status" aria-live="polite">尚未启动后台任务。</p>
-                        <details class="cache-memory-help"><summary>后台总结说明</summary><p>依次补全楼层摘要、阶段记忆和长期记忆，分别保存回各自聊天；已有记忆不重做。使用启动时的独立接口配置。可关闭设置、切换其他卡继续玩，需保持酒馆页面打开。打开正在总结的目标聊天会停止任务。</p></details>
-                        <section class="cache-memory-background-preview" data-background-preview hidden aria-label="聊天内容预览"></section>
-                    </section>
-                    <section class="cache-memory-tab-panel" role="tabpanel" data-settings-panel="general" hidden>
-                        <div class="cache-memory-section-heading"><div><h4>插件运行</h4></div></div>
-                        <div class="cache-memory-switches">
-                            <label class="cache-memory-toggle"><span><strong>启用插件</strong><small>显示楼层记忆并启用处理流程</small></span><input type="checkbox" data-setting="enabled"></label>
-                            <label class="cache-memory-toggle"><span><strong>自动生成小总结</strong><small>回复后自动总结。打开聊天、回到前台或恢复联网时，会检查并补齐缺失的摘要、阶段和长期总结。</small></span><input type="checkbox" data-setting="autoSummarize"></label>
-                            <label class="cache-memory-toggle"><span><strong>魔法棒菜单入口</strong><small>在输入框旁的扩展菜单中显示</small></span><input type="checkbox" data-setting="showWandButton"></label>
-                        </div>
-                        <label class="cache-memory-field cache-memory-conflict-policy"><span>记忆同步冲突默认处理</span>${memoryConflictPolicySelect()}<small>自动处理时先备份双方。同一条记忆按所选来源处理，双方独有的记录都会保留。</small></label>
-                        <div class="cache-memory-section-heading"><h4>摘要与分层</h4></div>
-                        <div class="cache-memory-grid">
-                            <label>过滤策略<select data-setting="summaryFilterMode"><option value="${SUMMARY_FILTER_MODES.DEFAULT}">默认（推荐）</option><option value="${SUMMARY_FILTER_MODES.CUSTOM}">自定义标签</option><option value="${SUMMARY_FILTER_MODES.FULL}">不过滤（完整正文）</option></select></label>
-                            <label data-custom-filter>正文标签（按优先级，用逗号或换行分隔）<textarea rows="1" data-setting="summaryFilterTags" placeholder="content, context, story"></textarea></label>
-                            <label>阶段记忆间隔（层）<input type="number" min="1" max="1000" data-setting="checkpointInterval"></label>
-                            <label>长期记忆间隔（层）<input type="number" min="1" max="10000" data-setting="longMemoryInterval"></label>
-                            <label>小总结目标长度<input type="number" min="50" data-setting="summaryMaxLength"></label>
-                            <label>阶段总结目标长度<input type="number" min="100" data-setting="checkpointMaxLength"></label>
-                            <label>长期总结目标长度<input type="number" min="200" data-setting="longMemoryMaxLength"></label>
-                        </div>
-                        <small class="cache-memory-help">默认每 5 层生成阶段总结，每 50 层生成长期总结。</small>
-                    </section>
-
-                    <section class="cache-memory-tab-panel" role="tabpanel" data-settings-panel="api" hidden>
-                        <div class="cache-memory-section-heading"><div><h4>模型接口</h4><p>统一使用 OpenAI 兼容接口。</p></div></div>
-                        <label class="cache-memory-toggle"><span><strong>使用独立模型接口</strong><small>不占用 SillyTavern 当前聊天模型</small></span><input type="checkbox" data-setting="independentApi"></label>
-                        <div class="cache-memory-profile-controls">
-                            <label>接口配置<select data-api-profile aria-label="选择接口配置"></select></label>
-                            <button type="button" class="menu_button" data-profile-action="add">新增</button>
-                            <button type="button" class="menu_button" data-profile-action="rename">重命名</button>
-                            <button type="button" class="menu_button" data-profile-action="delete">删除</button>
-                        </div>
-                        <div class="cache-memory-grid">
-                            <label>接口地址<input type="url" data-setting="apiBaseUrl" placeholder="例如：https://example.com/v1"></label>
-                            <label>API 密钥<input type="password" data-api-key autocomplete="off" placeholder="未配置"></label>
-                            <label>摘要模型<input type="text" data-setting="model" placeholder="可手动填写模型名称"><select data-model-list data-model-select aria-label="从完整模型列表选择"><option value="">获取列表后可在此选择模型</option></select></label>
-                        </div>
-                        <div class="cache-memory-actions">
-                            <button type="button" class="menu_button cache-memory-primary" data-list-models><i class="fa-solid fa-arrows-rotate"></i> 刷新模型列表</button>
-                            <button type="button" class="menu_button" data-test-api="stream"><i class="fa-solid fa-bolt"></i> 极速流式测试</button>
-                            <button type="button" class="menu_button" data-test-api="non-stream"><i class="fa-solid fa-stopwatch"></i> 非流式诊断测试</button>
-                            <button type="button" class="menu_button" data-clear-api-key><i class="fa-solid fa-trash"></i> 清除密钥</button>
-                        </div>
-                        <small class="cache-memory-key-state" data-api-key-state></small>
-                        <small class="cache-memory-help">密钥保存在当前浏览器。请求由 SillyTavern 后端转发。</small>
-                        <details class="cache-memory-setting-details">
-                            <summary>高级生成设置</summary>
-                            <div class="cache-memory-grid">
-                                <label>创造性（0 更稳定）<input type="number" min="0" max="2" step="0.05" data-setting="temperature"></label>
-                                <label>输出上限<select data-setting="limitOutputTokens"><option value="false">由模型接口决定（默认）</option><option value="true">手动设置</option></select></label>
-                                <label>生成传输<select data-setting="generationTransport"><option value="${GENERATION_TRANSPORTS.AUTO}">自动（推荐，优先流式）</option><option value="${GENERATION_TRANSPORTS.STREAM}">流式</option><option value="${GENERATION_TRANSPORTS.NON_STREAM}">非流式</option></select></label>
-                                <details class="cache-memory-generation-log">
-                                    <summary>生成日志</summary>
-                                    <p class="cache-memory-help">完整记录当前聊天最近六次生成的发送请求、原始响应、接口返回的思考内容和错误，密钥与认证信息脱敏。每次实际发送分别保留；日志只在当前页面，随聊天切换清空。</p>
-                                    <button type="button" class="menu_button" data-export-generation-log>下载完整日志</button><button type="button" class="menu_button" data-clear-generation-log>清空日志</button>
-                                    <pre data-generation-log aria-label="记忆生成日志">暂无生成记录</pre>
-                                </details>
-                                <label>思考模式<select data-setting="thinkingMode"><option value="${THINKING_MODES.DISABLED}">关闭思考（推荐）</option><option value="${THINKING_MODES.AUTO}">自动</option><option value="${THINKING_MODES.ENABLED}">开启思考</option></select></label>
-                                <label data-manual-token-limit hidden>小总结 max tokens<input type="number" min="1" placeholder="留空由接口决定" data-setting="summaryMaxTokens"></label>
-                                <label data-manual-token-limit hidden>Checkpoint max tokens<input type="number" min="1" placeholder="留空由接口决定" data-setting="checkpointMaxTokens"></label>
-                                <label data-manual-token-limit hidden>Long Memory max tokens<input type="number" min="1" placeholder="留空由接口决定" data-setting="longMemoryMaxTokens"></label>
-                                <label data-manual-token-limit hidden>输出上限参数<select data-setting="tokenLimitParameter"><option value="max_tokens">max_tokens（默认）</option><option value="max_completion_tokens">max_completion_tokens</option></select></label>
-                            </div>
-                        </details>
-                    </section>
-
-                    <section class="cache-memory-tab-panel" role="tabpanel" data-settings-panel="injection" hidden>
-                        <div class="cache-memory-section-heading"><div><h4>记忆注入</h4><p>选择正文保留层数与历史记忆的发送方式。</p></div></div>
-                        <label class="cache-memory-toggle" data-boundary-injection><span><strong>严格缓存模式</strong><small>旧阶段模式可选冻结。短正文策略始终冻结 CP／Long 前缀。</small></span><input type="checkbox" data-setting="strictCacheMode"></label>
-                        <label class="cache-memory-field">注入范围<select data-setting="injectionMode"><option value="${INJECTION_MODES.ROLLING}">最近正文＋每层更新记忆（默认）</option><option value="${INJECTION_MODES.CHECKPOINT_SHORT_HISTORY}">Checkpoint 边界＋短正文（动态摘要尾部）</option><option value="${INJECTION_MODES.NONE}">不注入记忆（旧剧情不会通过记忆发送）</option><option value="${INJECTION_MODES.CHECKPOINT_BOUNDARY}">Checkpoint 边界（保留旧策略）</option><option value="${INJECTION_MODES.LONG_BOUNDARY}">Long Memory 边界</option><option value="${INJECTION_MODES.LONG}">仅长期记忆</option><option value="${INJECTION_MODES.LONG_CHECKPOINT}">长期记忆 + 阶段记忆</option><option value="${INJECTION_MODES.LONG_CHECKPOINT_RECENT}">旧版近期模式（按阶段总结发送）</option></select></label>
-                        <label class="cache-memory-field">保留最近几层 char 正文<input type="number" min="1" max="100" step="1" data-setting="recentRawFloors"></label>
-                        <small class="cache-memory-help">默认 3 层，按正常 char 回复计数。Rolling 将其作为上限，记忆覆盖不足时提示。Checkpoint 短正文在覆盖不足时保留相关原文。开场在首段记忆接管前单独保留。</small>
-                        <div class="cache-memory-note" data-boundary-injection><i class="fa-solid fa-shield-halved"></i><span>以下冻结规则仅用于旧阶段模式：严格模式不注入逐层小总结；Checkpoint / Long Memory 提交后更新一次，其余楼层逐字冻结。Long Memory 边界可替换其覆盖的阶段注入，原始记录仍保留。</span></div>
-                        <p class="cache-memory-warning" data-cache-mode-warning></p>
-                        <label class="cache-memory-toggle" data-boundary-injection><span><strong>旧阶段模式：正文与记忆自动衔接</strong><small>正常续聊至少保留最近5层原文，较早原文由已发送的阶段剧情接管</small></span><input type="checkbox" data-setting="historyHandoff"></label>
-                        <small class="cache-memory-help" data-boundary-injection>启用后请停用原来按深度清空 char 的正则。默认CP5时通常发送最近5–9层正常回复。第0条开场白与1–5层一并总结为首段0–5，之后仍为6–10；长期总结继续接管首段，不常驻独立开场块。只有已发送记忆接管后才移除开场原文。旧聊天请重新生成第一份阶段总结，已有首段大总结时也需重新生成该段。不会删除聊天或更改原正则。</small>
-                        <label class="cache-memory-toggle"><span><strong>只发送最后一条 user</strong><small>默认关闭；开启后过滤更早的user输入，可独立于正文衔接使用</small></span><input type="checkbox" data-setting="lastUserOnly"></label>
-                        <small class="cache-memory-help">关闭时沿用现有user历史发送方式；开启后只保留最后一条非开场白user输入。第0条在首段记忆接管前暂时保留，避免初始背景丢失。原“不发送用户”正则可以保留，开启此开关后也可停用；继续生成时旧深度正则可能清空最后一条user。开关不改写已冻结记忆。</small>
-                        <small class="cache-memory-help">仅把“替换为”留空才表示删除匹配内容，“查找”不能为空。酒馆深度按消息计数：普通一问一答、末尾为新user时，char最小深度9清空通常只留4条回复，11才留5条。固定深度仍可能与CP重叠或出现缺口。</small>
-                        <label class="cache-memory-toggle"><span><strong>Cache Debug / 缓存诊断</strong><small>显示设置事件与浏览器请求的脱敏指纹及跨请求变化。</small></span><input type="checkbox" data-setting="cacheDebug"></label>
-                        <pre class="cache-memory-continuity" data-cache-debug hidden></pre>
-                    </section>
-
-                    <section class="cache-memory-tab-panel" role="tabpanel" data-settings-panel="prompts" hidden>
-                        <div class="cache-memory-section-heading"><div><h4>提示词</h4><p>基础摘要、阶段总结、长期总结共用一套剧情模板；角色表格规则单独设置。</p></div></div>
-                        <small class="cache-memory-help" data-prompt-mode-help></small>
-                        <details class="cache-memory-global-prompt"><summary>全局提示词</summary><label class="cache-memory-field">使用方式<select data-setting="globalPromptMode"><option value="blank">空白</option><option value="default">叙事记忆架构（Selene）</option><option value="custom">自定义</option></select></label><textarea rows="1" data-global-prompt aria-label="全局提示词内容"></textarea></details>
-                        <details><summary>小总结提示词</summary><textarea rows="1" data-prompt="summary"></textarea><button type="button" class="menu_button" data-reset-prompt="summary"><i class="fa-solid fa-arrow-rotate-left"></i> 恢复默认</button><details class="cache-memory-prompt-preview"><summary>查看实际完整提示词</summary><textarea rows="16" readonly data-effective-prompt="summary" aria-label="实际完整提示词"></textarea></details></details>
-                        <details><summary>状态提取提示词（小总结）</summary><p class="cache-memory-help">持续状态开启时，普通模式随小总结发送此提示词。进阶模式用它维护勾选的角色表格。</p><textarea rows="1" data-prompt="state"></textarea><button type="button" class="menu_button" data-reset-prompt="state"><i class="fa-solid fa-arrow-rotate-left"></i> 恢复默认</button><details class="cache-memory-prompt-preview"><summary>查看完整提取规则</summary><textarea rows="16" readonly data-effective-prompt="state" aria-label="状态追踪提示词"></textarea></details></details>
-                        <details><summary>阶段记忆提示词</summary><textarea rows="1" data-prompt="checkpoint"></textarea><button type="button" class="menu_button" data-reset-prompt="checkpoint"><i class="fa-solid fa-arrow-rotate-left"></i> 恢复默认</button><details class="cache-memory-prompt-preview"><summary>查看实际完整提示词</summary><textarea rows="16" readonly data-effective-prompt="checkpoint" aria-label="实际完整提示词"></textarea></details></details>
-                        <details><summary>长期记忆提示词</summary><textarea rows="1" data-prompt="longMemory"></textarea><button type="button" class="menu_button" data-reset-prompt="longMemory"><i class="fa-solid fa-arrow-rotate-left"></i> 恢复默认</button><details class="cache-memory-prompt-preview"><summary>查看实际完整提示词</summary><textarea rows="16" readonly data-effective-prompt="longMemory" aria-label="实际完整提示词"></textarea></details></details>
-                    </section>
-                </div>
-            </div>
-            </div>
-        </div>`;
 }
 
 export class CacheMemoryUI {
@@ -664,16 +193,14 @@ export class CacheMemoryUI {
         this.lastFocusedElement = null;
         this.controller = new (this.root.AbortController ?? AbortController)();
         this.destroyed = false;
-        this.modelOptions = [];
-        this.modelOptionsIdentity = '';
-        this.modelLists = new Map();
-        this.modelListRequests = new Map();
+        this.modelOptionsIdentity = null;
+        this.modelList = new ModelList(apiClient);
         this.apiFormRevision = 0;
         this.apiKeySaveTimer = null;
-        this.modelListTimer = null;
         this.managerView = 'overview';
         this.managerState = { summaryStatus: 'all', summaryQuery: '', summaryPage: 1, checkpointPage: 1, factStatus: 'active', factPage: 1, keepStatus: 'active', keepQuery: '', keepPage: 1 };
         this.keepSelection = new Set();
+        this.cardRenderers = new WeakMap();
         this.managerExpanded = { summaries: new Set(), checkpoints: new Set(), facts: new Set(), keeps: new Set() };
         this.managerEditing = null;
         this.keepBatchMode = false;
@@ -705,7 +232,7 @@ export class CacheMemoryUI {
         this.style = this.doc.createElement('link');
         this.style.id = STYLE_ID;
         this.style.rel = 'stylesheet';
-        this.style.href = new URL('../style.css?v=1.27.67', import.meta.url).href;
+        this.style.href = new URL('../style.css?v=1.27.68', import.meta.url).href;
         this.doc.head.append(this.style);
         this.themeQuery = this.root.matchMedia?.('(prefers-color-scheme: dark)');
         const changeTheme = () => this.applyTheme();
@@ -717,11 +244,12 @@ export class CacheMemoryUI {
             this.controller.signal.addEventListener('abort', () => this.themeQuery.removeListener(changeTheme), { once: true });
         }
         let textareaFrame = null;
-        const resizeEditors = () => {
+        const resizeOnViewportChange = () => {
             textareaFrame = null;
-            for (const input of this.doc.querySelectorAll('.cache-memory-inline-editor textarea, .cache-memory-modal-panel textarea, .cache-memory-tracked-form textarea, #cache-memory-config textarea')) if (input !== this.doc.activeElement) resizeMemoryTextarea(input);
+            const inputs = this.doc.querySelectorAll('.cache-memory-inline-editor textarea, .cache-memory-modal-panel textarea, .cache-memory-tracked-form textarea, #cache-memory-config textarea');
+            resizeEditors([...inputs].filter(input => input !== this.doc.activeElement));
         };
-        this.root.addEventListener('resize', () => { if (textareaFrame === null) textareaFrame = this.root.requestAnimationFrame(resizeEditors); }, { signal: this.controller.signal });
+        this.root.addEventListener('resize', () => { if (textareaFrame === null) textareaFrame = this.root.requestAnimationFrame(resizeOnViewportChange); }, { signal: this.controller.signal });
         this.controller.signal.addEventListener('abort', () => { if (textareaFrame !== null) this.root.cancelAnimationFrame(textareaFrame); }, { once: true });
     }
 
@@ -735,6 +263,7 @@ export class CacheMemoryUI {
         this.populateSettings();
         this.bindSettings(root);
         this.bindSettings(this.config);
+        this.statusOutputs = this.settingsScopes().flatMap(scope => [...scope.querySelectorAll('[data-cache-status]')]);
         this.watchWandMenu();
         return true;
     }
@@ -751,9 +280,24 @@ export class CacheMemoryUI {
         this.doc.body.insertAdjacentHTML('beforeend', configTemplate());
         this.config = this.doc.getElementById(CONFIG_ID);
         this.manager = this.config.querySelector(`#${MANAGER_ID}`);
+        this.logDetails = this.config.querySelector('.cache-memory-generation-log');
+        this.tabs = [...this.config.querySelectorAll('[data-settings-tab]')];
+        this.panels = [...this.config.querySelectorAll('[data-settings-panel]')];
         this.resetConfigDrag = this.bindDialogDrag(this.config);
-        this.manager.addEventListener('click', event => this.handleManagerClick(event).catch(error => notify('error', error.message)), { signal: this.controller.signal });
+        this.manager.addEventListener('click', event => {
+            // Prepare the body before native <details> opens, without intercepting keyboard or pointer actions.
+            const card = event.target.closest('.cache-memory-card-summary')?.parentElement;
+            if (this.cardRenderers.has(card)) {
+                if (!card.open) this.ensureCardBody(card);
+                return;
+            }
+            this.handleManagerClick(event).catch(error => notify('error', error.message));
+        }, { signal: this.controller.signal });
         this.manager.addEventListener('toggle', event => {
+            if (this.cardRenderers.has(event.target)) {
+                this.syncCardExpansion(event.target);
+                return;
+            }
             const name = event.target?.dataset?.auditSection;
             if (name && Object.hasOwn(this.summaryAuditSections, name)) this.summaryAuditSections[name] = event.target.open;
         }, { capture: true, signal: this.controller.signal });
@@ -821,7 +365,7 @@ export class CacheMemoryUI {
     }
 
     resizeTextareas(root) {
-        for (const input of root?.querySelectorAll?.('textarea') ?? []) resizeMemoryTextarea(input);
+        resizeEditors(root?.querySelectorAll?.('textarea') ?? []);
     }
 
     applyTheme() {
@@ -849,7 +393,7 @@ export class CacheMemoryUI {
 
     recordGeneration({ type, chatId, label, text, stream, requestedStream, status, totalMs, parameterRetry, waitMs, attempt, maxRetries,
         endpoint, proxyEndpoint, payload, body, headers, contentType, statusText, reasoning, finishReason, message, code, diagnostics, replace }) {
-        if (this.destroyed || chatId !== this.store.current().chatId) return;
+        if (this.destroyed || chatId !== String(this.store.getChatId?.() ?? this.store.current().chatId)) return;
         if (chatId !== this.generationLogChatId) this.clearGenerationLog(chatId);
         let entry = this.generationLog.findLast(item => item.label === label);
         if (type === 'start' || !entry) {
@@ -886,7 +430,7 @@ export class CacheMemoryUI {
         if (type === 'failed') entry.events.push(`生成未完成${message ? '：' + message : ''}`);
         if (type === 'saved') entry.events.push('记忆已保存');
         if (type === 'save-pending') entry.events.push('保存尚未确认');
-        if (this.generationLogFrame != null) return;
+        if (this.generationLogFrame != null || this.config?.hidden || !this.logDetails?.open || this.logDetails.closest('[hidden]')) return;
         this.generationLogFrame = this.root.requestAnimationFrame(() => {
             this.generationLogFrame = null;
             this.renderGenerationLog();
@@ -1046,16 +590,14 @@ export class CacheMemoryUI {
         this.apiClient.saveProfileSettings();
         const settings = remove ? this.apiClient.deleteProfile(id) : this.apiClient.selectProfile(id);
         clearTimeout(this.apiKeySaveTimer);
-        clearTimeout(this.modelListTimer);
+        this.modelList.cancelScheduled();
         this.apiFormRevision++;
         const keyInput = root?.querySelector('[data-api-key]');
         if (keyInput) keyInput.value = '';
         this.updateSettings(settings);
         this.markSettingsDirty();
         this.populateSettings();
-        this.modelOptionsIdentity = this.currentModelListIdentity();
-        this.renderModelOptions(this.modelLists.get(this.modelOptionsIdentity) ?? []);
-        this.scheduleModelList(root);
+        this.showCachedModels();
     }
 
     persistConnectionModel(model) {
@@ -1071,16 +613,22 @@ export class CacheMemoryUI {
         const value = String(input?.value ?? '').trim();
         if (!value) return;
         try {
+            const previous = this.currentModelListIdentity();
             const saved = await this.apiClient.saveApiKey(value);
             if (!saved) {
                 this.setStatus('warning', '请先填写接口地址，密钥尚未保存。');
                 return;
             }
             if (this.destroyed || revision !== this.apiFormRevision) return;
-            if (this.summarizer?.recovery?.paused && !this.summarizer.recovery.stopped) this.summarizer.resetRecovery();
             if (input.value.trim() === value && this.doc?.activeElement !== input) input.value = '';
+            const identity = this.currentModelListIdentity();
+            if (identity === previous) return;
+            if (this.summarizer?.recovery?.paused && !this.summarizer.recovery.stopped) this.summarizer.resetRecovery();
             this.populateSettings();
-            this.scheduleModelList(root);
+            this.showCachedModels();
+            if (!this.config?.hidden && /^https?:\/\//i.test(this.getSettings().apiBaseUrl.trim())) {
+                this.modelList.afterKeyChange(identity, () => this.refreshModelList(root));
+            }
         } catch {
             this.setStatus('error', 'API 密钥保存失败，请检查浏览器本地存储权限。');
         }
@@ -1090,65 +638,46 @@ export class CacheMemoryUI {
         return this.apiClient.modelListIdentity?.() ?? this.getSettings?.().apiBaseUrl ?? '';
     }
 
-    scheduleModelList(root = this.config) {
-        clearTimeout(this.modelListTimer);
-        if (this.destroyed || this.config?.hidden || this.apiKeySaveTimer || !this.apiClient.hasApiKey?.()) return;
-        try {
-            const url = new URL(this.getSettings().apiBaseUrl);
-            if (!['https:', 'http:'].includes(url.protocol)) return;
-        } catch { return; }
+    showCachedModels() {
         const identity = this.currentModelListIdentity();
-        if (this.modelOptionsIdentity !== identity) {
-            this.modelOptionsIdentity = identity;
-            this.renderModelOptions(this.modelLists.get(identity) ?? []);
-        }
-        if (this.modelListRequests.has(identity)) return;
-        this.modelListTimer = setTimeout(() => { this.modelListTimer = null; void this.refreshModelList(root); }, 400);
+        const button = this.config?.querySelector('[data-list-models]');
+        if (button) button.disabled = Boolean(this.modelList.requests.get(identity)?.pending);
+        if (this.modelOptionsIdentity === identity) return;
+        this.modelOptionsIdentity = identity;
+        this.renderModelOptions(this.modelList.cache.get(identity) ?? []);
     }
 
     async refreshModelList(root = this.config, manual = false) {
-        clearTimeout(this.modelListTimer);
         const identity = this.currentModelListIdentity();
-        const previous = this.modelListRequests.get(identity);
-        if (previous && (!manual || previous.pending)) return previous.promise;
+        const request = this.modelList.request(identity, manual);
+        if (!request) return;
         const revision = this.apiFormRevision;
         const button = root?.querySelector('[data-list-models]');
         if (button) button.disabled = true;
         this.setStatus('busy', '正在获取模型列表…');
-        const state = { pending: true };
-        this.modelListRequests.set(identity, state);
-        state.promise = (async () => {
-            try {
-                const result = await this.apiClient.listModels();
-                if (this.destroyed || revision !== this.apiFormRevision || identity !== this.currentModelListIdentity()) {
-                    if (this.modelListRequests.get(identity) === state) this.modelListRequests.delete(identity);
-                    this.scheduleModelList(root);
-                    return;
+        try {
+            const result = await request;
+            if (this.destroyed || revision !== this.apiFormRevision || identity !== this.currentModelListIdentity()) return;
+            if (result.source !== 'unavailable' && result.models.length) {
+                this.modelOptionsIdentity = identity;
+                this.renderModelOptions(result.models);
+                const modelInput = root?.querySelector('[data-setting="model"]');
+                if (manual && modelInput && !modelInput.value.trim()) {
+                    modelInput.value = result.models[0];
+                    this.updateSettings({ model: modelInput.value });
+                    this.persistConnectionModel(modelInput.value);
+                    this.markSettingsDirty();
                 }
-                if (result.source !== 'unavailable' && result.models.length) {
-                    this.modelLists.set(identity, [...result.models]);
-                    this.modelOptionsIdentity = identity;
-                    this.renderModelOptions(result.models);
-                    const modelInput = root?.querySelector('[data-setting="model"]');
-                    if (manual && modelInput && !modelInput.value.trim()) {
-                        modelInput.value = result.models[0];
-                        this.updateSettings({ model: modelInput.value });
-                        this.persistConnectionModel(modelInput.value);
-                        this.markSettingsDirty();
-                    }
-                }
-                this.setStatus(result.source === 'unavailable' ? 'warning' : 'success', result.source === 'unavailable'
-                    ? formatModelListFailure(result) : `已从 SillyTavern 代理获取 · 共 ${result.models.length} 个`);
-            } catch (error) {
-                if (!this.destroyed && revision === this.apiFormRevision && identity === this.currentModelListIdentity()) {
-                    this.setStatus('error', formatModelListFailure({ diagnostics: error.diagnostics, error: error.message }));
-                }
-            } finally {
-                state.pending = false;
-                if (button) button.disabled = false;
             }
-        })();
-        return state.promise;
+            this.setStatus(result.source === 'unavailable' ? 'warning' : 'success', result.source === 'unavailable'
+                ? formatModelListFailure(result) : `已从 SillyTavern 代理获取 · 共 ${result.models.length} 个`);
+        } catch (error) {
+            if (!this.destroyed && revision === this.apiFormRevision && identity === this.currentModelListIdentity()) {
+                this.setStatus('error', formatModelListFailure({ diagnostics: error.diagnostics, error: error.message }));
+            }
+        } finally {
+            if (button && !this.destroyed) button.disabled = Boolean(this.modelList.requests.get(this.currentModelListIdentity())?.pending);
+        }
     }
 
     bindSettings(root) {
@@ -1164,8 +693,8 @@ export class CacheMemoryUI {
             if (event.target.closest('[data-api-key]')) void this.saveInputApiKey(root);
         }, { signal: this.controller.signal });
         root.addEventListener('change', event => {
-            if (event.target.matches('[data-background-check]')) { this.updateBackgroundSelection(); return; }
-            if (event.target.matches('[data-background-character]')) {
+            if (event.target.closest('[data-background-check]')) { this.updateBackgroundSelection(); return; }
+            if (event.target.closest('[data-background-character]')) {
                 this.clearBackgroundPreview();
                 const chats = this.config?.querySelector('[data-background-chats]');
                 chats?.replaceChildren(this.element('p', '', '角色已切换，请重新读取聊天列表。'));
@@ -1228,7 +757,8 @@ export class CacheMemoryUI {
             if (key === 'apiBaseUrl') {
                 this.updateSettings({ model: this.apiClient.savedConnectionModel?.() ?? '' });
                 if (!previousApiBaseUrl.trim()) void this.saveInputApiKey(root);
-                this.scheduleModelList(root);
+                this.modelList.cancelScheduled();
+                this.showCachedModels();
             }
             if (key === 'model') this.persistConnectionModel(value);
             this.markSettingsDirty();
@@ -1243,7 +773,7 @@ export class CacheMemoryUI {
             if (event.target.closest('[data-api-key]')) {
                 this.apiFormRevision++;
                 clearTimeout(this.apiKeySaveTimer);
-                clearTimeout(this.modelListTimer);
+                this.modelList.cancelScheduled();
                 this.apiKeySaveTimer = setTimeout(() => { void this.saveInputApiKey(root); }, 700);
                 return;
             }
@@ -1307,7 +837,7 @@ export class CacheMemoryUI {
             }
             const tab = event.target.closest('[data-settings-tab]');
             if (tab) {
-                this.activateSettingsTab(tab.dataset.settingsTab);
+                if (tab.getAttribute('aria-selected') !== 'true') this.activateSettingsTab(tab.dataset.settingsTab);
                 return;
             }
             const backgroundAction = event.target.closest('[data-background-refresh], [data-background-all], [data-background-none], [data-background-start], [data-background-stop], [data-background-view], [data-background-preview-close], [data-background-preview-page]');
@@ -1352,10 +882,11 @@ export class CacheMemoryUI {
             if (event.target.closest('[data-clear-api-key]')) {
                 if (!await this.showPluginDialog({ title: '清除 API 密钥', message: '清除当前接口在本浏览器保存的密钥？', confirmLabel: '确认清除', danger: true })) return;
                 clearTimeout(this.apiKeySaveTimer);
-                clearTimeout(this.modelListTimer);
+                this.modelList.cancelScheduled();
                 this.apiFormRevision++;
                 root.querySelector('[data-api-key]').value = '';
                 this.apiClient.clearApiKey();
+                this.showCachedModels();
                 this.populateSettings();
                 notify('success', '当前接口的 API 密钥已清除');
                 return;
@@ -1391,7 +922,6 @@ export class CacheMemoryUI {
     }
 
     renderModelOptions(models) {
-        this.modelOptions = [...models];
         for (const list of this.doc.querySelectorAll('[data-model-list]')) {
             const placeholder = this.doc.createElement('option');
             placeholder.value = '';
@@ -1410,16 +940,18 @@ export class CacheMemoryUI {
         this.createConfig();
         this.lastFocusedElement = this.doc.activeElement;
         this.populateSettings();
-        this.renderModelOptions(this.modelOptions);
+        this.showCachedModels();
         this.config.hidden = false;
         this.stopConfigViewport?.();
         this.stopConfigViewport = bindDialogViewport(this.config, this.root, this.controller.signal);
         if (this.config.querySelector('[data-settings-tab="manager"]')?.getAttribute('aria-selected') === 'true') this.activateSettingsTab('manager');
-        this.resizeTextareas(this.config);
+        else {
+            this.resizeTextareas(this.config.querySelector('[data-settings-panel]:not([hidden])'));
+            this.renderGenerationLog();
+        }
         if (this.debugSnapshot) this.setCacheDebug(this.debugSnapshot);
         this.doc.body.classList.add('cache-memory-config-open');
         this.config.querySelector('[data-settings-close]')?.focus();
-        if (this.config.querySelector('[data-settings-tab="api"]')?.getAttribute('aria-selected') === 'true') this.scheduleModelList();
     }
 
     closeSettings() {
@@ -1428,7 +960,7 @@ export class CacheMemoryUI {
         this.flushSettingInput();
         void this.saveInputApiKey();
         if (this.settingsDirty) void this.saveSettingsNow().catch(() => {});
-        clearTimeout(this.modelListTimer);
+        this.modelList.cancelScheduled();
         this.stopConfigViewport?.();
         this.stopConfigViewport = null;
         this.resetConfigDrag?.();
@@ -1439,20 +971,26 @@ export class CacheMemoryUI {
 
     activateSettingsTab(name) {
         if (!this.config) return;
-        for (const tab of this.config.querySelectorAll('[data-settings-tab]')) {
+        for (const tab of this.tabs) {
             const active = tab.dataset.settingsTab === name;
+            if (tab.getAttribute('aria-selected') === String(active)) continue;
             tab.classList.toggle('is-active', active);
             tab.setAttribute('aria-selected', String(active));
         }
-        for (const panel of this.config.querySelectorAll('[data-settings-panel]')) {
-            panel.hidden = panel.dataset.settingsPanel !== name;
+        const selected = this.panels.find(panel => panel.dataset.settingsPanel === name);
+        for (const panel of this.panels) {
+            const hidden = panel !== selected;
+            if (panel.hidden !== hidden) panel.hidden = hidden;
         }
         const managerActive = name === 'manager';
         this.config.querySelector('.cache-memory-config-content')?.classList.toggle('is-manager-view', managerActive);
         this.config.querySelector('.cache-memory-config-panel')?.classList.toggle('is-manager-view', managerActive);
-        this.resizeTextareas(this.config);
         if (managerActive) this.renderManager();
-        if (name === 'api') this.scheduleModelList();
+        this.resizeTextareas(selected);
+        if (name === 'api') {
+            this.showCachedModels();
+            this.renderGenerationLog();
+        }
         if (name === 'tools') this.populateBackgroundCharacters();
     }
 
@@ -1460,7 +998,12 @@ export class CacheMemoryUI {
         const tasks = this.getBackgroundTasks?.(), select = this.config?.querySelector('[data-background-character]');
         if (!tasks || !select) return;
         const previous = select.value;
-        select.replaceChildren(...tasks.characters().map(row => {
+        const rows = tasks.characters();
+        if (rows.length === select.options.length && rows.every((row, i) => row.avatar === select.options[i].value && row.name === select.options[i].textContent)) {
+            this.renderBackgroundState(tasks.state);
+            return;
+        }
+        select.replaceChildren(...rows.map(row => {
             const option = this.element('option', '', row.name); option.value = row.avatar; return option;
         }));
         if ([...select.options].some(option => option.value === previous)) select.value = previous;
@@ -1606,8 +1149,8 @@ export class CacheMemoryUI {
     watchWandMenu() {
         this.syncWandEntry();
         if (this.wandObserver || !this.doc.body) return;
-        this.wandObserver = new this.root.MutationObserver(() => {
-            if (this.wandSyncQueued) return;
+        this.wandObserver = new this.root.MutationObserver(records => {
+            if (this.wandSyncQueued || records.every(record => this.config?.contains(record.target))) return;
             this.wandSyncQueued = true;
             this.wandFrame = this.root.requestAnimationFrame(() => {
                 this.wandFrame = null;
@@ -1668,9 +1211,9 @@ export class CacheMemoryUI {
         }
         if (state === 'error' || state === 'warning') this.notifyOutside(state, text,
             error?.recovery ? `recovery:${error.recovery}` : text);
-        for (const output of this.doc.querySelectorAll('[data-cache-status]')) {
-            output.dataset.state = state;
-            output.textContent = text;
+        for (const output of this.statusOutputs ?? this.doc.querySelectorAll('[data-cache-status]')) {
+            if (output.dataset.state !== state) output.dataset.state = state;
+            if (output.textContent !== text) output.textContent = text;
             output.removeAttribute('title');
             if (output.closest?.('.cache-memory-config-panel')) {
                 output.hidden = !text || state === 'success' && /^第.*层摘要已冻结$/.test(text);
@@ -2048,7 +1591,7 @@ export class CacheMemoryUI {
 
     openManager() {
         this.openSettings();
-        this.activateSettingsTab('manager');
+        if (this.manager.hidden) this.activateSettingsTab('manager');
     }
 
     queueManagerRender() {
@@ -2066,7 +1609,8 @@ export class CacheMemoryUI {
             this.managerFrame = null;
         }
         for (const section of this.manager.querySelectorAll('[data-manager-overview-only]')) section.hidden = this.managerView !== 'overview';
-        this.renderMemorySaveState();
+        const current = this.store.current();
+        this.renderMemorySaveState(current);
         for (const tab of this.manager.querySelectorAll('[data-manager-view]')) {
             const active = tab.dataset.managerView === this.managerView;
             tab.classList.toggle('is-active', active);
@@ -2076,40 +1620,44 @@ export class CacheMemoryUI {
         // Compare exact presentation inputs, not a mutable Store reference or a
         // lossy hash. Status/backup controls above remain live on every refresh.
         const timeline = captureTimeline(this.getChat());
-        const renderKey = JSON.stringify([
-            this.store.current(), this.getSettings(), timeline.signature,
+        const page = this.managerListPage(timeline, current);
+        // Re-evaluate filters and pagination on every update. An off-page save
+        // can leave the visible page (including live draft inputs) untouched.
+        const renderKey = page && !this.summaryAuditVisible ? JSON.stringify([
+            current.chatId, displayFloor(timeline.chat, 0), this.managerView, this.managerState, this.managerEditing, page,
+        ]) : JSON.stringify([
+            current, this.getSettings(), timeline.signature,
             chatFloorOffset(timeline.chat), chatInheritedThrough(timeline.chat),
             timeline.chat.map(message => [message.extra?.type, message.extra?.isSmallSys, Array.isArray(message.extra?.tool_invocations)]),
             timeline.entries.map(({ messageId, floor, messageIndex, relatedMessageIds, sourceMessageKey, isOpening }) =>
                 [messageId, floor, messageIndex, relatedMessageIds, sourceMessageKey, isOpening]),
             this.managerView, this.managerState, this.managerEditing,
-            Object.entries(this.managerExpanded).map(([key, values]) => [key, [...values]]),
             this.keepBatchMode, [...this.keepSelection],
             this.characterTableView,
             this.managerView === 'tables' ? [this.characterSourceReading, this.characterSourcePreview?.chatId,
                 this.characterSourcePreview?.parsed, this.characterSourcePreview?.rows,
                 (this.characterSourcePreview?.references ?? this.getCharacterReferences?.() ?? []).map(source => [source.id, referenceSignature(source)])] : null,
-            this.showSummaryHealthDetails, this.lastMergeReport, this.backfillDraft, this.backfill?.state, this.backfill?.active,
+            this.showSummaryHealthDetails, this.lastMergeReport, this.backfill?.active,
             this.missingCheckpointState, this.isMissingCheckpointBackfillActive(),
-            this.summarizer?.recovery, Boolean(this.summarizer?.automaticBackfill),
+            this.managerView === 'overview' && [this.summarizer?.recovery, Boolean(this.summarizer?.automaticBackfill)],
             this.importingMemory, this.restoringServerMemory, this.uploadingMemory, this.regeneratingLongId,
             this.summaryAuditVisible, this.summaryAuditFloor, this.summaryAuditSections, this.summaryAuditRun,
         ]);
         if (renderKey === this.managerRenderKey && content.firstChild === this.managerRenderedPage && content.firstChild) {
-            this.renderBackfillProgress();
+            this.renderBackfillProgress(timeline.entries, current.chatId);
             return;
         }
         content.replaceChildren();
-        if (this.managerView === 'overview') content.append(this.renderOverview());
-        else if (this.managerView === 'summaries') content.append(this.renderSummaryPage());
-        else if (this.managerView === 'checkpoints') content.append(this.renderCheckpointPage());
+        if (this.managerView === 'overview') content.append(this.renderOverview(timeline, current));
+        else if (this.managerView === 'summaries') content.append(this.renderSummaryPage(page));
+        else if (this.managerView === 'checkpoints') content.append(this.renderCheckpointPage(page));
         else if (this.managerView === 'long') content.append(this.renderLongMemoryPage());
         else if (this.managerView === 'facts') content.append(this.renderFactPage());
         else if (this.managerView === 'tables') content.append(this.renderCharacterTablesPage());
         else if (['threads', 'states'].includes(this.managerView)) content.append(this.renderTrackedPage(this.managerView === 'threads' ? 'thread' : 'state'));
         else content.append(this.renderKeepPage());
         this.renderSummaryAudit();
-        this.renderBackfillProgress();
+        this.renderBackfillProgress(timeline.entries, current.chatId);
         this.managerRenderKey = renderKey;
         this.managerRenderedPage = content.firstChild;
     }
@@ -2266,10 +1814,10 @@ export class CacheMemoryUI {
         }
     }
 
-    renderMemorySaveState() {
-        if (!this.manager) return;
-        const current = this.store.current();
-        const status = this.persistence?.getState?.(this.store?.current?.().chatId) ?? { state: 'unknown', detail: '' };
+    renderMemorySaveState(current) {
+        if (!this.manager || this.config?.hidden || this.manager.hidden) return;
+        current ??= this.store.current();
+        const status = this.persistence?.getState?.(current.chatId) ?? { state: 'unknown', detail: '' };
         const labels = {
             pending: '待保存', saving: '保存中', confirmed: '已确认保存', failed: '保存失败',
             unknown: '状态未知', conflict: '跨设备冲突',
@@ -2289,7 +1837,7 @@ export class CacheMemoryUI {
         const upload = this.manager.querySelector('[data-save-memory]');
         if (upload) upload.disabled = Boolean(this.uploadingMemory || this.restoringServerMemory || this.importingMemory);
         const backup = this.manager.querySelector('[data-upload-backup]');
-        if (backup) backup.hidden = !this.persistence?.uploadBackup?.(this.store.current().chatId);
+        if (backup) backup.hidden = !this.persistence?.uploadBackup?.(current.chatId);
         const pendingBackup = this.manager.querySelector('[data-pending-backup]');
         if (pendingBackup) pendingBackup.hidden = !this.persistence?.pending?.has(current.chatId);
         const conflictActions = this.manager.querySelector('[data-memory-conflict-actions]');
@@ -2299,7 +1847,7 @@ export class CacheMemoryUI {
         if (details && this.conflictDetailState !== diagnosticState) {
             this.conflictDetailState = diagnosticState;
             details.replaceChildren();
-            const bundle = this.persistence?.conflictBundle?.(this.store.current().chatId);
+            const bundle = this.persistence?.conflictBundle?.(current.chatId);
             if (bundle && status.state === 'conflict') {
                 const report = mergeMemoryStores(bundle.local, bundle.remote, bundle.chatId);
                 for (const row of bundle.recordConflicts ?? []) if (!report.conflicts.some(item => item.type === row.type && item.id === row.id)) report.conflicts.push(row);
@@ -2321,9 +1869,16 @@ export class CacheMemoryUI {
         if (text !== '') element.textContent = text;
         if (tag === 'textarea') {
             element.rows = 1;
-            element.addEventListener('input', () => resizeMemoryTextarea(element), { signal: this.controller.signal });
-            this.doc.defaultView?.requestAnimationFrame(() => {
-                if (!this.controller.signal.aborted) resizeMemoryTextarea(element);
+            // Settings already delegate input events. Chat and modal editors live outside that root.
+            element.addEventListener('input', () => {
+                if (!this.config?.contains(element)) resizeMemoryTextarea(element);
+            }, { signal: this.controller.signal });
+            this.pendingEditors ??= new Set();
+            this.pendingEditors.add(element);
+            this.editorFrame ??= this.doc.defaultView?.requestAnimationFrame(() => {
+                this.editorFrame = null;
+                if (!this.destroyed) resizeEditors(this.pendingEditors);
+                this.pendingEditors.clear();
             });
         }
         return element;
@@ -2333,12 +1888,11 @@ export class CacheMemoryUI {
         return memoryHealth(item).label;
     }
 
-    renderOverview() {
+    renderOverview(timeline = captureTimeline(this.getChat()), store = this.store.current()) {
         const root = this.element('div', 'cache-memory-manager-page');
-        const assistants = getSummaryEntries(this.getChat());
-        const store = this.store.current();
+        const assistants = timeline.entries;
         const settings = this.getSettings();
-        const overview = memoryOverviewStats(store, assistants, settings);
+        const overview = memoryOverviewStats(store, assistants, settings, { includeCollections: false });
         const openingToggle = this.element('label', 'cache-memory-toggle');
         const openingCopy = this.element('span');
         openingCopy.append(this.element('strong', '', '自动生成开场白摘要'));
@@ -2399,7 +1953,7 @@ export class CacheMemoryUI {
         const filling = this.isMissingCheckpointBackfillActive();
         const automatic = Boolean(this.summarizer?.automaticBackfill);
         const recovery = this.summarizer?.recovery;
-        const plan = this.summarizer?.getMissingMemoryPlan?.({ includeOpening: store.autoSummarizeOpening !== false });
+        const plan = this.summarizer?.getMissingMemoryPlan?.({ includeOpening: store.autoSummarizeOpening !== false, timeline });
         const gaps = [plan?.summaries?.length ?? Math.max(0, overview.summaries.expected - overview.summaries.generated),
             plan?.checkpoints?.length ?? Math.max(0, overview.checkpoints.expected - overview.checkpoints.actual),
             plan?.longMemories?.length ?? Math.max(0, overview.longMemories.expected - overview.longMemories.actual)];
@@ -2431,7 +1985,7 @@ export class CacheMemoryUI {
             quick.append(this.element('p', '', `${labels[state.status] ?? state.status} · ${state.phase ?? ''}${range ? ` 第 ${this.shownFloor(range.startFloor)}–${this.shownFloor(range.endFloor)} 层` : ''} · ${state.processed}/${state.total} · 已生成 ${state.created}${state.errors?.length ? `\n${state.errors.at(-1)}` : ''}`));
         }
         const tools = this.element('div', 'cache-memory-aggregate-tools');
-        tools.append(this.aggregationPanel(), this.longMemoryControls());
+        tools.append(this.aggregationPanel(timeline), this.longMemoryControls(timeline));
         root.append(openingToggle, grid);
         if (pending.length || busy) root.append(repair);
         root.append(this.backfillPanel(), quick);
@@ -2440,9 +1994,9 @@ export class CacheMemoryUI {
         return root;
     }
 
-    longMemoryControls() {
+    longMemoryControls(timeline) {
         const section = this.element('section', 'cache-memory-maintenance cache-memory-long-controls');
-        const plan = this.summarizer.getMissingMemoryPlan?.({ onlyLong: true });
+        const plan = this.summarizer.getMissingMemoryPlan?.({ onlyLong: true, timeline });
         const ready = plan?.longMemories ?? [], blocked = plan?.blockedLongMemories ?? [];
         section.append(this.element('h4', '', '长期总结'));
         const message = ready.length ? `可补齐第 ${compactRanges(ready.map(row => [row.startFloor, row.endFloor]))} 层的长期总结。`
@@ -2898,9 +2452,9 @@ export class CacheMemoryUI {
         return section;
     }
 
-    aggregationPanel() {
+    aggregationPanel(timeline) {
         const section = this.element('section', 'cache-memory-maintenance cache-memory-aggregation');
-        const latest = getAssistantMessages(this.getChat()).at(-1)?.floor ?? 0;
+        const latest = timeline.entries.at(-1)?.floor ?? 0;
         const range = this.summarizer.getNextCheckpointRange();
         const failed = this.store.current().checkpoints.find(item => item.status === 'failed' && item.startFloor === range.startFloor && item.endFloor === range.endFloor);
         section.append(this.element('h4', '', '阶段总结'));
@@ -2908,7 +2462,7 @@ export class CacheMemoryUI {
         section.append(this.element('p', 'cache-memory-maintenance-status', range.endFloor <= latest
             ? `${coverage} · 下一段第 ${this.shownFloor(range.startFloor)}–${this.shownFloor(range.endFloor)} 层${failed ? '（上次失败）' : ''}`
             : `${coverage} · 下一个生成点为第 ${this.shownFloor(range.endFloor)} 层`));
-        const plan = this.summarizer.getMissingCheckpointPlan();
+        const plan = this.summarizer.getMissingCheckpointPlan(timeline);
         const filling = this.isMissingCheckpointBackfillActive();
         const actions = this.element('div', 'cache-memory-actions cache-memory-aggregate-controls');
         actions.innerHTML = `<label>起始楼层<input type="number" min="1" max="${Math.max(1, latest)}" value="${range.startFloor}" data-aggregate-start></label><button type="button" class="menu_button" data-aggregate-continue ${range.endFloor > latest || filling || this.backfill?.active ? 'disabled' : ''}>继续生成</button><button type="button" class="menu_button" data-fill-missing-checkpoints title="扫描并补齐当前聊天中缺失的阶段总结。" ${!plan.candidates.length || filling || this.backfill?.active ? 'disabled' : ''}>补齐缺失阶段总结</button><button type="button" class="menu_button" data-cancel-missing-checkpoints ${filling ? '' : 'hidden'}>安全停止</button>`;
@@ -2966,7 +2520,7 @@ export class CacheMemoryUI {
         this.renderManager();
         try {
             const result = await this.summarizer.enqueueForCurrentChat(() => this.summarizer.updateCheckpoints({ ids: plan.map(row => row.id), signal: controller.signal,
-                onProgress: progress => { if (runId !== this.missingCheckpointRunId) return; this.missingCheckpointState = { ...progress, status: controller.signal.aborted ? 'cancelling' : 'running' }; this.showTaskProgress(this.missingCheckpointState); this.renderManager(); } }));
+                onProgress: progress => { if (runId !== this.missingCheckpointRunId) return; this.missingCheckpointState = { ...progress, status: controller.signal.aborted ? 'cancelling' : 'running' }; this.showTaskProgress(this.missingCheckpointState); this.queueManagerRender(); } }));
             if (runId === this.missingCheckpointRunId) this.missingCheckpointState = { ...result, status: result.failed ? 'failed' : 'completed' };
         } catch (error) {
             if (runId === this.missingCheckpointRunId) this.missingCheckpointState = { ...this.missingCheckpointState, status: ['REQUEST_ABORTED', 'CHAT_CHANGED'].includes(error.code) ? 'cancelled' : 'failed', errors: [...this.missingCheckpointState.errors, error.message] };
@@ -2993,7 +2547,7 @@ export class CacheMemoryUI {
                 onProgress: progress => {
                     if (runId !== this.missingCheckpointRunId) return;
                     this.missingCheckpointState = { ...progress, kind: 'all', status: controller.signal.aborted ? 'cancelling' : 'running' };
-                    this.showTaskProgress(this.missingCheckpointState); this.renderManager();
+                    this.showTaskProgress(this.missingCheckpointState); this.queueManagerRender();
                 } });
             if (runId === this.missingCheckpointRunId) {
                 this.missingCheckpointState = { ...result, kind: 'all', status: result.failed ? 'failed' : 'completed' };
@@ -3041,7 +2595,7 @@ export class CacheMemoryUI {
                 onProgress: progress => {
                     if (runId !== this.missingCheckpointRunId) return;
                     if (this.missingCheckpointState.status !== 'cancelling') this.missingCheckpointState = { ...progress, status: 'running' };
-                    this.showTaskProgress(this.missingCheckpointState); this.renderManager();
+                    this.showTaskProgress(this.missingCheckpointState); this.queueManagerRender();
                 },
             }));
             if (runId !== this.missingCheckpointRunId) return;
@@ -3063,15 +2617,15 @@ export class CacheMemoryUI {
         }
     }
 
-    renderSummaryPage() {
-        const root = this.element('div', 'cache-memory-manager-page');
-        const controls = this.element('div', 'cache-memory-list-controls');
-        controls.innerHTML = '<select data-summary-status aria-label="摘要状态"><option value="all">全部</option><option value="success">成功</option><option value="failed">失败</option><option value="missing">缺失</option></select><input type="search" data-summary-query placeholder="搜索楼层或标题"><button type="button" class="menu_button" data-fold-page="collapse">全部折叠</button><button type="button" class="menu_button" data-fold-page="expand">全部展开</button>';
-        controls.querySelector('[data-summary-status]').value = this.managerState.summaryStatus;
-        controls.querySelector('[data-summary-query]').value = this.managerState.summaryQuery;
-        root.append(controls);
-        const store = this.store.current();
-        const chat = this.getChat(), entries = getSummaryEntries(chat);
+    managerListPage(timeline, store) {
+        if (this.managerView === 'checkpoints') {
+            const items = [...store.checkpoints].sort((a, b) => b.startFloor - a.startFloor);
+            const page = this.paginate(items, this.managerState.checkpointPage, 15);
+            this.managerState.checkpointPage = page.page;
+            return page;
+        }
+        if (this.managerView !== 'summaries') return null;
+        const { chat, entries } = timeline;
         const { byFloor, keys } = indexSummaries(store);
         let items = entries.map(entry => {
             const record = summaryForEntry(store, entry, byFloor);
@@ -3092,22 +2646,35 @@ export class CacheMemoryUI {
         if (query) items = items.filter(({ entry, record }) => `${this.shownFloor(entry.floor)} ${record?.title ?? ''} ${record?.storyTime ?? ''} ${record?.location ?? ''} ${this.statusLabel(record)}`.toLowerCase().includes(query));
         const page = this.paginate(items, this.managerState.summaryPage, 20);
         this.managerState.summaryPage = page.page;
+        page.limit = memoryGenerationSettings(this.getSettings(), store.summaryMode).summaryMaxLength;
+        // A card only needs the entry's identity and label. Do not retain or
+        // serialize complete chat messages and Swipe alternatives here.
+        for (const item of page.items) {
+            const { floor, messageId, isOpening, fingerprint } = item.entry;
+            item.entry = { floor, messageId, isOpening, fingerprint };
+        }
+        return page;
+    }
+
+    renderSummaryPage(page) {
+        const root = this.element('div', 'cache-memory-manager-page');
+        const controls = this.element('div', 'cache-memory-list-controls');
+        controls.innerHTML = '<select data-summary-status aria-label="摘要状态"><option value="all">全部</option><option value="success">成功</option><option value="failed">失败</option><option value="missing">缺失</option></select><input type="search" data-summary-query placeholder="搜索楼层或标题"><button type="button" class="menu_button" data-fold-page="collapse">全部折叠</button><button type="button" class="menu_button" data-fold-page="expand">全部展开</button>';
+        controls.querySelector('[data-summary-status]').value = this.managerState.summaryStatus;
+        controls.querySelector('[data-summary-query]').value = this.managerState.summaryQuery;
+        root.append(controls);
         const list = this.element('div', 'cache-memory-card-list');
-        const limit = memoryGenerationSettings(this.getSettings(), store.summaryMode).summaryMaxLength;
-        for (const item of page.items) list.append(this.summaryCard(item, limit));
+        for (const item of page.items) list.append(this.summaryCard(item, page.limit));
         if (!page.items.length) list.append(this.element('p', 'cache-memory-empty', '暂无记忆'));
         root.append(list, this.pagination('summaryPage', page));
         return root;
     }
 
-    renderCheckpointPage() {
+    renderCheckpointPage(page) {
         const root = this.element('div', 'cache-memory-manager-page');
         const controls = this.element('div', 'cache-memory-list-controls');
         controls.innerHTML = '<button type="button" class="menu_button" data-fold-page="collapse">全部折叠</button><button type="button" class="menu_button" data-fold-page="expand">全部展开</button>';
         root.append(controls);
-        const items = [...this.store.current().checkpoints].sort((a, b) => b.startFloor - a.startFloor);
-        const page = this.paginate(items, this.managerState.checkpointPage, 15);
-        this.managerState.checkpointPage = page.page;
         const list = this.element('div', 'cache-memory-card-list');
         for (const item of page.items) list.append(this.checkpointCard(item));
         if (!page.items.length) list.append(this.element('p', 'cache-memory-empty', '暂无记忆'));
@@ -3253,19 +2820,30 @@ export class CacheMemoryUI {
         const summary = this.element('summary', 'cache-memory-card-summary');
         summary.append(this.element('span', 'cache-memory-card-arrow', '▶'), this.element('strong', 'cache-memory-card-title', title), this.element('span', 'cache-memory-card-status', status));
         card.append(summary);
-        const materialize = () => {
-            card.querySelector('.cache-memory-card-body')?.remove();
-            if (!card.open) return;
-            const body = this.element('div', 'cache-memory-card-body');
-            renderBody(body);
-            card.append(body);
-        };
-        card.addEventListener('toggle', () => {
-            if (card.open) this.managerExpanded[group].add(key); else this.managerExpanded[group].delete(key);
-            materialize();
-        }, { signal: this.controller.signal });
-        materialize();
+        this.cardRenderers.set(card, renderBody);
+        if (card.open) this.ensureCardBody(card);
         return card;
+    }
+
+    ensureCardBody(card) {
+        if (card.childElementCount > 1) return;
+        const body = this.element('div', 'cache-memory-card-body');
+        this.cardRenderers.get(card)(body);
+        card.append(body);
+        if (card.isConnected) this.updateActionLocks(body);
+    }
+
+    syncCardExpansion(card) {
+        const { cardGroup, cardKey, memoryType, memoryId } = card.dataset;
+        const expanded = this.managerExpanded[cardGroup];
+        if (card.open) {
+            expanded.add(cardKey);
+            this.ensureCardBody(card);
+        } else {
+            expanded.delete(cardKey);
+            // Keep unsaved input alive while its editor is folded.
+            if (!this.isEditing(memoryType, memoryId)) card.querySelector('.cache-memory-card-body')?.remove();
+        }
     }
 
     isEditing(type, id) {
@@ -3499,12 +3077,11 @@ export class CacheMemoryUI {
         this.setStatus(done ? failed ? 'error' : 'success' : 'busy', `${label}${state.phase ? ` · ${state.phase}` : ''} · ${state.processed ?? 0}/${state.total ?? 0}\n生成 ${generated} · 跳过 ${state.skipped ?? 0} · 失败 ${state.failed ?? 0}${state.errors?.length ? `\n${state.errors.at(-1)}` : state.error ? `\n${state.error}` : ''}`);
     }
 
-    renderBackfillProgress() {
-        if (!this.manager || !this.backfill || this.destroyed) return;
-        for (const button of this.manager.querySelectorAll('[data-manager-action], [data-fill-missing], [data-continue-checkpoint], [data-import-merge], [data-fill-missing-checkpoints], [data-aggregate-continue]')) {
+    updateActionLocks(scope, chatId) {
+        const busy = this.backfill?.active || this.isMissingCheckpointBackfillActive();
+        for (const button of scope.querySelectorAll('[data-manager-action], [data-fill-missing], [data-continue-checkpoint], [data-import-merge], [data-fill-missing-checkpoints], [data-aggregate-continue]')) {
             const messageId = button.closest('[data-memory-type="summary"]')?.dataset.messageId;
-            const blocked = this.backfill.active || this.isMissingCheckpointBackfillActive()
-                || Boolean(messageId && this.summarizer.isSummarizing(messageId));
+            const blocked = busy || Boolean(messageId && this.summarizer.isSummarizing(messageId, chatId));
             if (blocked && !button.disabled) {
                 button.disabled = true;
                 button.dataset.batchLocked = '';
@@ -3513,11 +3090,16 @@ export class CacheMemoryUI {
                 button.disabled = false;
             }
         }
+    }
+
+    renderBackfillProgress(assistants, chatId) {
+        if (!this.manager || !this.backfill || this.destroyed) return;
+        this.updateActionLocks(this.manager, chatId);
         const panel = this.manager.querySelector('.cache-memory-backfill');
         if (!panel) return;
-        const assistants = getSummaryEntries(this.getChat());
+        assistants ??= getSummaryEntries(this.getChat());
         const latest = assistants.at(-1)?.floor ?? 0;
-        const chatId = this.store.current().chatId;
+        chatId ??= this.store.current().chatId;
         if (this.backfill.active && this.backfill.chatId !== chatId) this.backfill.cancel({ discard: true });
         const s = this.backfill.state;
         panel.querySelector('[data-backfill-range]').textContent = assistants.length
@@ -3771,6 +3353,7 @@ export class CacheMemoryUI {
                 this.managerState.checkpointPage = Math.floor(Math.max(0, items.findIndex(item => item.id === id)) / 15) + 1;
                 if (id) this.managerExpanded.checkpoints.add(id);
             } else if (id) this.managerExpanded.facts.add(`long:${id}`);
+            this.managerRenderKey = null;
             this.renderManager();
             this.root.requestAnimationFrame(() => [...this.manager.querySelectorAll('[data-memory-id]')].find(card => card.dataset.memoryId === id)?.scrollIntoView({ block: 'start' }));
             return;
@@ -4005,11 +3588,12 @@ export class CacheMemoryUI {
         }
         const fold = event.target.closest('[data-fold-page]');
         if (fold) {
+            const open = fold.dataset.foldPage === 'expand';
             for (const card of this.manager.querySelectorAll('[data-card-key][data-card-group]')) {
-                const set = this.managerExpanded[card.dataset.cardGroup];
-                if (fold.dataset.foldPage === 'expand') set.add(card.dataset.cardKey); else set.delete(card.dataset.cardKey);
+                if (card.open === open) continue;
+                card.open = open;
+                this.syncCardExpansion(card);
             }
-            this.renderManager();
             return;
         }
         if (event.target.closest('[data-reparse-summaries]')) {
@@ -4066,9 +3650,10 @@ export class CacheMemoryUI {
         if (batchButton) {
             const action = batchButton.dataset.backfillAction;
             if (['pause', 'resume', 'cancel'].includes(action)) return this.backfill[action]();
-            const latest = getSummaryEntries(this.getChat()).at(-1);
-            if (!latest || this.backfill.active || this.isMissingCheckpointBackfillActive()) return;
+            if (this.backfill.active || this.isMissingCheckpointBackfillActive()) return;
             if (action === 'latest') {
+                const latest = getSummaryEntries(this.getChat()).at(-1);
+                if (!latest) return;
                 const record = this.store.getSummaryForEntry(latest);
                 if (record && record.status !== 'failed' && !await this.showPluginDialog({ title: '重新生成最新摘要', message: '重新生成当前最新层摘要？', confirmLabel: '确认重新生成' })) return;
                 batchButton.disabled = true;
@@ -4390,11 +3975,13 @@ export class CacheMemoryUI {
         clearTimeout(this.settingsSaveTimer);
         clearTimeout(this.settingInputTimer);
         clearTimeout(this.apiKeySaveTimer);
-        clearTimeout(this.modelListTimer);
+        this.modelList.cancelScheduled();
         this.backfill?.cancel({ discard: true });
         this.cancelMissingCheckpointBackfill({ discard: true });
         this.controller.abort();
         if (this.wandFrame != null) this.root.cancelAnimationFrame(this.wandFrame);
+        if (this.editorFrame != null) this.doc.defaultView?.cancelAnimationFrame(this.editorFrame);
+        this.pendingEditors?.clear();
         this.style?.remove();
         if (this.root[OWNER_KEY] === this) delete this.root[OWNER_KEY];
         this.chatObserver?.disconnect();
@@ -4411,6 +3998,8 @@ export class CacheMemoryUI {
         this.doc.body.classList.remove('cache-memory-config-open');
         this.config = null;
         this.manager = null;
+        this.logDetails = null;
+        this.tabs = this.panels = this.statusOutputs = null;
         this.managerRenderKey = null;
         this.managerRenderedPage = null;
     }

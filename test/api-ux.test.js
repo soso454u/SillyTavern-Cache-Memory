@@ -22,6 +22,7 @@ function fixture(t, { legacy = false } = {}) {
     ui.doc = { activeElement: keyInput };
     ui.populateSettings = () => { modelInput.value = settings.model; };
     ui.renderMessageMemories = () => {};
+    ui.modelOptions = [];
     ui.renderModelOptions = models => { ui.modelOptions = [...models]; };
     ui.setStatus = (state, message) => status.push({ state, message });
     ui.bindSettings(root);
@@ -30,7 +31,7 @@ function fixture(t, { legacy = false } = {}) {
         fetch: async (url, options) => { requests.push({ url, body: JSON.parse(options.body) }); return new Response(url.endsWith('/status') ? '{"data":[{"id":"listed-a"}]}' : '{"choices":[{"message":{"content":"OK"}}]}'); } };
     Object.defineProperty(globalThis, 'parent', { configurable: true, value: proxy });
     t.after(() => {
-        clearTimeout(ui.apiKeySaveTimer); clearTimeout(ui.modelListTimer);
+        clearTimeout(ui.apiKeySaveTimer); ui.modelList.cancelScheduled();
         if (original) Object.defineProperty(globalThis, 'parent', original); else delete globalThis.parent;
     });
     t.mock.method(console, 'info', (...args) => logs.push(args));
@@ -97,10 +98,11 @@ test('key typing is debounced, blank input keeps the key, and automatic listing 
     assert.equal(f.client.hasApiKey(), true);
     assert.equal(f.keyInput.value, 'synthetic-key-new'); // Do not truncate typing after a pause.
     t.mock.timers.tick(400);
-    await f.ui.modelListRequests.get(f.client.modelListIdentity()).promise;
+    await f.ui.modelList.requests.get(f.client.modelListIdentity()).promise;
     assert.deepEqual(f.ui.modelOptions, ['listed-a']);
     assert.equal(f.settings.model, 'model-a');
-    f.ui.scheduleModelList(f.root); f.ui.scheduleModelList(f.root);
+    await f.ui.saveInputApiKey(f.root);
+    f.ui.showCachedModels(); f.ui.showCachedModels();
     t.mock.timers.tick(5000);
     assert.equal(f.requests.length, 1);
     assert.equal(f.requests[0].url, '/api/backends/chat-completions/status');
@@ -123,7 +125,7 @@ test('failed model refresh preserves the prior list and manual model without an 
     assert.equal(f.modelInput.value, 'model-a');
     assert.equal(f.button.disabled, false);
     assert.doesNotMatch(JSON.stringify({ logs: f.logs, status: f.status }), /synthetic-key-a/);
-    assert.ok(f.ui.modelListRequests.has(f.client.modelListIdentity()));
+    assert.ok(f.ui.modelList.requests.has(f.client.modelListIdentity()));
 });
 
 test('late model results cannot replace another connection or a model typed during the request', async t => {
@@ -271,4 +273,25 @@ test('automatic settings changes flush pending input without resetting the next 
     assert.equal(f.ui.pendingSettingInput, null);
     clearTimeout(f.ui.settingsSaveTimer);
     clearTimeout(f.ui.settingInputTimer);
+});
+
+test('opening an existing connection, saving the same key and switching addresses never request models', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const f = fixture(t, { legacy: true });
+    f.ui.showCachedModels();
+    f.keyInput.value = 'synthetic-key-a';
+    await f.ui.saveInputApiKey(f.root);
+    f.keyInput.value = '';
+    for (const value of ['https://b.example/v1', 'https://a.example/v1']) {
+        const field = { dataset: { setting: 'apiBaseUrl' }, value, closest: selector => selector === '[data-setting]' ? field : null };
+        f.handlers.change({ target: field });
+        f.ui.showCachedModels();
+    }
+    t.mock.timers.tick(5000);
+    assert.equal(f.requests.length, 0);
+    f.keyInput.value = 'new-synthetic-key';
+    await f.ui.saveInputApiKey(f.root);
+    await f.ui.refreshModelList(f.root, true);
+    t.mock.timers.tick(5000);
+    assert.equal(f.requests.length, 1);
 });
