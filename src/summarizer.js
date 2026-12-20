@@ -1,24 +1,34 @@
-import { selectedTableRecords, parseCharacterAppearances } from './character-tables.js?v=1.27.68';
-import { structuredReferenceRows, referenceCandidates, appearingCharacterReferences, formatCharacterReferences, parseReferenceChanges, CHARACTER_REFERENCE_RULES, referenceSignature } from './character-sources.js?v=1.27.68';
-import { isOutputTruncated } from './api-client.js?v=1.27.68';
-import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.68';
-import { isRejectedSummary } from './response-quality.js?v=1.27.68';
-import { memoryGenerationSettings } from './defaults.js?v=1.27.68';
-import { generationPrompt } from './generation-prompts.js?v=1.27.68';
-import { chatInheritedThrough, getAssistantMessages, replacePromptVariables } from './utils.js?v=1.27.68';
-import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.68';
-import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.68';
-import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.68';
-import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata, storyTimeRangeLabel } from './story-metadata.js?v=1.27.68';
-import { summaryVersion, aggregateVersion, indexSummaries } from './memory-store.js?v=1.27.68';
-import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, isContinuityChange, isPriorityContinuityFact, stateId } from './active-state.js?v=1.27.68';
-import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.68';
-import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.68';
-import { getOpeningSource, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.68';
+import { selectedTableRecords, parseCharacterAppearances } from './character-tables.js?v=1.27.69';
+import { structuredReferenceRows, referenceCandidates, newCharacterReferences, formatCharacterReferences, parseReferenceChanges, CHARACTER_REFERENCE_RULES, referenceKey } from './character-sources.js?v=1.27.69';
+import { isOutputTruncated } from './api-client.js?v=1.27.69';
+import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.69';
+import { isRejectedSummary } from './response-quality.js?v=1.27.69';
+import { memoryGenerationSettings } from './defaults.js?v=1.27.69';
+import { generationPrompt } from './generation-prompts.js?v=1.27.69';
+import { chatInheritedThrough, getAssistantMessages, replacePromptVariables } from './utils.js?v=1.27.69';
+import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.69';
+import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.69';
+import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.69';
+import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata, storyTimeRangeLabel } from './story-metadata.js?v=1.27.69';
+import { summaryVersion, aggregateVersion, indexSummaries } from './memory-store.js?v=1.27.69';
+import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, projectedStateVersion, isContinuityChange, isPriorityContinuityFact, stateId } from './active-state.js?v=1.27.69';
+import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.69';
+import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.69';
+import { getOpeningSource, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.69';
+import { checkpointsInRange, needsSummary, nextUncoveredFloor, planCheckpointUpdates, planMissingCheckpoints, planMissingMemories } from './memory-plans.js?v=1.27.69';
 
 function findSummaryEntry(chat, messageId, messageIndex) {
     const entry = getSummaryEntryAt(chat, messageIndex);
     return entry?.messageId === messageId ? entry : getSummaryEntries(chat).find(item => item.messageId === messageId);
+}
+
+function summarySourcesChanged(summaries, versions) {
+    return Object.entries(versions).some(([id, version]) => !isUsableMemory(summaries[id]) || summaryVersion(summaries[id]) !== version);
+}
+
+function rangeVersion(items, startFloor, endFloor) {
+    return JSON.stringify(items.filter(item => item.startFloor === startFloor && item.endFloor === endFloor)
+        .map(item => [item.id, aggregateVersion(item)]));
 }
 
 function pad(value) {
@@ -58,7 +68,7 @@ function aggregateChanges(content, summaries, checkpoints, known, settings, exis
     return rows.size ? [...rows.values()] : undefined;
 }
 
-function priorNormalContext(store, settings, floor) {
+function priorNormalContext(store, floor) {
     // Bounded, read-only generation background; never new event/evidence input.
     const recent = Object.values(store.summaries).filter(item => isUsableMemory(item) && item.floor < floor)
         .sort((a, b) => a.floor - b.floor).slice(-3)
@@ -184,11 +194,9 @@ export class MemorySummarizer {
         const chatId = this.store.current().chatId, revision = this.contextRevision;
         const current = this.injectionRecovery;
         if (current?.chatId === chatId && current.revision === revision) return current.promise;
+        let timeline = captureTimeline(this.getChat());
         const controller = new AbortController();
         const cancel = () => controller.abort();
-        if (signal?.aborted) cancel();
-        signal?.addEventListener('abort', cancel, { once: true });
-        let timeline = captureTimeline(this.getChat());
         const expectedSources = timeline.signature;
         const assertActive = () => {
             if (chatId !== this.store.current().chatId || revision !== this.contextRevision) throw chatChangedError('注入前补全');
@@ -201,6 +209,8 @@ export class MemorySummarizer {
             const plan = this.getMissingMemoryPlan({ includeOpening, timeline });
             return plan.summaries.length + plan.checkpoints.length + plan.longMemories.length;
         };
+        if (signal?.aborted) cancel();
+        else signal?.addEventListener('abort', cancel, { once: true });
         const recovery = { chatId, revision, controller };
         recovery.promise = Promise.resolve().then(async () => {
             assertActive();
@@ -224,14 +234,14 @@ export class MemorySummarizer {
                 return { skipped: true, busy: true, remaining: pending };
             }
             if (this.getPersistenceState().state === 'conflict') throw Object.assign(new Error('记忆存在跨设备冲突，未自动补全'), { code: 'SAVE_UNCONFIRMED' });
-            if (!remaining()) return { skipped: true, remaining: 0 };
+            const missing = remaining();
+            if (!missing) return { skipped: true, remaining: 0 };
             if (latestSettings.autoSummarize && this.recovery?.retryAt > Date.now()) {
-                return { skipped: true, busy: true, remaining: remaining() };
+                return { skipped: true, busy: true, remaining: missing };
             }
             if (this.aggregateDeferrals) {
-                const pending = remaining();
                 this.onStatus('warning', '已有记忆补全任务正在进行，本次沿用可用记忆。');
-                return { skipped: true, busy: true, remaining: pending };
+                return { skipped: true, busy: true, remaining: missing };
             }
             this.onStatus('busy', '正在注入前自动补全缺失记忆…');
             const result = await this.fillMissingMemories({ signal: controller.signal, includeOpening,
@@ -292,12 +302,12 @@ export class MemorySummarizer {
         try { this.onGeneration({ type, chatId, label }); } catch { /* Logging is observational. */ }
     }
 
-    generationStore() {
-        return this.store.effectiveStore(this.getChat());
+    generationStore(chat = this.getChat(), entries) {
+        return this.store.effectiveStore(chat, entries);
     }
 
     assertUnambiguousPrevious(startFloor, includeCheckpoints = true) {
-        const store = this.generationStore(), ranges = new Map();
+        const store = this.store.current(), ranges = new Map();
         for (const [type, rows] of [['Checkpoint', includeCheckpoints ? store.checkpoints : []], ['Long Memory', store.longMemories]]) for (const item of rows) {
             if (!isUsableMemory(item) || !(item.endFloor < startFloor)) continue;
             const key = `${type}:${item.startFloor}:${item.endFloor}`;
@@ -451,10 +461,10 @@ export class MemorySummarizer {
             return this.automaticBackfill;
         }
         if (this.aggregateDeferrals || this.recovery?.paused) return null;
+        const includeOpening = this.store.current().autoSummarizeOpening !== false;
         const controller = this.backfillController = new AbortController();
         const cancel = () => controller.abort();
         signal?.addEventListener('abort', cancel, { once: true });
-        const includeOpening = this.store.current().autoSummarizeOpening !== false;
         const task = Promise.resolve().then(async () => {
             if (controller.signal.aborted) return null;
             const plan = this.getMissingMemoryPlan({ includeOpening });
@@ -501,16 +511,14 @@ export class MemorySummarizer {
 
     waitForAutomaticBackfill() { return this.automaticBackfill ?? Promise.resolve(null); }
 
-    summarySourceVersion(throughFloor) {
+    summarySourceVersion(throughFloor, chat = this.getChat(), entries = getAssistantMessages(chat)) {
         // Earlier context can affect this range. Newer turns cannot invalidate it.
-        const chat = this.getChat();
-        return JSON.stringify(getAssistantMessages(chat).filter(item => item.floor <= throughFloor)
+        return JSON.stringify(entries.filter(item => !item.isOpening && item.floor <= throughFloor)
             .map(item => [item.floor, item.messageId, item.fingerprint, summaryUserSource(chat, item).fingerprint]));
     }
 
     summaryNeedsUpdate(entry, record = this.store.getSummaryForEntry(entry), chat = null) {
-        return !isUsableMemory(record) || Object.hasOwn(record, 'userSourceFingerprint')
-            && record.userSourceFingerprint !== summaryUserSource(chat ?? this.getChat(), entry).fingerprint;
+        return needsSummary(entry, record, chat, this.getChat);
     }
 
     async summarizeEntry(entry, options = {}) {
@@ -535,15 +543,18 @@ export class MemorySummarizer {
         const assertContext = () => {
             if (this.store.current().chatId !== chatId || revision !== this.contextRevision) throw chatChangedError('摘要');
             if (signal?.aborted) throw Object.assign(new Error('请求已取消'), { code: 'REQUEST_ABORTED' });
-            const current = findSummaryEntry(this.getChat(), entry.messageId, messageIndex);
+            const chat = this.getChat();
+            const current = findSummaryEntry(chat, entry.messageId, messageIndex);
             if (!current || current.fingerprint !== entry.fingerprint || current.floor !== entry.floor
-                || summaryUserSource(this.getChat(), current).fingerprint !== userSource.fingerprint) {
+                || summaryUserSource(chat, current).fingerprint !== userSource.fingerprint) {
                 throw Object.assign(new Error('请求期间原文已编辑、删除或切换备选回复，请重试本层'), { code: 'SOURCE_CHANGED' });
             }
             if (targetVersions() !== expectedTargets) throw Object.assign(new Error('另一窗口或设备已更新本层记忆，未覆盖较新摘要'), { code: 'SOURCE_CHANGED' });
-            if (stateInput !== undefined && trackedContext(generationTrackedRows(projectActiveState(this.generationStore(), entry.floor - 1, { forMemory: true }), settings)) !== stateInput)
+            if (stateInput === undefined && profileInput === undefined) return;
+            const context = this.generationStore(chat);
+            if (stateInput !== undefined && trackedContext(generationTrackedRows(projectActiveState(context, entry.floor - 1, { forMemory: true }), settings)) !== stateInput)
                 throw Object.assign(new Error('请求期间既有状态已变化，请重新生成本层'), { code: 'SOURCE_CHANGED', priorStateChanged: true });
-            if (profileInput !== undefined && JSON.stringify(projectActiveState(this.generationStore(),entry.floor-1)) !== profileInput)
+            if (profileInput !== undefined && JSON.stringify(projectActiveState(context, entry.floor - 1)) !== profileInput)
                 throw Object.assign(new Error('请求期间人物资料已变化，请重新生成本层'), { code: 'SOURCE_CHANGED' });
         };
         this.onStatus('busy', `正在总结第 ${displayFloor(this.getChat(), entry.floor)} 层`, undefined, messageIndex);
@@ -574,25 +585,24 @@ export class MemorySummarizer {
             const generationStore = this.generationStore();
             const known = trackChanges ? projectActiveState(generationStore, entry.floor - 1, { forMemory: true }) : [];
             stateInput = trackChanges ? trackedContext(generationTrackedRows(known, settings)) : undefined;
-            const profiles=projectActiveState(generationStore,entry.floor-1);
-            const canReadProfiles=trackChanges&&settings.activeStateEnabled&&settings.characterTables?.characters!==false
-                && ['advanced','ensemble'].includes(generationStore.summaryMode)
-                && entry.messageId===getAssistantMessages(this.getChat()).at(-1)?.messageId;
-            const consulted=new Set(Object.values(generationStore.summaries).filter(row=>row.floor<entry.floor&&!isRejectedSummary(row)).flatMap(row=>row.characterReferenceSources??[]));
-            const referenceKey=source=>`${referenceSignature(source)}:${source.names.join('|')}`;
-            const references=canReadProfiles?appearingCharacterReferences(this.getCharacterReferences(),summarySource.text)
-                .filter(source=>!source.names.length||!consulted.has(referenceKey(source))):[];
-            if(references.length)profileInput=JSON.stringify(profiles);
-            if(references.length)systemPrompt+=CHARACTER_REFERENCE_RULES+'\n设定字段只用于人物表，禁止抄入 Event、State、KEEP 或其他剧情摘要段落。';
+            const canReadProfiles = trackChanges && settings.activeStateEnabled && settings.characterTables?.characters !== false
+                && ['advanced', 'ensemble'].includes(generationStore.summaryMode)
+                && entry.messageId === getAssistantMessages(this.getChat()).at(-1)?.messageId;
+            const references = canReadProfiles
+                ? newCharacterReferences(this.getCharacterReferences(), summarySource.text, generationStore.summaries, entry.floor) : [];
+            const profiles = references.length ? projectActiveState(generationStore, entry.floor - 1) : [];
+            if (references.length) {
+                profileInput = JSON.stringify(profiles);
+                systemPrompt += CHARACTER_REFERENCE_RULES + '\n设定字段只用于人物表，禁止抄入 Event、State、KEEP 或其他剧情摘要段落。';
+            }
             const request = {
                 systemPrompt,
                 userContent: summarySourceWithMetadata(summarySource.text, sourceMetadata)
                     + formatSummaryUserSource(userSource)
                     + (timeJump ? '\n\n[TIME_JUMP]\n先核对本轮明确给出的年龄、语言能力、居住及照护变化，再总结当前场景。' : '')
-                    + priorNormalContext(generationStore, settings, entry.floor)
+                    + priorNormalContext(generationStore, entry.floor)
                     + (stateInput ?? '')
-                    + formatCharacterReferences(references)
-                    + (references.length ? '\n\n[EXISTING_CHARACTER_PROFILES]\n'+JSON.stringify(profiles.filter(row=>references.some(source=>!source.names.length||source.names.includes(row.entity))).slice(0,96).map(({entity,key,value})=>({entity,key,value}))) : ''),
+                    + formatCharacterReferences(references, profiles),
                 maxTokens: settings.summaryMaxTokens,
                 signal,
             };
@@ -643,12 +653,12 @@ export class MemorySummarizer {
                 const appearances=parseCharacterAppearances(parsed.changes,summarySource.text).map(row=>({...row,id:stateId(row)}));
                 if(appearances.length)record.stateChanges=[...(record.stateChanges??[]),...appearances];
             }
-            if(references.length){
-                const fromReferences=referenceCandidates(parseReferenceChanges(parsed.changes,references,profiles,{story:summarySource.text}),profiles)
-                    .filter(row=>!row.sourceConflict).map(row=>({...row,displayOnly:true}));
-                const storyIds=new Set((record.stateChanges??[]).map(row=>row.id));
-                record.stateChanges=[...(record.stateChanges??[]),...fromReferences.filter(row=>!storyIds.has(row.id))];
-                record.characterReferenceSources=references.filter(source=>fromReferences.some(row=>row.referenceId===source.id)).map(referenceKey);
+            if (references.length) {
+                const fromReferences = referenceCandidates(parseReferenceChanges(parsed.changes, references, profiles, { story: summarySource.text }), profiles)
+                    .filter(row => !row.sourceConflict).map(row => ({ ...row, displayOnly: true }));
+                const storyIds = new Set((record.stateChanges ?? []).map(row => row.id));
+                record.stateChanges = [...(record.stateChanges ?? []), ...fromReferences.filter(row => !storyIds.has(row.id))];
+                record.characterReferenceSources = references.filter(source => fromReferences.some(row => row.referenceId === source.id)).map(referenceKey);
             }
             // A manual story rewrite of the same source must not erase table
             // data when tables are disabled, unselected, or unchanged. A changed
@@ -760,51 +770,14 @@ export class MemorySummarizer {
         return { startFloor, endFloor: startFloor + settings.checkpointInterval - 1 };
     }
 
-    getMissingMemoryPlan({ onlyLong = false, includeOpening = true, timeline = null } = {}) {
-        const settings = this.getSettings(), store = this.store.current();
-        const chat = timeline?.chat ?? this.getChat(), assistants = timeline?.entries ?? getSummaryEntries(chat);
-        const latest = Math.max(assistants.at(-1)?.floor ?? 0, chatInheritedThrough(chat));
-        const latestFloor = onlyLong ? Math.max(latest, ...store.checkpoints.filter(isUsableMemory).map(row => row.endFloor)) : latest;
-        const checkpointInterval = Math.max(1, Number(settings.checkpointInterval) || 5);
-        const longSpan = Math.ceil(Math.max(checkpointInterval, Number(settings.longMemoryInterval) || 50) / checkpointInterval) * checkpointInterval;
-        const missingRanges = (items, interval) => {
-            const ranges = [];
-            const present = new Set(items.filter(item => Number.isInteger(item.startFloor) && Number.isInteger(item.endFloor) && isUsableMemory(item))
-                .map(item => `${item.startFloor}:${item.endFloor}`));
-            for (let startFloor = 1; startFloor + interval - 1 <= latestFloor; startFloor += interval) {
-                const endFloor = startFloor + interval - 1;
-                // A saved frozen aggregate is present even if a later Summary
-                // replacement marked its sources. Updating it is a separate,
-                // explicit action, not "generate missing".
-                if (!present.has(`${startFloor}:${endFloor}`)) ranges.push({ startFloor, endFloor });
-            }
-            return ranges;
-        };
-        const longMemories = missingRanges(store.longMemories, longSpan);
-        if (onlyLong) {
-            // Long-only means exactly that: existing CPs are sufficient even
-            // when old floor Summaries are not loaded. Never backfill them here.
-            const blockedLongMemories = [], ready = [];
-            for (const range of longMemories) {
-                const sources = store.checkpoints.filter(item => isUsableMemory(item)
-                    && item.startFloor >= range.startFloor && item.endFloor <= range.endFloor).sort((a, b) => a.startFloor - b.startFloor);
-                let next = range.startFloor;
-                for (const source of sources) { if (source.startFloor !== next) break; next = source.endFloor + 1; }
-                if (next !== range.endFloor + 1) blockedLongMemories.push({ ...range, missingFrom: next });
-                else ready.push(range);
-            }
-            return { latestFloor, summaries: [], checkpoints: [], longMemories: ready, blockedLongMemories };
-        }
-        const { byFloor } = indexSummaries(store);
-        return { latestFloor, summaries: assistants.filter(entry => (includeOpening || !entry.isOpening)
-            && this.summaryNeedsUpdate(entry, this.store.getSummaryForEntry(entry, store, byFloor), chat)),
-            checkpoints: missingRanges(store.checkpoints, checkpointInterval), longMemories };
+    getMissingMemoryPlan(options = {}) {
+        return planMissingMemories(this.store.current(), this.getSettings(), options.timeline?.chat ?? this.getChat(), options);
     }
 
     async fillMissingMemories({ signal, onProgress = () => {}, onlyLong = false, includeOpening = true, background = false } = {}) {
         const chatId = this.store.current().chatId, revision = this.contextRevision;
-        this.store.syncMessages(this.getChat());
-        const plan = this.getMissingMemoryPlan({ onlyLong, includeOpening });
+        const chat = this.getChat();
+        const plan = this.getMissingMemoryPlan({ onlyLong, includeOpening, timeline: { chat, entries: this.store.syncMessages(chat) } });
         const result = { total: plan.summaries.length + plan.checkpoints.length + plan.longMemories.length,
             processed: 0, created: 0, skipped: 0, failed: 0, errors: [], currentRange: null, phase: 'Summary' };
         const rangeLabel = (range, compact = false) => {
@@ -836,19 +809,13 @@ export class MemorySummarizer {
                         onProgress({ ...result });
                         // Missing dependencies are left pending; unrelated ranges can proceed.
                         if (phase === 'Checkpoint') {
-                            const pendingFloors = new Set(getAssistantMessages(this.getChat()).filter(item => item.floor >= entry.startFloor && item.floor <= entry.endFloor
-                                && this.summaryNeedsUpdate(item)).map(item => item.floor));
-                            const available = this.store.currentSummaries(this.getChat()).filter(item => isUsableMemory(item)
-                                && item.floor >= entry.startFloor && item.floor <= entry.endFloor && !pendingFloors.has(item.floor));
+                            const available = this.checkpointSummaries(entry.startFloor, entry.endFloor);
                             if (available.length !== entry.endFloor - entry.startFloor + 1) {
                                 result.skipped++; result.processed++; onProgress({ ...result }); continue;
                             }
                         } else if (phase === 'Long Memory') {
-                            const sources = this.store.current().checkpoints.filter(item => isUsableMemory(item)
-                                && item.startFloor >= entry.startFloor && item.endFloor <= entry.endFloor).sort((a, b) => a.startFloor - b.startFloor);
-                            let next = entry.startFloor;
-                            for (const source of sources) { if (source.startFloor !== next) break; next = source.endFloor + 1; }
-                            if (next !== entry.endFloor + 1) {
+                            const sources = checkpointsInRange(this.store.current().checkpoints, entry);
+                            if (nextUncoveredFloor(sources, entry.startFloor) !== entry.endFloor + 1) {
                                 result.skipped++; result.processed++; onProgress({ ...result }); continue;
                             }
                         }
@@ -867,7 +834,7 @@ export class MemorySummarizer {
                                 record = await this.enqueueForCurrentChat(() => {
                                     assertActive();
                                     if (phase === 'Checkpoint') return this.generateCheckpoint(entry.startFloor, entry.endFloor, { overwrite: Boolean(existing), signal });
-                                    const sources = this.store.current().checkpoints.filter(item => item.startFloor >= entry.startFloor && item.endFloor <= entry.endFloor && isUsableMemory(item)).sort((a, b) => a.startFloor - b.startFloor);
+                                    const sources = checkpointsInRange(this.store.current().checkpoints, entry);
                                     if (sources[0]?.startFloor !== entry.startFloor || sources.at(-1)?.endFloor !== entry.endFloor) throw new Error('Long Memory 的阶段记忆尚未补齐');
                                     return this.generateLongMemory(sources, { overwrite: Boolean(existing), signal });
                                 });
@@ -906,36 +873,7 @@ export class MemorySummarizer {
 
     getMissingCheckpointPlan(timeline) {
         const interval = Math.max(1, Number(this.getSettings().checkpointInterval) || 5);
-        const chat = timeline?.chat ?? this.getChat(), entries = timeline?.entries ?? getSummaryEntries(chat);
-        const latestFloor = Math.max(entries.at(-1)?.floor ?? 0, chatInheritedThrough(chat));
-        const checkpoints = new Map();
-        for (const item of this.store.current().checkpoints) {
-            if (item.endFloor === item.startFloor + interval - 1 && !checkpoints.has(item.startFloor)) checkpoints.set(item.startFloor, item);
-        }
-        let byFloor, summaries;
-        const candidates = [];
-        const blocked = [];
-        const existing = [];
-        for (let startFloor = 1; startFloor + interval - 1 <= latestFloor; startFloor += interval) {
-            const endFloor = startFloor + interval - 1;
-            const range = { startFloor, endFloor };
-            const checkpoint = checkpoints.get(startFloor);
-            if (checkpoint && hasAggregateContent(checkpoint)) {
-                existing.push({ ...range, checkpointId: checkpoint.id });
-                continue;
-            }
-            byFloor ??= new Map(entries.map(entry => [entry.floor, entry]));
-            summaries ??= new Map(this.store.currentSummaries(chat, entries).map(record => [record.floor, record]));
-            const missingFloors = [];
-            for (let floor = startFloor; floor <= endFloor; floor += 1) {
-                const entry = byFloor.get(floor);
-                const summary = summaries.get(floor);
-                if (!summary || (entry && this.summaryNeedsUpdate(entry, summary, chat))) missingFloors.push(floor);
-            }
-            if (missingFloors.length) blocked.push({ ...range, missingFloors });
-            else candidates.push(range);
-        }
-        return { interval, latestFloor, candidates, blocked, existing };
+        return planMissingCheckpoints(this.store, interval, timeline?.chat ?? this.getChat(), timeline?.entries);
     }
 
     async fillMissingCheckpoints({ signal, onProgress = () => {} } = {}) {
@@ -986,13 +924,7 @@ export class MemorySummarizer {
     }
 
     getCheckpointUpdatePlan(ids = null) {
-        const store = this.store.current();
-        const selected = new Set(ids ?? store.checkpoints.filter(item => !isUsableMemory(item) || item.factCorrection).map(item => item.id));
-        return store.checkpoints.filter(item => selected.has(item.id)).sort((a, b) => a.startFloor - b.startFloor).map(item => ({
-            id: item.id, startFloor: item.startFloor, endFloor: item.endFloor,
-            missingFloors: Array.from({ length: item.endFloor - item.startFloor + 1 }, (_, i) => item.startFloor + i)
-                .filter(floor => !this.store.currentSummaries(this.getChat()).some(summary => summary.floor === floor)),
-        }));
+        return planCheckpointUpdates(this.store, ids, this.getChat);
     }
 
     async updateCheckpoints({ ids = null, signal, onProgress = () => {} } = {}) {
@@ -1064,64 +996,71 @@ export class MemorySummarizer {
         });
     }
 
+    checkpointSummaries(startFloor, endFloor, chat = this.getChat(), entries = getSummaryEntries(chat)) {
+        const store = this.store.current(), { byFloor } = indexSummaries(store);
+        const pending = new Set(entries.filter(entry => !entry.isOpening && entry.floor >= startFloor && entry.floor <= endFloor
+            && needsSummary(entry, this.store.getSummaryForEntry(entry, store, byFloor), chat)).map(entry => entry.floor));
+        return this.store.currentSummaries(chat, entries, byFloor)
+            .filter(item => item.floor >= startFloor && item.floor <= endFloor && !pending.has(item.floor));
+    }
+
     async generateCheckpoint(startFloor, endFloor, { overwrite = false, allowMissing = false, signal } = {}) {
         const settings = this.getSettings();
-        const chatId = this.store.current().chatId;
+        const sourceStore = this.store.current(), chatId = sourceStore.chatId;
         const revision = this.contextRevision;
-        const opening = startFloor === 1 ? getOpeningSource(this.getChat()) : null;
-        const sourceChat = this.getChat(), sourceStore = this.store.current();
-        const pendingUserFloors = new Set(getAssistantMessages(sourceChat).filter(entry => entry.floor >= startFloor && entry.floor <= endFloor
-            && this.summaryNeedsUpdate(entry, this.store.getSummaryForEntry(entry, sourceStore), sourceChat)).map(entry => entry.floor));
-        const summaries = this.store.currentSummaries(this.getChat())
-            .filter(item => item.floor >= startFloor && item.floor <= endFloor && isUsableMemory(item) && !pendingUserFloors.has(item.floor))
-            .sort((a, b) => a.floor - b.floor);
-        const missing = [];
-        for (let floor = startFloor; floor <= endFloor; floor += 1) {
-            if (!summaries.some(item => item.floor === floor)) missing.push(floor);
+        const sourceChat = this.getChat(), entries = getSummaryEntries(sourceChat);
+        const opening = startFloor === 1 ? getOpeningSource(sourceChat) : null;
+        const summaries = this.checkpointSummaries(startFloor, endFloor, sourceChat, entries).sort((a, b) => a.floor - b.floor);
+        const available = new Set(summaries.map(item => item.floor)), missing = [];
+        for (let floor = startFloor; floor <= endFloor; floor++) {
+            if (!available.has(floor)) missing.push(floor);
         }
         if (missing.length && !allowMissing) {
             this.onStatus('warning', `第 ${startFloor}-${endFloor} 层存在 ${missing.length} 条缺失摘要`);
             return null;
         }
         if (!summaries.length) throw new Error('该范围没有可用于 Checkpoint 的小总结');
-        const checkpoints = this.store.current().checkpoints;
+        const checkpoints = sourceStore.checkpoints;
         const existing = checkpoints.find(item => item.startFloor === startFloor && item.endFloor === endFloor);
         if (existing && isUsableMemory(existing) && !overwrite) return existing;
         this.assertUnambiguousPrevious(startFloor);
-        const id = checkpoints.find(item => item.startFloor === startFloor && item.endFloor === endFloor)?.id
-            ?? nextSequenceId('checkpoint', checkpoints);
+        const id = existing?.id ?? nextSequenceId('checkpoint', checkpoints);
         const openingText = opening ? `[第0层 · 开场白原始事实]\n${extractSummarySource(opening.message.mes, settings).text}\n\n` : '';
         const newSummaries = openingText + summaries.map(item => `[第${item.floor}层]\n${summaryText(item, { includeTransitionEvidence: true })}`).join('\n\n');
         // Previous context helps interpret this five-floor stage; it is background,
         // not an instruction to repeat the entire earlier story in the new CP.
-        const incremental = true;
-        const state = previousState(this.generationStore(), startFloor);
-        const checkpointVersions = state.id ? { [state.id]: aggregateVersion([...checkpoints, ...this.store.current().longMemories].find(cp => cp.id === state.id)) } : {};
-        const keeps = collectKeepItems(this.generationStore(), endFloor);
-        const keepVersion = JSON.stringify(this.store.current().keepRegistry);
-        const longFacts = () => formatLongFacts(projectLongFacts(this.generationStore(), startFloor - 1, { includeTracked: 'existing' }));
-        const priorLongFacts = longFacts();
+        const context = this.generationStore(sourceChat, entries);
+        const state = previousState(context, startFloor);
+        const checkpointVersions = state.id ? { [state.id]: aggregateVersion([...checkpoints, ...sourceStore.longMemories].find(cp => cp.id === state.id)) } : {};
+        const keeps = collectKeepItems(context, endFloor);
+        const keepVersion = JSON.stringify(sourceStore.keepRegistry);
+        const longFacts = store => formatLongFacts(projectLongFacts(store, startFloor - 1, { includeTracked: 'existing' }));
+        const priorLongFacts = longFacts(context);
         const storyMetadata = storyMetadataRange(opening ? [{ floor: 0, ...extractStoryMetadata(opening.message.mes) }, ...summaries] : summaries);
-        const trackedStateVersion = settings.activeStateEnabled || settings.continuityEnabled ? activeStateVersion(this.generationStore(), endFloor) : null;
+        const trackChanges = settings.activeStateEnabled || settings.continuityEnabled;
+        const known = trackChanges ? projectActiveState(context, endFloor, { forMemory: true }) : [];
+        const trackedStateVersion = trackChanges ? projectedStateVersion(known) : null;
         const sourceVersions = Object.fromEntries(summaries.map(item => [item.messageId, summaryVersion(item)]));
-        const chatVersion = this.summarySourceVersion(endFloor);
-        const targetVersions = () => JSON.stringify(this.store.current().checkpoints.filter(item => item.startFloor === startFloor && item.endFloor === endFloor).map(item => [item.id, aggregateVersion(item)]));
-        const expectedTargets = targetVersions();
+        const chatVersion = this.summarySourceVersion(endFloor, sourceChat, entries);
+        const expectedTargets = rangeVersion(sourceStore.checkpoints, startFloor, endFloor);
         const assertSources = () => {
-            if (this.store.current().chatId !== chatId || revision !== this.contextRevision) throw chatChangedError('Checkpoint');
+            const current = this.store.current();
+            if (current.chatId !== chatId || revision !== this.contextRevision) throw chatChangedError('Checkpoint');
             if (signal?.aborted) throw Object.assign(new Error('请求已取消'), { code: 'REQUEST_ABORTED' });
-            if (opening && getOpeningSource(this.getChat())?.fingerprint !== opening.fingerprint) throw Object.assign(new Error('聚合期间开场白已变化，未提交过期阶段结果'), { code: 'SOURCE_CHANGED' });
-            if (targetVersions() !== expectedTargets) throw Object.assign(new Error('阶段记忆已被其他窗口更新，未覆盖较新记录'), { code: 'SOURCE_CHANGED' });
-            if (longFacts() !== priorLongFacts) throw Object.assign(new Error('先前长期事实已变化，未提交过期阶段结果'), { code: 'SOURCE_CHANGED' });
-            if (JSON.stringify(this.store.current().keepRegistry) !== keepVersion) throw Object.assign(new Error('KEEP 已变化，未提交过期阶段结果'), { code: 'SOURCE_CHANGED' });
-            if (trackedStateVersion && trackedStateVersion !== activeStateVersion(this.generationStore(), endFloor)) throw Object.assign(new Error('聚合期间角色状态已变化，请重新校验'), { code: 'SOURCE_CHANGED' });
-            if (Object.entries(checkpointVersions).some(([id, version]) => aggregateVersion([...this.store.current().checkpoints, ...this.store.current().longMemories].find(cp => cp.id === id)) !== version)
-                || chatVersion !== this.summarySourceVersion(endFloor)
-                || Object.entries(sourceVersions).some(([id, version]) => !isUsableMemory(this.store.getSummary(id)) || summaryVersion(this.store.getSummary(id)) !== version)) {
+            const chat = this.getChat();
+            if (opening && getOpeningSource(chat)?.fingerprint !== opening.fingerprint) throw Object.assign(new Error('聚合期间开场白已变化，未提交过期阶段结果'), { code: 'SOURCE_CHANGED' });
+            if (rangeVersion(current.checkpoints, startFloor, endFloor) !== expectedTargets) throw Object.assign(new Error('阶段记忆已被其他窗口更新，未覆盖较新记录'), { code: 'SOURCE_CHANGED' });
+            const latestEntries = getSummaryEntries(chat);
+            const latest = this.generationStore(chat, latestEntries);
+            if (longFacts(latest) !== priorLongFacts) throw Object.assign(new Error('先前长期事实已变化，未提交过期阶段结果'), { code: 'SOURCE_CHANGED' });
+            if (JSON.stringify(current.keepRegistry) !== keepVersion) throw Object.assign(new Error('KEEP 已变化，未提交过期阶段结果'), { code: 'SOURCE_CHANGED' });
+            if (trackedStateVersion && trackedStateVersion !== activeStateVersion(latest, endFloor)) throw Object.assign(new Error('聚合期间角色状态已变化，请重新校验'), { code: 'SOURCE_CHANGED' });
+            if (Object.entries(checkpointVersions).some(([id, version]) => aggregateVersion([...current.checkpoints, ...current.longMemories].find(cp => cp.id === id)) !== version)
+                || chatVersion !== this.summarySourceVersion(endFloor, chat, latestEntries)
+                || summarySourcesChanged(current.summaries, sourceVersions)) {
                 throw Object.assign(new Error('聚合期间来源已改变，未提交过期 Checkpoint'), { code: 'SOURCE_CHANGED' });
             }
         };
-        const known = trackedStateVersion ? projectActiveState(this.generationStore(), endFloor, { forMemory: true }) : [];
         const continuity = trackedContext(generationTrackedRows(known, settings));
         const activeKeep = formatKeepItems(keeps);
         const userContent = `[PREVIOUS_CONTEXT]\n${state.content}`
@@ -1149,13 +1088,11 @@ export class MemorySummarizer {
                 ...storyMetadata,
                 sourceVersions, checkpointVersions, ...(trackedStateVersion ? { trackedStateVersion } : {}),
                 ...(opening ? { openingContentFingerprint: opening.contentFingerprint } : {}),
-                content: incremental ? stripStructuredSections(cleaned, ['KEEP', 'RESOLVED_KEEP', 'SUPERSEDED_KEEP',
-                    ...(settings.activeStateEnabled || settings.continuityEnabled ? ['STATE_RESOLUTIONS'] : [])]) : cleaned,
+                content: stripStructuredSections(cleaned, ['KEEP', 'RESOLVED_KEEP', 'SUPERSEDED_KEEP',
+                    ...(trackChanges ? ['STATE_RESOLUTIONS'] : [])]),
                 ...(stateChanges ? { stateChanges } : {}),
-                ...(incremental ? {
-                    memoryKind: 'state', previousCheckpointId: state.id,
-                    summaryIds: summaries.map(item => item.messageId),
-                } : {}),
+                memoryKind: 'state', previousCheckpointId: state.id,
+                summaryIds: summaries.map(item => item.messageId),
                 createdAt: new Date().toISOString(),
                 frozen: true,
                 manualEdited: false,
@@ -1163,7 +1100,7 @@ export class MemorySummarizer {
                 missingFloors: missing,
             };
             await this.commitMemory(() => {
-                if (incremental) this.store.applyKeepItems(resolveKeepItems(keeps, cleaned, newSummaries, summaries), { persist: false });
+                this.store.applyKeepItems(resolveKeepItems(keeps, cleaned, newSummaries, summaries), { persist: false });
                 record.content = deduplicateCheckpoint(record.content);
                 return this.store.addCheckpoint(record, { overwrite: overwrite || Boolean(existing && (!isUsableMemory(existing))) });
             }, assertSources);
@@ -1197,7 +1134,6 @@ export class MemorySummarizer {
         const store = this.store.current();
         const committed = store.longMemories.filter(isUsableMemory);
         const usedThrough = committed.length ? Math.max(...committed.map(item => item.endFloor)) : 0;
-        const currentSources = new Set(this.generationStore().checkpoints.map(item => item.id));
         const available = store.checkpoints
             .filter(item => item.startFloor > usedThrough && isUsableMemory(item))
             .sort((a, b) => a.startFloor - b.startFloor);
@@ -1210,10 +1146,8 @@ export class MemorySummarizer {
             coveredFloors += checkpoint.endFloor - checkpoint.startFloor + 1;
             expectedStart = checkpoint.endFloor + 1;
             if (coveredFloors >= settings.longMemoryInterval) {
-                // Historical swipe repairs never trigger a paid rebuild or a
-                // repeated failure on every new floor. Later complete groups
-                // can still be committed from their valid current sources.
-                if (group.every(item => currentSources.has(item.id))) await this.generateLongMemory(group, { overwrite: false, signal });
+                // generateLongMemory rechecks the current CPs before each request.
+                await this.generateLongMemory(group, { overwrite: false, signal });
                 group = [];
                 coveredFloors = 0;
             }
@@ -1222,37 +1156,37 @@ export class MemorySummarizer {
 
     async generateLongMemory(checkpoints, { overwrite = false, signal } = {}) {
         const settings = this.getSettings();
-        const chatId = this.store.current().chatId;
+        const sourceStore = this.store.current(), chatId = sourceStore.chatId;
         const revision = this.contextRevision;
         if (!Array.isArray(checkpoints) || !checkpoints.length) throw new Error('没有可用于长期记忆的 Checkpoint');
-        const currentSourceIds = new Set(this.generationStore().checkpoints.map(item => item.id));
+        const sourceChat = this.getChat(), entries = getSummaryEntries(sourceChat);
+        const currentSourceIds = new Set(sourceStore.checkpoints.map(item => item.id));
         if (checkpoints.some(item => !isUsableMemory(item) || !currentSourceIds.has(item.id))) throw new Error('来源 Checkpoint 尚无可用内容，不能用于长期整理');
         const sorted = [...checkpoints].sort((a, b) => a.startFloor - b.startFloor);
         const openingContentFingerprint = sorted.find(item => item.openingContentFingerprint)?.openingContentFingerprint;
         if (sorted.some((item, i) => i && item.startFloor !== sorted[i - 1].endFloor + 1)) throw new Error('来源 Checkpoint 区间存在缺口，不能作为完整 Long Memory 输入');
         const startFloor = sorted[0].startFloor;
         const endFloor = sorted.at(-1).endFloor;
-        const longMemories = this.store.current().longMemories;
+        const longMemories = sourceStore.longMemories;
         const existing = longMemories.find(item => item.startFloor === startFloor && item.endFloor === endFloor);
         if (existing && isUsableMemory(existing) && !overwrite) return existing;
         this.assertUnambiguousPrevious(startFloor, false);
-        const id = longMemories.find(item => item.startFloor === startFloor && item.endFloor === endFloor)?.id
-            ?? nextSequenceId('long', longMemories);
+        const id = existing?.id ?? nextSequenceId('long', longMemories);
         const systemPrompt = replacePromptVariables(generationPrompt(settings, 'longMemory'), {
             startFloor,
             endFloor,
             maxLength: settings.longMemoryMaxLength,
         }) + (openingContentFingerprint ? '\n首段阶段记忆已包含第0层开场事实。本次长期剧情必须继续压缩并继承这些必要初始事实，与后续事件合并，不新增独立常驻开场块。' : '');
         const incremental = settings.summaryMode === 'ensemble' || settings.memoryStrategy !== 'legacy';
-        const priorFacts = () => projectLongFacts(this.generationStore(), startFloor - 1, { includeTracked: 'existing' });
-        const projection = priorFacts();
+        const context = this.generationStore(sourceChat, entries);
+        const priorFacts = store => projectLongFacts(store, startFloor - 1, { includeTracked: 'existing' });
+        const projection = priorFacts(context);
         const priorLongFacts = formatLongFacts(projection);
-        const sourceChat = this.getChat();
-        const entries = new Map(getAssistantMessages(sourceChat).map(entry => [entry.floor, entry]));
-        const sourceSummaries = this.store.currentSummaries(sourceChat)
+        const byFloor = new Map(entries.filter(entry => !entry.isOpening).map(entry => [entry.floor, entry]));
+        const sourceSummaries = this.store.currentSummaries(sourceChat, entries)
             .filter(item => {
                 if (!isUsableMemory(item) || item.floor < startFloor || item.floor > endFloor) return false;
-                const entry = entries.get(item.floor);
+                const entry = byFloor.get(item.floor);
                 return !entry || !this.summaryNeedsUpdate(entry, item, sourceChat);
             })
             .sort((a, b) => a.floor - b.floor);
@@ -1263,25 +1197,28 @@ export class MemorySummarizer {
         storyMetadata.storyStartTime ||= existing?.storyStartTime || '';
         storyMetadata.storyEndTime ||= existing?.storyEndTime || '';
         const sourceVersions = Object.fromEntries(sourceSummaries.map(item => [item.messageId, summaryVersion(item)]));
-        const trackedStateVersion = settings.activeStateEnabled || settings.continuityEnabled ? activeStateVersion(this.generationStore(), endFloor) : null;
+        const trackChanges = settings.activeStateEnabled || settings.continuityEnabled;
+        const known = trackChanges ? projectActiveState(context, endFloor, { forMemory: true }) : [];
+        const trackedStateVersion = trackChanges ? projectedStateVersion(known) : null;
         const checkpointVersions = sorted.map(item => JSON.stringify(item));
-        const chatVersion = this.summarySourceVersion(endFloor);
-        const targetVersions = () => JSON.stringify(this.store.current().longMemories.filter(item => item.startFloor === startFloor && item.endFloor === endFloor).map(item => [item.id, aggregateVersion(item)]));
-        const expectedTargets = targetVersions();
+        const chatVersion = this.summarySourceVersion(endFloor, sourceChat, entries);
+        const expectedTargets = rangeVersion(sourceStore.longMemories, startFloor, endFloor);
         const assertSources = () => {
-            if (targetVersions() !== expectedTargets) throw Object.assign(new Error('长期记忆已被其他窗口更新，未覆盖较新记录'), { code: 'SOURCE_CHANGED' });
-            if (this.store.current().chatId !== chatId || revision !== this.contextRevision) throw chatChangedError('Long Memory');
+            const current = this.store.current();
+            if (rangeVersion(current.longMemories, startFloor, endFloor) !== expectedTargets) throw Object.assign(new Error('长期记忆已被其他窗口更新，未覆盖较新记录'), { code: 'SOURCE_CHANGED' });
+            if (current.chatId !== chatId || revision !== this.contextRevision) throw chatChangedError('Long Memory');
             if (signal?.aborted) throw Object.assign(new Error('请求已取消'), { code: 'REQUEST_ABORTED' });
-            if (formatLongFacts(priorFacts()) !== priorLongFacts) throw Object.assign(new Error('先前长期事实已变化，未提交过期长期结果'), { code: 'SOURCE_CHANGED' });
-            if (trackedStateVersion && trackedStateVersion !== activeStateVersion(this.generationStore(), endFloor)) throw Object.assign(new Error('整理期间角色状态已变化，请重新校验'), { code: 'SOURCE_CHANGED' });
-            if (chatVersion !== this.summarySourceVersion(endFloor)
-                || Object.entries(sourceVersions).some(([id, version]) => !isUsableMemory(this.store.getSummary(id)) || summaryVersion(this.store.getSummary(id)) !== version)
-                || sorted.some((item, index) => { const current = this.store.current().checkpoints.find(cp => cp.id === item.id); return !isUsableMemory(current) || JSON.stringify(current) !== checkpointVersions[index]; })) {
+            const chat = this.getChat(), latestEntries = getSummaryEntries(chat);
+            const latest = this.generationStore(chat, latestEntries);
+            if (formatLongFacts(priorFacts(latest)) !== priorLongFacts) throw Object.assign(new Error('先前长期事实已变化，未提交过期长期结果'), { code: 'SOURCE_CHANGED' });
+            if (trackedStateVersion && trackedStateVersion !== activeStateVersion(latest, endFloor)) throw Object.assign(new Error('整理期间角色状态已变化，请重新校验'), { code: 'SOURCE_CHANGED' });
+            if (chatVersion !== this.summarySourceVersion(endFloor, chat, latestEntries)
+                || summarySourcesChanged(current.summaries, sourceVersions)
+                || sorted.some((item, index) => { const cp = current.checkpoints.find(row => row.id === item.id); return !isUsableMemory(cp) || JSON.stringify(cp) !== checkpointVersions[index]; })) {
                 throw Object.assign(new Error('聚合期间来源已改变，未提交过期 Long Memory'), { code: 'SOURCE_CHANGED' });
             }
         };
         const checkpointText = sorted.map(item => `[${item.id.toUpperCase()} | 第${stageStartLabel(item)}-${item.endFloor}层]\n${storyTimeRangeLabel(item.storyStartTime, item.storyEndTime) ? '来源剧情区间：' + storyTimeRangeLabel(item.storyStartTime, item.storyEndTime) + '\n' : ''}${checkpointEvidenceText(item)}`).join('\n\n');
-        const known = trackedStateVersion ? projectActiveState(this.generationStore(), endFloor, { forMemory: true }) : [];
         const continuity = trackedContext(generationTrackedRows(known, settings));
         const userContent = `[EXISTING_LONG_FACTS]\n${priorLongFacts}${continuity}\n\n[CHECKPOINT_STATE]\n${checkpointText}`
             + (newSummaries ? `\n\n[NEW_SUMMARIES]\n${newSummaries}` : '');
@@ -1304,7 +1241,7 @@ export class MemorySummarizer {
                 ...(openingContentFingerprint ? { openingContentFingerprint } : {}),
                 sourceVersions, ...(trackedStateVersion ? { trackedStateVersion } : {}),
                 checkpointVersions: Object.fromEntries(sorted.map(cp => [cp.id, aggregateVersion(cp)])),
-                content: settings.activeStateEnabled || settings.continuityEnabled ? stripStructuredSections(cleaned, ['STATE_RESOLUTIONS']) : cleaned,
+                content: trackChanges ? stripStructuredSections(cleaned, ['STATE_RESOLUTIONS']) : cleaned,
                 ...(stateChanges ? { stateChanges } : {}),
                 ...(incremental ? { memoryKind: 'facts' } : {}),
                 createdAt: new Date().toISOString(),

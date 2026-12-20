@@ -1,7 +1,7 @@
-import { INJECTION_MODES } from './defaults.js?v=1.27.68';
-import { isTrackedActive } from './active-state.js?v=1.27.68';
-import { collectKeepItems, isUsableMemory, projectLongFacts } from './continuity.js?v=1.27.68';
-import { currentSummaryHealth, indexSummaries, memoryHealth, summaryForEntry } from './memory-store.js?v=1.27.68';
+import { INJECTION_MODES } from './defaults.js?v=1.27.69';
+import { isTrackedActive } from './active-state.js?v=1.27.69';
+import { collectKeepItems, isUsableMemory, projectLongFacts } from './continuity.js?v=1.27.69';
+import { currentSummaryHealth, indexSummaries, memoryHealth, summaryForEntry } from './memory-store.js?v=1.27.69';
 
 export function estimateTokenCount(value) {
     let tokens = 0;

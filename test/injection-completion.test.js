@@ -130,3 +130,12 @@ test('conflicts and active manual backfills do not start competing model request
     const result = await f.summarizer.completeBeforeInjection();
     assert.equal(result.busy, true); assert.equal(result.remaining, 1); assert.deepEqual(f.calls, []);
 });
+
+test('incomplete history does not leave an injection cancellation listener behind', t => {
+    const f = fixture(3), { signal } = new AbortController();
+    const listen = t.mock.method(signal, 'addEventListener');
+    f.chat[1] = null;
+    assert.throws(() => f.summarizer.completeBeforeInjection({ signal }), { code: 'SOURCE_CHANGED' });
+    assert.equal(listen.mock.callCount(), 0);
+    assert.equal(f.summarizer.injectionRecovery, null);
+});

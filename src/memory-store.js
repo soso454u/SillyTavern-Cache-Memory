@@ -1,9 +1,9 @@
-import { getSummaryEntries } from './opening-source.js?v=1.27.68';
-import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.68';
-import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.68';
-import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.68';
-import { isRejectedSummary } from './response-quality.js?v=1.27.68';
-import { summaryUserSource, timeJumpEvidence, isLongTimeJump } from './summary-source.js?v=1.27.68';
+import { getSummaryEntries } from './opening-source.js?v=1.27.69';
+import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.69';
+import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.69';
+import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.69';
+import { isRejectedSummary } from './response-quality.js?v=1.27.69';
+import { summaryUserSource, timeJumpEvidence, isLongTimeJump } from './summary-source.js?v=1.27.69';
 
 export const STORE_VERSION = 6;
 const completeSummaryIndexes = new WeakSet();
@@ -322,8 +322,9 @@ export class MemoryStore {
             || item.floor === entry.floor && (item.messageIndex === entry.messageIndex || summaryMatchesEntry(item, entry)));
     }
 
-    currentSummaries(chat, entries = getSummaryEntries(chat)) {
-        const store = this.current(), { byFloor } = indexSummaries(store);
+    currentSummaries(chat, entries = getSummaryEntries(chat), byFloor = null) {
+        const store = this.current();
+        byFloor ??= indexSummaries(store).byFloor;
         const records = entries.flatMap(entry => {
             const record = this.getSummaryForEntry(entry, store, byFloor);
             return isUsableMemory(record) ? [record] : [];
@@ -367,10 +368,9 @@ export class MemoryStore {
         return sourceFor;
     }
 
-    effectiveStore(chat) {
+    effectiveStore(chat, entries = getSummaryEntries(chat)) {
         const store = this.current(), byFloor = new Map();
         for (const item of Object.values(store.summaries).filter(isUsableMemory).sort((a, b) => String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')) || String(a.messageId).localeCompare(String(b.messageId)))) byFloor.set(item.floor, item);
-        const entries = getSummaryEntries(chat);
         const byEntryFloor = new Map(entries.map(entry => [entry.floor, entry]));
         for (const item of this.currentSummaries(chat, entries)) {
             const entry = byEntryFloor.get(item.floor);

@@ -88,3 +88,18 @@ test('missing plan reads Store per operation and still detects user-source drift
     const missing = f.summarizer.getMissingMemoryPlan({ includeOpening: false }).summaries;
     assert.deepEqual(missing.map(row => row.floor), [1]);
 });
+
+test('checkpoint updates scan current summaries once per selection and pick up later changes', t => {
+    const f = makeFixture(100, { complete: true });
+    const scan = t.mock.method(f.store, 'currentSummaries');
+    const ids = f.store.current().checkpoints.map(row => row.id).reverse();
+    assert.deepEqual(f.summarizer.getCheckpointUpdatePlan([]), []);
+    assert.equal(scan.mock.callCount(), 0);
+    const plan = f.summarizer.getCheckpointUpdatePlan(ids);
+    assert.equal(plan.length, ids.length);
+    assert.ok(plan.every(range => !range.missingFloors.length));
+    assert.equal(scan.mock.callCount(), 1);
+    delete f.store.current().summaries[f.entries[7].messageId];
+    assert.deepEqual(f.summarizer.getCheckpointUpdatePlan(ids)[1].missingFloors, [8]);
+    assert.equal(scan.mock.callCount(), 2);
+});

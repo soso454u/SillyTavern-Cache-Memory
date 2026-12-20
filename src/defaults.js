@@ -1,11 +1,11 @@
-import { normalizeCharacterTables } from './character-tables.js?v=1.27.68';
-import { normalizeThemeMode } from './ui-theme.js?v=1.27.68';
-import { ENSEMBLE_PROMPTS } from './ensemble-prompts.js?v=1.27.68';
+import { normalizeCharacterTables } from './character-tables.js?v=1.27.69';
+import { normalizeThemeMode } from './ui-theme.js?v=1.27.69';
+import { ENSEMBLE_PROMPTS } from './ensemble-prompts.js?v=1.27.69';
 export { ENSEMBLE_PROMPTS };
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.68';
-import { DEFAULT_API_CACHE_POLICY, normalizeApiCacheConnections, normalizeApiCachePolicy } from './api-cache-adapter.js?v=1.27.68';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.69';
+import { DEFAULT_API_CACHE_POLICY, normalizeApiCacheConnections, normalizeApiCachePolicy } from './api-cache-adapter.js?v=1.27.69';
 
-export const PLUGIN_VERSION = '1.27.68';
+export const PLUGIN_VERSION = '1.27.69';
 
 export const MODULE_ID = 'cache_memory';
 export const METADATA_KEY = 'cache_memory';

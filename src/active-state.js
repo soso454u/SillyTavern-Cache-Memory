@@ -1,7 +1,7 @@
-import { parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.68';
-import { playerCorrectionEvidence, isLongTimeJump } from './summary-source.js?v=1.27.68';
-import { fnv1a } from './utils.js?v=1.27.68';
-import { isRejectedSummary } from './response-quality.js?v=1.27.68';
+import { parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.69';
+import { playerCorrectionEvidence, isLongTimeJump } from './summary-source.js?v=1.27.69';
+import { fnv1a } from './utils.js?v=1.27.69';
+import { isRejectedSummary } from './response-quality.js?v=1.27.69';
 
 export const ACTIVE_THREAD_STATUSES = ['published', 'active', 'ready', 'unclaimed'];
 export const isTrackedActive = item => !item?.previousEra && (item?.kind === 'thread' ? ACTIVE_THREAD_STATUSES.includes(item.status) : item?.status === 'active');
@@ -362,7 +362,12 @@ export function stateContext(store, throughFloor = Infinity) {
 }
 
 export function activeStateVersion(store, throughFloor) {
-    return fnv1a(JSON.stringify(projectActiveState(store, throughFloor, { forMemory: true }).sort((a, b) => a.id.localeCompare(b.id))
+    return projectedStateVersion(projectActiveState(store, throughFloor, { forMemory: true }));
+}
+
+export function projectedStateVersion(rows) {
+    // Canonicalize a copy so the prompt keeps its original row order.
+    return fnv1a(JSON.stringify([...rows].sort((a, b) => a.id.localeCompare(b.id))
         .map(item => [item.id, item.entity, item.key, item.value, item.status, item.condition, item.lifetime, item.acquisition, item.needsReview,
             item.sourceFloor, item.sourceId, item.evidence, item.manual, item.category, item.actors, item.evidenceStartFloor, item.previousEra || undefined, ...(item.playerEstablished ? [true] : []), ...(item.sourceStoryTime || item.sourceStoryStartTime || item.sourceStoryEndTime ? [item.sourceStoryTime, item.sourceStoryStartTime, item.sourceStoryEndTime] : [])])));
 }

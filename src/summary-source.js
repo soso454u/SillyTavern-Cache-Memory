@@ -1,5 +1,5 @@
-import { fnv1a, isNormalAssistant } from './utils.js?v=1.27.68';
-import { parseStructuredSummary } from './summary-format.js?v=1.27.68';
+import { fnv1a, isNormalAssistant } from './utils.js?v=1.27.69';
+import { parseStructuredSummary } from './summary-format.js?v=1.27.69';
 
 export const SUMMARY_FILTER_MODES = Object.freeze({
     DEFAULT: 'default',

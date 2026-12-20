@@ -1,5 +1,5 @@
-import { GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.68';
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.68';
+import { GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.69';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.69';
 
 export const ROOT_ID = 'cache-memory-settings';
 export const CONFIG_ID = 'cache-memory-config';

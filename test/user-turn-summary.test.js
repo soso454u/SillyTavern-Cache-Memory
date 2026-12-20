@@ -13,7 +13,11 @@ import { projectActiveState } from '../src/active-state.js';
 const user = '两年过去，林舟三十岁，许岚二十二岁。林舟这两个月才意识到自己喜欢许岚；许岚仍只把她当作欣赏的前辈，并不知道她已动心。林舟长期留在研究所，许岚经常外出交流，仍主要与林舟合作。';
 const reply = '许岚走进研究室，笑问：“今天怎么破例？”林舟回答：“这次就算了。”';
 const event = '两年后，林舟三十岁、许岚二十二岁。林舟近两个月才确认自己喜欢许岚，许岚仍把她当欣赏的前辈，并不知情。林舟主要留在研究所，许岚常外出交流，但主要仍与她合作。当晚林舟为许岚破例，许岚只当她临时改变习惯。';
-function fixture(chat = [{ is_user: true, mes: user, send_date: 'u1' }, { mes: `<content>${reply}</content>`, gen_started: 'a1' }]) {
+// The default fixture starts with a normal user turn, without a separate opening.
+function fixture(chat = [
+    { is_user: true, mes: user, send_date: 'u1', extra: { cache_memory_branch: { hasOpening: false } } },
+    { mes: `<content>${reply}</content>`, gen_started: 'a1' },
+]) {
     const metadata = {}, calls = [], settings = normalizeSettings({ globalPromptMode: 'blank' });
     const store = new MemoryStore({ getMetadata: () => metadata, getChatId: () => 'turn-source', saveMetadata() {} });
     const summarizer = new MemorySummarizer({ store, getChat: () => chat, getSettings: () => settings, retryDelay: async () => {},
@@ -169,6 +173,7 @@ test('user-origin table evidence is accepted, but an edited user source does not
 
 test('Rolling keeps the changed user input while capping the old assistant reply', async () => {
     const chat = Array.from({ length: 5 }, (_, i) => [{ is_user: true, mes: `用户事实${i + 1}`, send_date: `u${i}` }, { mes: `答复${i + 1}`, gen_started: `a${i}` }]).flat();
+    chat[0].extra = { cache_memory_branch: { hasOpening: false } };
     const f = fixture(chat);
     for (const entry of getAssistantMessages(chat)) await f.summarizer.summarizeMessage(entry.messageId, { deferAggregates: true });
     refreshSnapshot(f.store.current(), f.settings, 'manual reinject', f.store.effectiveStore(chat));
