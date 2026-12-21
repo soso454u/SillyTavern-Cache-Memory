@@ -142,7 +142,7 @@ test('overview shows pending counts, the reason and a direct retry even after a 
 test('a pending manual retry shows timing and a stop control when automatic API use is off', () => {
     const f = fixture();
     f.settings.independentApi = false;
-    f.summarizer = { recovery: { manualThrough: 4, paused: false, message: '约 1 分钟后自动重试。' } };
+    f.summarizer = { recovery: { paused: false, message: '约 1 分钟后自动重试。' } };
     const repair = descendants(renderOverview(f)).find(node => node.className.includes('cache-memory-recovery'));
     assert.match(repair.children[0].textContent, /等待自动重试/);
     assert.match(repair.children[1].textContent, /1 分钟后自动重试/);

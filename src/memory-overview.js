@@ -1,8 +1,8 @@
-import { INJECTION_MODES } from './defaults.js?v=1.27.74';
-import { isTrackedActive } from './active-state.js?v=1.27.74';
-import { collectKeepItems, isUsableMemory, projectLongFacts } from './continuity.js?v=1.27.74';
-import { currentSummaryHealth, indexSummaries, memoryHealth, summaryForEntry } from './memory-store.js?v=1.27.74';
-import { estimateTokenCount } from './injection-budget.js?v=1.27.74';
+import { INJECTION_MODES } from './defaults.js?v=1.27.75';
+import { isTrackedActive } from './active-state.js?v=1.27.75';
+import { collectKeepItems, isUsableMemory, projectLongFacts } from './continuity.js?v=1.27.75';
+import { currentSummaryHealth, indexSummaries, memoryHealth, summaryForEntry } from './memory-store.js?v=1.27.75';
+import { estimateTokenCount } from './injection-budget.js?v=1.27.75';
 
 export { estimateTokenCount };
 
@@ -154,7 +154,7 @@ export function memoryOverviewStats(store, assistants, settings, { includeCollec
             : shortHistory ? `最近${settings.recentRawFloors}层 char（缺记忆时额外保留）` : '由 SillyTavern 上下文设置控制',
         storedSummaryRecords: Object.keys(safeStore.summaries).length,
         summaryDetails, aggregateDetails,
-        repairExplanation: currentIssues.length ? '可点击「一键补全所有记忆」，从现有聊天正文生成缺少的摘要，再补齐阶段／长期总结。若补全失败，请在「模型接口」检查独立接口的连接测试，并在「高级生成设置 → 生成日志」查看原因。' : '',
+        repairExplanation: currentIssues.length ? '可点击「一键补全所有记忆」，从现有聊天正文生成缺少的摘要，再补齐阶段／长期总结。若补全失败，请在「模型接口」进行连接测试，并在「高级生成设置 → 生成日志」查看原因。' : '',
         issues,
     };
 }

@@ -476,7 +476,7 @@ test('an idle check for a streaming reply is cancelled when leaving the chat', a
 
 test('opening and each of four replies get separate summaries with automatic generation enabled', async t => {
     const f = await runtimeFixture(t);
-    f.updateSettings({ autoSummarize: true });
+    f.updateSettings({ autoSummarize: true, independentApi: false });
     await f.newChat('playing');
     f.setGenerating(false);
     f.runTimers();
@@ -496,4 +496,41 @@ test('opening and each of four replies get separate summaries with automatic gen
         assert.equal(f.remote.summaries[getAssistantMessages(f.chat).at(-1).messageId]?.floor, turn);
     }
     assert.deepEqual(f.calls, Array(5).fill('Summary'));
+});
+
+test('same open chat with independent API off saves each reply, repairs a missed turn and catches up both aggregates', async t => {
+    const f = await runtimeFixture(t);
+    f.updateSettings({ autoSummarize: true, independentApi: false });
+    const complete = f.summarizer.apiClient.complete;
+    let failures = 0;
+    f.summarizer.apiClient.complete = async request => {
+        if (request.userContent.startsWith('[SUMMARY_SOURCE]\n同窗回复7') && failures < 4) {
+            failures++;
+            throw Object.assign(new Error('HTTP 503'), { status: 503 });
+        }
+        return complete(request);
+    };
+    for (let turn = 6; turn <= 10; turn++) {
+        f.setGenerating(true);
+        f.chat.push({ is_user: true, mes: '用户输入' + turn }, { mes: '同窗回复' + turn, gen_started: 'turn' + turn });
+        f.handlers.get('received')(f.chat.length - 1);
+        if (turn !== 8) f.handlers.get('ended')();
+        f.setGenerating(false);
+        f.runTimers();
+        await f.summarizer.queue;
+        await f.summarizer.waitForAutomaticBackfill();
+        const latest = getAssistantMessages(f.chat).at(-1);
+        if (turn === 7) {
+            assert.equal(f.store.current().summaries[latest.messageId]?.status, 'failed');
+            assert.equal(f.summarizer.recovery.attempts, 1);
+        } else {
+            assert.equal(f.remote.summaries[latest.messageId]?.status, 'frozen');
+            assert.equal(Object.values(f.remote.summaries).filter(row => row.frozen).length, turn);
+        }
+    }
+    assert.equal(failures, 4);
+    assert.equal(f.calls.filter(kind => kind === 'Summary').length, 6);
+    assert.equal(f.remote.checkpoints.length, 2);
+    assert.equal(f.remote.longMemories.length, 2);
+    assert.equal(f.summarizer.getSettings().independentApi, false);
 });

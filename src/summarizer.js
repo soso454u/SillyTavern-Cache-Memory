@@ -1,21 +1,21 @@
-import { selectedTableRecords, parseCharacterAppearances } from './character-tables.js?v=1.27.74';
-import { structuredReferenceRows, referenceCandidates, newCharacterReferences, formatCharacterReferences, parseReferenceChanges, CHARACTER_REFERENCE_RULES, referenceKey } from './character-sources.js?v=1.27.74';
-import { isOutputTruncated } from './api-client.js?v=1.27.74';
-import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.74';
-import { isRejectedSummary } from './response-quality.js?v=1.27.74';
-import { memoryGenerationSettings } from './defaults.js?v=1.27.74';
-import { generationPrompt } from './generation-prompts.js?v=1.27.74';
-import { chatInheritedThrough, getAssistantMessages, replacePromptVariables } from './utils.js?v=1.27.74';
-import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.74';
-import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.74';
-import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.74';
-import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata, storyTimeRangeLabel } from './story-metadata.js?v=1.27.74';
-import { summaryVersion, aggregateVersion, indexSummaries } from './memory-store.js?v=1.27.74';
-import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, projectedStateVersion, isContinuityChange, isPriorityContinuityFact, stateId } from './active-state.js?v=1.27.74';
-import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.74';
-import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.74';
-import { getOpeningSource, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.74';
-import { checkpointsInRange, needsSummary, nextUncoveredFloor, planCheckpointUpdates, planMissingCheckpoints, planMissingMemories } from './memory-plans.js?v=1.27.74';
+import { selectedTableRecords, parseCharacterAppearances } from './character-tables.js?v=1.27.75';
+import { structuredReferenceRows, referenceCandidates, newCharacterReferences, formatCharacterReferences, parseReferenceChanges, CHARACTER_REFERENCE_RULES, referenceKey } from './character-sources.js?v=1.27.75';
+import { isOutputTruncated } from './api-client.js?v=1.27.75';
+import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.75';
+import { isRejectedSummary } from './response-quality.js?v=1.27.75';
+import { memoryGenerationSettings } from './defaults.js?v=1.27.75';
+import { generationPrompt } from './generation-prompts.js?v=1.27.75';
+import { chatInheritedThrough, getAssistantMessages, replacePromptVariables } from './utils.js?v=1.27.75';
+import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.75';
+import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.75';
+import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.75';
+import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata, storyTimeRangeLabel } from './story-metadata.js?v=1.27.75';
+import { summaryVersion, aggregateVersion, indexSummaries } from './memory-store.js?v=1.27.75';
+import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, projectedStateVersion, isContinuityChange, isPriorityContinuityFact, stateId } from './active-state.js?v=1.27.75';
+import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.75';
+import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.75';
+import { getOpeningSource, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.75';
+import { checkpointsInRange, needsSummary, nextUncoveredFloor, planCheckpointUpdates, planMissingCheckpoints, planMissingMemories } from './memory-plans.js?v=1.27.75';
 
 function findSummaryEntry(chat, messageId, messageIndex) {
     const entry = getSummaryEntryAt(chat, messageIndex);
@@ -351,7 +351,7 @@ export class MemorySummarizer {
 
     async summarizeLatest() {
         const settings = this.getSettings();
-        if (!settings.enabled || !settings.autoSummarize || !settings.independentApi) return null;
+        if (!settings.enabled || !settings.autoSummarize) return null;
         const assistants = this.store.syncMessages(this.getChat());
         const latest = assistants.at(-1);
         if (!latest || this.isSummarizing(latest.messageId)) return null;
@@ -390,7 +390,7 @@ export class MemorySummarizer {
 
     async summarizeAutomaticEntry(entry, options = {}) {
         const settings = this.getSettings();
-        if (!settings.enabled || !settings.autoSummarize || !settings.independentApi || this.recovery?.authFailed) return null;
+        if (!settings.enabled || !settings.autoSummarize || this.recovery?.authFailed) return null;
         if (entry.isOpening && this.store.current().autoSummarizeOpening === false) return null;
         const chatId = this.store.current().chatId, revision = this.contextRevision;
         const assertActive = () => {
@@ -442,13 +442,12 @@ export class MemorySummarizer {
         return this.scheduleAutomaticBackfill({ signal });
     }
 
-    // With automatic API use off, only continue the manual batch up to its last known floor.
     canResumeBackfill() {
         const settings = this.getSettings();
-        return settings.enabled && settings.autoSummarize && (settings.independentApi || this.recovery?.manualThrough != null);
+        return settings.enabled && settings.autoSummarize;
     }
 
-    noteRecovery(issue, remaining, manualThrough = this.recovery?.manualThrough) {
+    noteRecovery(issue, remaining) {
         if (this.recovery?.paused) return;
         const attempts = (this.recovery?.attempts ?? 0) + 1;
         const delays = [1, 3, 10];
@@ -458,7 +457,7 @@ export class MemorySummarizer {
         const action = paused ? issue?.action ?? '请在「模型接口」测试连接，再点「一键补全所有记忆」。'
             : `约 ${minutes} 分钟后自动复查，联网且保存确认后会自动重试（${attempts}/${delays.length}）。`;
         const message = `${issue?.range ?? ''}${reason}。${remaining ? `仍有 ${remaining} 条记忆未补齐。` : ''}${action}`;
-        this.recovery = { attempts, paused, manualThrough, authFailed: issue?.authFailed, message, retryAt: paused ? Infinity : Date.now() + minutes * 60000 };
+        this.recovery = { attempts, paused, authFailed: issue?.authFailed, message, retryAt: paused ? Infinity : Date.now() + minutes * 60000 };
         this.onStatus('warning', `${paused ? '自动补齐已暂停' : '后台补齐暂有遗漏'}。${message}`, { recovery: paused ? 'paused' : 'retry' });
     }
 
@@ -472,9 +471,7 @@ export class MemorySummarizer {
             return this.automaticBackfill;
         }
         if (this.aggregateDeferrals || this.recovery?.paused) return null;
-        const throughFloor = this.recovery?.manualThrough;
-        const scan = () => this.getMissingMemoryPlan({ throughFloor,
-            includeOpening: throughFloor != null || this.store.current().autoSummarizeOpening !== false });
+        const scan = () => this.getMissingMemoryPlan({ includeOpening: this.store.current().autoSummarizeOpening !== false });
         const controller = this.backfillController = new AbortController();
         const cancel = () => controller.abort();
         signal?.addEventListener('abort', cancel, { once: true });

@@ -148,7 +148,7 @@ function manualBatch() {
     return { ...f, ui, notices };
 }
 
-test('one-click completion reports a retry for new gaps with zero failures and limits it to that batch', async t => {
+test('a retry after one-click completion includes new floors even with the independent API switch off', async t => {
     const f = manualBatch();
     let now = Date.now();
     t.mock.method(Date, 'now', () => now);
@@ -167,9 +167,9 @@ test('one-click completion reports a retry for new gaps with zero failures and l
     assert.deepEqual(f.calls, ['Checkpoint']);
     now += 60000;
     await f.summarizer.resumeAutomaticBackfill();
-    assert.deepEqual(f.calls, ['Checkpoint', 'Summary', 'Summary']);
-    assert.deepEqual(f.summarizer.getMissingMemoryPlan().summaries.map(row => row.floor), [8]);
-    assert.equal(f.summarizer.canResumeBackfill(), false);
+    assert.deepEqual(f.calls, ['Checkpoint', 'Summary', 'Summary', 'Summary']);
+    assert.deepEqual(f.summarizer.getMissingMemoryPlan().summaries, []);
+    assert.equal(f.summarizer.canResumeBackfill(), true);
     assert.equal(f.summarizer.recovery, null);
 });
 

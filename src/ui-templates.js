@@ -1,6 +1,6 @@
-import { ROLLING_TOKEN_TARGET, ROLLING_TOKEN_LIMIT } from './injection-budget.js?v=1.27.74';
-import { GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.74';
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.74';
+import { ROLLING_TOKEN_TARGET, ROLLING_TOKEN_LIMIT } from './injection-budget.js?v=1.27.75';
+import { GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.75';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.75';
 
 export const ROOT_ID = 'cache-memory-settings';
 export const CONFIG_ID = 'cache-memory-config';
@@ -140,7 +140,7 @@ export function configTemplate() {
                         <div class="cache-memory-section-heading"><div><h4>插件运行</h4></div></div>
                         <div class="cache-memory-switches">
                             <label class="cache-memory-toggle"><span><strong>启用插件</strong><small>显示楼层记忆并启用处理流程</small></span><input type="checkbox" data-setting="enabled"></label>
-                            <label class="cache-memory-toggle"><span><strong>自动生成小总结</strong><small>回复后自动总结。打开聊天、回到前台或恢复联网时，会检查并补齐缺失的摘要、阶段和长期总结。</small></span><input type="checkbox" data-setting="autoSummarize"></label>
+                            <label class="cache-memory-toggle"><span><strong>自动生成小总结</strong><small>每次角色回复后自动总结当前楼层，并补齐缺失的楼层摘要、阶段和长期总结。与一键补全使用相同的模型配置。</small></span><input type="checkbox" data-setting="autoSummarize"></label>
                             <label class="cache-memory-toggle"><span><strong>魔法棒菜单入口</strong><small>在输入框旁的扩展菜单中显示</small></span><input type="checkbox" data-setting="showWandButton"></label>
                         </div>
                         <label class="cache-memory-field cache-memory-conflict-policy"><span>记忆同步冲突默认处理</span>${memoryConflictPolicySelect()}<small>自动处理时先备份双方。同一条记忆按所选来源处理，双方独有的记录都会保留。</small></label>
@@ -159,7 +159,7 @@ export function configTemplate() {
 
                     <section class="cache-memory-tab-panel" role="tabpanel" data-settings-panel="api" hidden>
                         <div class="cache-memory-section-heading"><div><h4>模型接口</h4><p>统一使用 OpenAI 兼容接口。</p></div></div>
-                        <label class="cache-memory-toggle"><span><strong>使用独立模型接口</strong><small>不占用 SillyTavern 当前聊天模型</small></span><input type="checkbox" data-setting="independentApi"></label>
+                        <label class="cache-memory-toggle"><span><strong>使用独立模型接口</strong><small>用于注入前补全和其他聊天的后台总结。关闭后，当前聊天仍按「自动生成小总结」设置运行。</small></span><input type="checkbox" data-setting="independentApi"></label>
                         <div class="cache-memory-profile-controls">
                             <label>接口配置<select data-api-profile aria-label="选择接口配置"></select></label>
                             <button type="button" class="menu_button" data-profile-action="add">新增</button>

@@ -1,32 +1,32 @@
-import { ModelList } from './model-list.js?v=1.27.74';
-import { CHARACTER_TABLES, CHARACTER_COLUMNS, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.74';
-import { referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.74';
-import { applyUITheme } from './ui-theme.js?v=1.27.74';
-import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.74';
-import { generationPrompt } from './generation-prompts.js?v=1.27.74';
-import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.74';
-import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.74';
-import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, INJECTION_MODES } from './defaults.js?v=1.27.74';
-import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.74';
-import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.74';
-import { collectKeepItems, isUsableMemory, projectLongFacts } from './continuity.js?v=1.27.74';
-import { buildStructuredSummary } from './summary-format.js?v=1.27.74';
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.74';
-import { parseFloorSummary } from './summarizer.js?v=1.27.74';
-import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.74';
+import { ModelList } from './model-list.js?v=1.27.75';
+import { CHARACTER_TABLES, CHARACTER_COLUMNS, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.75';
+import { referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.75';
+import { applyUITheme } from './ui-theme.js?v=1.27.75';
+import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.75';
+import { generationPrompt } from './generation-prompts.js?v=1.27.75';
+import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.75';
+import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.75';
+import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, INJECTION_MODES } from './defaults.js?v=1.27.75';
+import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.75';
+import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.75';
+import { collectKeepItems, isUsableMemory, projectLongFacts } from './continuity.js?v=1.27.75';
+import { buildStructuredSummary } from './summary-format.js?v=1.27.75';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.75';
+import { parseFloorSummary } from './summarizer.js?v=1.27.75';
+import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.75';
 
-import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.74';
-import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.74';
+import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.75';
+import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.75';
 
-import { ROOT_ID, CONFIG_ID, MANAGER_ID, settingsTemplate, configTemplate } from './ui-templates.js?v=1.27.74';
-import { compactRanges, memoryOverviewStats, summarySourceAudit } from './memory-overview.js?v=1.27.74';
+import { ROOT_ID, CONFIG_ID, MANAGER_ID, settingsTemplate, configTemplate } from './ui-templates.js?v=1.27.75';
+import { compactRanges, memoryOverviewStats, summarySourceAudit } from './memory-overview.js?v=1.27.75';
 import { CHECKPOINT_SECTIONS, isEmptyAggregateSection, longMemoryFields, hasLongStory, isLegacyLong, aggregateLengthStatus,
-    aggregateReadingSections, parseCheckpointSections, buildCheckpointContent, parseLongMemorySections, buildLongMemoryContent } from './aggregate-format.js?v=1.27.74';
+    aggregateReadingSections, parseCheckpointSections, buildCheckpointContent, parseLongMemorySections, buildLongMemoryContent } from './aggregate-format.js?v=1.27.75';
 
 // Keep existing consumers of the UI entry point working.
 export { configTemplate, memoryOverviewStats, summarySourceAudit, hasLongStory, parseCheckpointSections, buildCheckpointContent,
     parseLongMemorySections, buildLongMemoryContent };
-export { estimateTokenCount, summaryHealthDetails } from './memory-overview.js?v=1.27.74';
+export { estimateTokenCount, summaryHealthDetails } from './memory-overview.js?v=1.27.75';
 
 const STYLE_ID = 'cache-memory-parent-style';
 const OWNER_KEY = '__cacheMemoryUIOwner';
@@ -232,7 +232,7 @@ export class CacheMemoryUI {
         this.style = this.doc.createElement('link');
         this.style.id = STYLE_ID;
         this.style.rel = 'stylesheet';
-        this.style.href = new URL('../style.css?v=1.27.74', import.meta.url).href;
+        this.style.href = new URL('../style.css?v=1.27.75', import.meta.url).href;
         this.doc.head.append(this.style);
         this.themeQuery = this.root.matchMedia?.('(prefers-color-scheme: dark)');
         const changeTheme = () => this.applyTheme();
@@ -1976,7 +1976,6 @@ export class CacheMemoryUI {
             const saveState = this.persistence?.getState?.(store.chatId)?.state;
             const help = busy ? '可以继续聊天，已保存的内容会保留。'
                 : !settings.enabled || !settings.autoSummarize ? '要自动补齐，请在「常规」开启插件和「自动生成小总结」。'
-                : !settings.independentApi && !recovery ? '请在「模型接口」开启独立模型接口并测试连接。'
                 : saveState === 'conflict' ? '请先在上方处理保存冲突，避免覆盖已有记忆。'
                 : saveState === 'failed' ? '正在等待保存确认。请检查网络和上方的保存状态。'
                 : recovery?.message ?? '联网并确认保存后会自动补齐，也可以现在开始。';
@@ -2565,8 +2564,7 @@ export class CacheMemoryUI {
                 const settings = this.getSettings?.();
                 if (!onlyLong && (result.failed || incomplete) && !controller.signal.aborted
                     && settings?.enabled && settings.autoSummarize) {
-                    const manualThrough = settings.independentApi ? undefined : remaining.latestFloor;
-                    this.summarizer.noteRecovery(result.issue, incomplete, manualThrough);
+                    this.summarizer.noteRecovery(result.issue, incomplete);
                     this.missingCheckpointState.status = 'waiting';
                     return;
                 }
@@ -3752,7 +3750,7 @@ export class CacheMemoryUI {
             this.updateSettings({ defaultAutoSummarizeOpening: enabled });
             this.renderManager();
             this.setManagerActionStatus('success', enabled ? '已开启开场白自动摘要，新聊天也会开启。' : '已关闭开场白自动摘要，新聊天也会关闭。原文和已有记忆不会删除。');
-            if (enabled && this.summarizer && this.getSettings().enabled && this.getSettings().autoSummarize && this.getSettings().independentApi) {
+            if (enabled && this.summarizer && this.getSettings().enabled && this.getSettings().autoSummarize) {
                 const opening = getSummaryEntries(this.getChat()).find(entry => entry.isOpening);
                 if (opening && this.summarizer.summaryNeedsUpdate(opening)) {
                     void this.summarizer.summarizeMessage(opening.messageId,
