@@ -1,32 +1,32 @@
-import { ModelList } from './model-list.js?v=1.27.75';
-import { CHARACTER_TABLES, CHARACTER_COLUMNS, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.75';
-import { referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.75';
-import { applyUITheme } from './ui-theme.js?v=1.27.75';
-import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.75';
-import { generationPrompt } from './generation-prompts.js?v=1.27.75';
-import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.75';
-import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.75';
-import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, INJECTION_MODES } from './defaults.js?v=1.27.75';
-import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.75';
-import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.75';
-import { collectKeepItems, isUsableMemory, projectLongFacts } from './continuity.js?v=1.27.75';
-import { buildStructuredSummary } from './summary-format.js?v=1.27.75';
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.75';
-import { parseFloorSummary } from './summarizer.js?v=1.27.75';
-import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.75';
+import { ModelList } from './model-list.js?v=1.27.76';
+import { CHARACTER_TABLES, CHARACTER_COLUMNS, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.76';
+import { referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.76';
+import { applyUITheme } from './ui-theme.js?v=1.27.76';
+import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.76';
+import { generationPrompt } from './generation-prompts.js?v=1.27.76';
+import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.76';
+import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.76';
+import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, INJECTION_MODES } from './defaults.js?v=1.27.76';
+import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.76';
+import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.76';
+import { collectKeepItems, isUsableMemory, projectLongFacts } from './continuity.js?v=1.27.76';
+import { buildStructuredSummary } from './summary-format.js?v=1.27.76';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.76';
+import { parseFloorSummary } from './summarizer.js?v=1.27.76';
+import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.76';
 
-import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.75';
-import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.75';
+import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.76';
+import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.76';
 
-import { ROOT_ID, CONFIG_ID, MANAGER_ID, settingsTemplate, configTemplate } from './ui-templates.js?v=1.27.75';
-import { compactRanges, memoryOverviewStats, summarySourceAudit } from './memory-overview.js?v=1.27.75';
+import { ROOT_ID, CONFIG_ID, MANAGER_ID, settingsTemplate, configTemplate } from './ui-templates.js?v=1.27.76';
+import { compactRanges, memoryOverviewStats, summarySourceAudit } from './memory-overview.js?v=1.27.76';
 import { CHECKPOINT_SECTIONS, isEmptyAggregateSection, longMemoryFields, hasLongStory, isLegacyLong, aggregateLengthStatus,
-    aggregateReadingSections, parseCheckpointSections, buildCheckpointContent, parseLongMemorySections, buildLongMemoryContent } from './aggregate-format.js?v=1.27.75';
+    aggregateReadingSections, parseCheckpointSections, buildCheckpointContent, parseLongMemorySections, buildLongMemoryContent } from './aggregate-format.js?v=1.27.76';
 
 // Keep existing consumers of the UI entry point working.
 export { configTemplate, memoryOverviewStats, summarySourceAudit, hasLongStory, parseCheckpointSections, buildCheckpointContent,
     parseLongMemorySections, buildLongMemoryContent };
-export { estimateTokenCount, summaryHealthDetails } from './memory-overview.js?v=1.27.75';
+export { estimateTokenCount, summaryHealthDetails } from './memory-overview.js?v=1.27.76';
 
 const STYLE_ID = 'cache-memory-parent-style';
 const OWNER_KEY = '__cacheMemoryUIOwner';
@@ -186,6 +186,7 @@ export class CacheMemoryUI {
         this.wandSyncQueued = false;
         this.chatObserver = null;
         this.observedChat = null;
+        this.scrollUntil = 0;
         this.messageRenderTargets = new Set();
         this.messageExpanded = new Set();
         this.messageEditing = null;
@@ -232,7 +233,7 @@ export class CacheMemoryUI {
         this.style = this.doc.createElement('link');
         this.style.id = STYLE_ID;
         this.style.rel = 'stylesheet';
-        this.style.href = new URL('../style.css?v=1.27.75', import.meta.url).href;
+        this.style.href = new URL('../style.css?v=1.27.76', import.meta.url).href;
         this.doc.head.append(this.style);
         this.themeQuery = this.root.matchMedia?.('(prefers-color-scheme: dark)');
         const changeTheme = () => this.applyTheme();
@@ -967,7 +968,7 @@ export class CacheMemoryUI {
         this.resetConfigDrag?.();
         this.config.hidden = true;
         this.doc.body.classList.remove('cache-memory-config-open');
-        this.lastFocusedElement?.focus?.();
+        this.lastFocusedElement?.focus?.({ preventScroll: true });
     }
 
     activateSettingsTab(name) {
@@ -1151,7 +1152,9 @@ export class CacheMemoryUI {
         this.syncWandEntry();
         if (this.wandObserver || !this.doc.body) return;
         this.wandObserver = new this.root.MutationObserver(records => {
-            if (this.wandSyncQueued || records.every(record => this.config?.contains(record.target))) return;
+            // Streaming changes the chat subtree continuously, never the extensions menu.
+            if (this.wandSyncQueued || records.every(({ target }) =>
+                this.observedChat?.contains(target) || this.config?.contains(target))) return;
             this.wandSyncQueued = true;
             this.wandFrame = this.root.requestAnimationFrame(() => {
                 this.wandFrame = null;
@@ -1281,11 +1284,18 @@ export class CacheMemoryUI {
         if (this.destroyed) return;
         if (Number.isInteger(messageIndex) && messageIndex >= 0) this.messageRenderTargets?.add(messageIndex);
         else this.messageRenderTargets = null;
-        if (this.messageFrame != null) return;
-        this.messageFrame = this.root.requestAnimationFrame(() => {
+        if (this.messageFrame != null || this.messageRenderTimer != null) return;
+        const render = () => {
             this.messageFrame = null;
+            this.messageRenderTimer = null;
+            const delay = this.scrollUntil - Date.now();
+            if (delay > 0) {
+                this.messageRenderTimer = setTimeout(render, delay);
+                return;
+            }
             this.renderMessageMemories(this.messageRenderTargets);
-        });
+        };
+        this.messageFrame = this.root.requestAnimationFrame(render);
     }
 
     watchChatMessages({ queue = true } = {}) {
@@ -1306,7 +1316,10 @@ export class CacheMemoryUI {
                 }
                 const nodes = [...record.addedNodes, ...record.removedNodes]
                     .filter(node => node.nodeType === 1 && !node.matches('.cache-memory-message'));
-                if (nodes.some(node => node.matches('.mes') || node.querySelector('.mes'))) {
+                if (nodes.length === 1 && nodes[0].matches('.mes[mesid]') && nodes[0].isConnected
+                    && nodes[0] === chat.lastElementChild) {
+                    this.queueMessageRender(Number(nodes[0].getAttribute('mesid')));
+                } else if (nodes.some(node => node.matches('.mes') || node.querySelector('.mes'))) {
                     this.queueMessageRender();
                 } else if (nodes.some(node => node.matches('.mes_text') || node.querySelector('.mes_text'))) {
                     const message = target.closest?.('.mes[mesid]');
@@ -1323,6 +1336,8 @@ export class CacheMemoryUI {
         if (this.destroyed) return;
         if (this.messageFrame != null) this.root.cancelAnimationFrame(this.messageFrame);
         this.messageFrame = null;
+        clearTimeout(this.messageRenderTimer);
+        this.messageRenderTimer = null;
         this.messageRenderTargets = new Set();
         if (this.watchChatMessages({ queue: false })) indices = null;
         const chat = this.observedChat;
@@ -1363,7 +1378,7 @@ export class CacheMemoryUI {
                 widget.dataset.chatId = store.chatId;
                 widget.open = this.messageExpanded.has(entry.messageId);
             }
-            widget.dataset.summaryId = summaryId;
+            if (widget.dataset.summaryId !== summaryId) widget.dataset.summaryId = summaryId;
             if (widget.cacheMemoryOwner !== this) {
                 widget.cacheMemoryOwner = this;
                 widget.addEventListener('toggle', () => {
@@ -1416,6 +1431,10 @@ export class CacheMemoryUI {
         if (this.chatActionsBound) return;
         this.chatActionsBound = true;
         this.watchChatMessages();
+        // Let the host handle scrolling. Coalesce widget changes until the gesture settles.
+        this.doc.addEventListener('scroll', event => {
+            if (event.target === this.observedChat) this.scrollUntil = Date.now() + 120;
+        }, { capture: true, passive: true, signal: this.controller.signal });
         // Delegate from the document so replacing #chat does not lose handlers.
         this.doc.addEventListener('input', event => {
             const input = event.target.closest('#chat .cache-memory-message [data-edit-field]');
@@ -3987,6 +4006,7 @@ export class CacheMemoryUI {
         clearTimeout(this.saveNoticeTimer);
         for (const toast of this.noticeToasts ?? []) this.root.toastr?.clear?.(toast, { force: true });
         clearTimeout(this.settingsSaveTimer);
+        clearTimeout(this.messageRenderTimer);
         clearTimeout(this.settingInputTimer);
         clearTimeout(this.apiKeySaveTimer);
         this.modelList.cancelScheduled();

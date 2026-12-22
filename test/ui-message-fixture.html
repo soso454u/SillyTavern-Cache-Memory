@@ -73,6 +73,13 @@ try {
     await settle();
     assert('锚点替换和同帧重复通知只刷新目标消息，保留原有组件', JSON.stringify(renders) === '[[0]]'
         && otherWidget && document.querySelector('[mesid="1"] details') === otherWidget && widget() === firstWidget);
+    renders.length = 0;
+    document.getElementById('chat').dispatchEvent(new Event('scroll'));
+    ui.queueMessageRender(0); ui.queueMessageRender(1);
+    await settle();
+    assert('滚动期间暂缓楼层更新', renders.length === 0);
+    await new Promise(resolve => setTimeout(resolve, 155));
+    assert('滚动结束后合并补绘，不丢更新', JSON.stringify(renders) === '[[0,1]]');
     settings.enabled = false; ui.renderMessageMemories(); await settle();
     assert('禁用后观察器不重新插入入口', !widget()); settings.enabled = true; ui.renderMessageMemories();
     document.documentElement.style.setProperty('--SmartThemeBodyColor', '#2b3d4f'); document.documentElement.style.setProperty('--SmartThemeBlurTintColor', '#f6f2eb'); document.body.style.background = '#f6f2eb';

@@ -64,13 +64,14 @@ async function runtimeFixture(t, { blocked = false, invalid = false, shortHistor
                 CP: '[CHECKPOINT]\n[Stage Story]\n信使与医师商定了通信约定。', Long: '[STORY_ARC]\n医师与信使完成通信，并约定继续合作。\n[LONG_MEMORY]\n无' }[kind] };
         }
     }
+    const saveSettingsDebounced = t.mock.fn();
     const bindings = { ...modules, chat, chat_metadata: metadata,
         eventSource: { on: (name, fn) => handlers.set(name, fn), off: name => handlers.delete(name) }, event_types: {
             CHARACTER_MESSAGE_RENDERED: 'rendered', GENERATION_STOPPED: 'stopped', GENERATION_ENDED: 'ended', CHAT_CHANGED: 'changed',
             MESSAGE_DELETED: 'deleted', MESSAGE_SWIPED: 'swiped', MESSAGE_EDITED: 'edited', MESSAGE_UPDATED: 'updated', MESSAGE_RECEIVED: 'received', MESSAGE_SWIPE_DELETED: 'swipeDeleted', WORLD_INFO_ACTIVATED: 'worldActivated', GENERATION_STARTED: 'started',
         },
         extension_prompt_roles: {}, extension_prompt_types: {}, getCurrentChatId: () => context.chatId, isGenerating: () => generating,
-        saveSettingsDebounced() {}, setExtensionPrompt() {}, extension_settings: { [defaults.MODULE_ID]: settings }, getContext: () => context, promptManager: null,
+        saveSettingsDebounced, setExtensionPrompt() {}, extension_settings: { [defaults.MODULE_ID]: settings }, getContext: () => context, promptManager: null,
         SummaryApiClient: Client, ApiCacheAdapterBridge: EmptyClient, CacheMemoryInjectionPublisher: Publisher, MemoryServerClient: Server, CacheMemoryUI: UI,
         window, document, requestAnimationFrame: fn => setTimeout(fn, 0), cancelAnimationFrame: clearTimeout };
     const runtime = new Function(...Object.keys(bindings), `${source}\nreturn {store, summarizer, persistence, refreshChatState, historyInterceptor, onHotUnload, ui, updateSettings};`)(...Object.values(bindings));
@@ -84,7 +85,7 @@ async function runtimeFixture(t, { blocked = false, invalid = false, shortHistor
             callback?.();
         }
     };
-    return { ...runtime, chat, context, calls, publications, statuses, handlers, hold, runTimers,
+    return { ...runtime, chat, context, calls, publications, statuses, handlers, hold, runTimers, saveSettingsDebounced,
         async newChat(name, saved = null) {
             context.chatId = name;
             chat.splice(0, chat.length, { mes: '新聊天开场白', send_date: name });
@@ -533,4 +534,48 @@ test('same open chat with independent API off saves each reply, repairs a missed
     assert.equal(f.remote.checkpoints.length, 2);
     assert.equal(f.remote.longMemories.length, 2);
     assert.equal(f.summarizer.getSettings().independentApi, false);
+});
+
+test('each generated memory and its Rolling snapshot share one verified native save, independent API off', async t => {
+    const f = await runtimeFixture(t);
+    const read = t.mock.method(f.persistence, 'readRemoteStore');
+    const write = t.mock.method(f.context, 'saveMetadata');
+    const patch = { autoSummarize: true, independentApi: false, longMemoryInterval: 50 };
+    f.updateSettings(patch);
+    const saves = f.saveSettingsDebounced.mock.callCount();
+    f.updateSettings(patch);
+    await f.ui.callbacks.persistSettings();
+    for (const turn of [6, 7]) {
+        f.setGenerating(true);
+        f.chat.push({ mes: '用户输入' + turn, is_user: true }, { mes: '新的回复' + turn, gen_started: 'turn' + turn });
+        f.handlers.get('received')(f.chat.length - 1);
+        f.setGenerating(false);
+        f.handlers.get('ended')();
+        f.runTimers();
+        await f.summarizer.queue;
+        await f.summarizer.waitForAutomaticBackfill();
+        await settle();
+        const count = turn === 6 ? 3 : 4; // Turn 6 repairs floor 2 and the first checkpoint too.
+        assert.equal(f.calls.length, count);
+        assert.equal(write.mock.callCount(), count);
+        assert.equal(read.mock.callCount(), count * 2);
+        assert.equal(f.remote.injectionSnapshot.value, f.publications.at(-1));
+        assert.equal(f.persistence.pending.size, 0);
+        assert.equal(f.persistence.getState().state, 'confirmed');
+        assert.equal(f.saveSettingsDebounced.mock.callCount(), saves);
+    }
+});
+
+test('an unconfirmed generated snapshot cannot replace the active prompt', async t => {
+    const f = await runtimeFixture(t, { generating: false });
+    const before = f.publications.at(-1);
+    const entry = getAssistantMessages(f.chat)[1];
+    t.mock.method(f.context, 'saveMetadata', async () => {
+        assert.equal(f.publications.at(-1), before);
+        throw new Error('write rejected');
+    });
+    await assert.rejects(f.summarizer.summarizeMessage(entry.messageId), { code: 'SAVE_UNCONFIRMED' });
+    assert.equal(f.publications.at(-1), before);
+    assert.equal(f.store.getSummary(entry.messageId), null);
+    assert.equal(f.persistence.pending.size, 1);
 });

@@ -1,7 +1,7 @@
-import { LocalMemoryStorage } from './local-memory-storage.js?v=1.27.75';
-import { aggregateVersion, summaryVersion, memoryContentDigest, mergeForCurrentChat, mergeMemoryStoresSafely, normalizeStore } from './memory-store.js?v=1.27.75';
-import { retryOperation, waitForRetry } from './retry.js?v=1.27.75';
-import { chatFileIdentity, memoryFromChatFile } from './chat-file.js?v=1.27.75';
+import { LocalMemoryStorage } from './local-memory-storage.js?v=1.27.76';
+import { aggregateVersion, summaryVersion, memoryContentDigest, mergeForCurrentChat, mergeMemoryStoresSafely, normalizeStore } from './memory-store.js?v=1.27.76';
+import { retryOperation, waitForRetry } from './retry.js?v=1.27.76';
+import { chatFileIdentity, memoryFromChatFile } from './chat-file.js?v=1.27.76';
 
 export const MEMORY_SAVE_STATES = Object.freeze({
     PENDING: 'pending',
@@ -13,16 +13,17 @@ export const MEMORY_SAVE_STATES = Object.freeze({
 });
 
 export function createMemoryVerificationScheduler({ getChatId, canCheck, check, signal, onError = () => {},
-    now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
+    now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, idleInterval = 60000 }) {
     const interval = 60000;
     let chatId, timer = null, timerAt, lastCheck = -Infinity, nextCheck;
-    let retryAt = 0, requestedAt = Infinity, failures = 0, running = false, needsProbe = false, eligible = false;
+    let retryAt = 0, requestedAt = Infinity, recoveryAt = Infinity;
+    let failures = 0, running = false, needsProbe = false, eligible = false;
 
     const clear = () => {
         if (timer !== null) clearTimer(timer);
         timer = null;
     };
-    const reconcile = ({ immediate = false, probe = false, force = false } = {}) => {
+    const reconcile = ({ immediate = false, probe = false, force = false, checkAt = Infinity } = {}) => {
         if (signal.aborted) return;
         needsProbe ||= probe;
         const active = getChatId();
@@ -30,9 +31,11 @@ export function createMemoryVerificationScheduler({ getChatId, canCheck, check, 
             chatId = active;
             lastCheck = -Infinity;
             nextCheck = now() + interval;
-            requestedAt = Infinity;
+            requestedAt = recoveryAt = Infinity;
             failures = 0;
         }
+        // An earlier focus check must not consume a later recovery deadline.
+        recoveryAt = Math.min(recoveryAt, checkAt);
         const resumed = !eligible;
         eligible = Boolean(active && canCheck(active));
         if (!eligible) { clear(); return; }
@@ -41,7 +44,7 @@ export function createMemoryVerificationScheduler({ getChatId, canCheck, check, 
             requestedAt = Math.min(requestedAt, force || needsProbe ? soon : Math.max(soon, lastCheck + 5000));
         }
         if (running) return;
-        const at = Math.max(retryAt, Math.min(nextCheck, requestedAt));
+        const at = Math.max(retryAt, Math.min(nextCheck, requestedAt, recoveryAt));
         if (timer !== null && timerAt === at) return;
         clear();
         timerAt = at;
@@ -54,11 +57,13 @@ export function createMemoryVerificationScheduler({ getChatId, canCheck, check, 
         running = true;
         lastCheck = now();
         requestedAt = Infinity;
+        if (lastCheck >= recoveryAt) recoveryAt = Infinity;
         const probe = needsProbe;
         needsProbe = false;
-        let failed = false;
+        let failed = false, confirmed = false;
         try {
             const result = await check(active, { probe });
+            confirmed = result?.state === MEMORY_SAVE_STATES.CONFIRMED;
             failed = [MEMORY_SAVE_STATES.FAILED, MEMORY_SAVE_STATES.UNKNOWN, 'deferred'].includes(result?.state);
             if (result?.state === 'deferred') retryAt = now() + Math.max(interval, result.retryAfterMs || 0);
         } catch (error) {
@@ -68,7 +73,8 @@ export function createMemoryVerificationScheduler({ getChatId, canCheck, check, 
             running = false;
             if (active === chatId) {
                 failures = failed ? failures + 1 : 0;
-                nextCheck = now() + Math.min(300000, interval * 2 ** Math.min(3, Math.max(0, failures - 1)));
+                const delay = confirmed ? idleInterval : interval * 2 ** Math.max(0, failures - 1);
+                nextCheck = now() + Math.min(300000, delay);
             }
             reconcile();
         }
@@ -946,7 +952,7 @@ export class MemoryPersistenceCoordinator {
                     delete replacement.store.replacementView;
                     if (!pending && this.getState(id).state === MEMORY_SAVE_STATES.CONFIRMED && String(this.getChatId()) === id) {
                         this.replacementStores.delete(id);
-                        replacement.store.persist(replacement.reason);
+                        replacement.store.notifyChange(replacement.store.current(), replacement.reason, replacement.messageIndex);
                     }
                 }
             }
@@ -1099,25 +1105,26 @@ export class MemoryPersistenceCoordinator {
             if (!pending && replacement && String(this.getChatId()) === id && this.getState(id).state === MEMORY_SAVE_STATES.CONFIRMED) {
                 this.replacementStores.delete(id);
                 delete replacement.store.replacementView;
-                replacement.store.persist(replacement.reason);
+                // Already written and verified. Notify observers without enqueuing another save.
+                replacement.store.notifyChange(replacement.store.current(), replacement.reason, replacement.messageIndex);
             }
         });
         this.running.set(id, task);
         return task;
     }
 
-    commitReplacement(store, mutate, assertActive = () => {}) {
+    commitReplacement(store, mutate, assertActive = () => {}, prepare) {
         const chatId = String(this.getChatId()), epoch = this.epoch;
         const previous = this.replacementRuns.get(chatId) ?? Promise.resolve();
         const task = previous.catch(() => {}).then(() => {
             if (String(this.getChatId()) !== chatId || this.epoch !== epoch) throw Object.assign(new Error('聊天已切换，取消旧聊天替换'), { code: 'CHAT_CHANGED' });
-            return this.performReplacement(store, mutate, assertActive);
+            return this.performReplacement(store, mutate, assertActive, prepare);
         }).finally(() => { if (this.replacementRuns.get(chatId) === task) this.replacementRuns.delete(chatId); });
         this.replacementRuns.set(chatId, task);
         return task;
     }
 
-    async performReplacement(store, mutate, assertActive) {
+    async performReplacement(store, mutate, assertActive, prepare) {
         const chatId = String(this.getChatId()), epoch = this.epoch;
         let state = await this.flushReplacement(chatId, epoch, true);
         if (state.state !== MEMORY_SAVE_STATES.CONFIRMED) throw Object.assign(new Error(`原记忆尚未确认，未替换：${state.detail}`), { code: 'SAVE_UNCONFIRMED' });
@@ -1128,10 +1135,14 @@ export class MemoryPersistenceCoordinator {
         // Build the complete replacement without publishing/injecting it. The
         // old effective snapshot stays visible until the server confirms it.
         store.persist = why => { reason = why; return store.current(); };
-        try { result = mutate(); candidate = clone(store.current()); }
-        finally { store.persist = persist; this.getMetadata().cache_memory = previous; }
+        try {
+            result = mutate();
+            prepare?.(reason);
+            candidate = clone(store.current());
+            candidate.updatedAt = new Date().toISOString();
+        } finally { store.persist = persist; this.getMetadata().cache_memory = previous; }
         store.replacementView = clone(previous);
-        this.replacementStores.set(chatId, { store, reason });
+        this.replacementStores.set(chatId, { store, reason, messageIndex: reason === 'new summary' ? result?.messageIndex : undefined });
         const resume = this.pauseSaves(chatId);
         try {
             await this.enqueue(candidate, reason);

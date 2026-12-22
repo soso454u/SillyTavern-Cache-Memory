@@ -1,9 +1,9 @@
-import { getSummaryEntries } from './opening-source.js?v=1.27.75';
-import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.75';
-import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.75';
-import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.75';
-import { isRejectedSummary } from './response-quality.js?v=1.27.75';
-import { summaryUserSource, timeJumpEvidence, isLongTimeJump } from './summary-source.js?v=1.27.75';
+import { getSummaryEntries } from './opening-source.js?v=1.27.76';
+import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.76';
+import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.76';
+import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.76';
+import { isRejectedSummary } from './response-quality.js?v=1.27.76';
+import { summaryUserSource, timeJumpEvidence, isLongTimeJump } from './summary-source.js?v=1.27.76';
 
 export const STORE_VERSION = 6;
 const completeSummaryIndexes = new WeakSet();
@@ -246,11 +246,15 @@ export class MemoryStore {
         if (['memory maintenance', 'memory import', 'state management'].includes(reason) && store.injectionSnapshot) store.injectionSnapshot.needsRebuild = true;
         store.updatedAt = new Date().toISOString();
         this.saveMetadata(store, reason);
+        if (notify) this.notifyChange(store, reason);
+        return store;
+    }
+
+    notifyChange(store, reason, messageIndex) {
         const batch = this.aggregateBatches.get(store.chatId);
         if (batch && ['new checkpoint', 'new long memory', 'aggregate failed'].includes(reason)) {
             if (!batch.reason || reason === 'new long memory' || (batch.reason === 'aggregate failed' && reason === 'new checkpoint')) batch.reason = reason;
-        } else if (notify) this.onChange(store, reason);
-        return store;
+        } else this.onChange(store, reason, messageIndex);
     }
 
     async withAggregateBatch(callback) {
@@ -992,7 +996,9 @@ export function mergeMemoryStoresThreeWay(baseValue, localValue, remoteValue, ch
         // projection difference a conflict between otherwise disjoint facts.
         merged.injectionSnapshot = { ...structuredClone(local.injectionSnapshot), needsRebuild: true };
     }
-    if (merged.injectionSnapshot && !sameRecord(local.injectionSnapshot, remote.injectionSnapshot)) merged.injectionSnapshot.needsRebuild = true;
+    // A projection prepared with a local edit is still current if the server has not changed.
+    if (merged.injectionSnapshot && !sameRecord(local.injectionSnapshot, remote.injectionSnapshot)
+        && !sameRecord(remote, base)) merged.injectionSnapshot.needsRebuild = true;
     applyMemoryTombstones(merged);
     return { merged, conflicts };
 }

@@ -290,7 +290,7 @@
 .cache-memory-card pre { margin: 9px 0; padding: 10px; max-height: 240px; overflow: auto; border-radius: 7px; background: var(--cm-soft); color: var(--cm-ink, #27364a); white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; line-height: 1.55; }
 .cache-memory-empty { color: var(--cm-muted); }
 .cache-memory-missing { margin: 8px 0 18px; padding: 11px; border: 1px solid var(--cm-warning-border, #f1cc8c); border-left: 4px solid var(--cm-warning, #c87808); border-radius: 8px; background: var(--cm-warning-bg, #fff8e8); color: var(--cm-warning-ink, #7b4705); }
-body.cache-memory-config-open { overflow: hidden; }
+body.cache-memory-config-open:has(#cache-memory-config:not([hidden])) { overflow: hidden; }
 
 .cache-memory-modal-overlay {
     position: fixed;

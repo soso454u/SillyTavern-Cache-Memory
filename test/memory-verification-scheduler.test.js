@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryVerificationScheduler } from '../src/persistence.js';
 
-function fixture(check) {
+function fixture(check, idleInterval) {
     let time = 0, nextId = 0;
     const timers = new Map(), calls = [], controller = new AbortController();
     const state = { chat: null, enabled: false, pending: false, visible: true, online: true };
-    const reconcile = createMemoryVerificationScheduler({ getChatId: () => state.chat,
+    const reconcile = createMemoryVerificationScheduler({ idleInterval, getChatId: () => state.chat,
         canCheck: () => state.visible && state.online && (state.enabled || state.pending),
         check: async (id, flags) => { calls.push({ id, ...flags }); return check?.(id, flags); }, signal: controller.signal,
         now: () => time, setTimer: (callback, delay) => { timers.set(++nextId, { callback, at: time + delay }); return nextId; },
@@ -92,5 +92,23 @@ test('a throttled background read respects Retry-After even on focus and reconne
     assert.equal(f.calls.length, 1);
     await f.advance(1);
     assert.equal(f.calls.length, 2);
+    f.controller.abort();
+});
+
+test('confirmed idle chats poll less, but a scheduled recovery still checks on time', async () => {
+    const f = fixture(() => ({ state: 'confirmed' }), 180000);
+    Object.assign(f.state, { chat: 'a', enabled: true });
+    f.reconcile({ immediate: true });
+    await f.advance(250);
+    await f.advance(120000);
+    assert.equal(f.calls.length, 1);
+    await f.advance(60000);
+    assert.equal(f.calls.length, 2);
+    f.reconcile({ checkAt: 240250 });
+    f.reconcile({ immediate: true });
+    await f.advance(5000);
+    assert.equal(f.calls.length, 3);
+    await f.advance(55000);
+    assert.equal(f.calls.length, 4);
     f.controller.abort();
 });
