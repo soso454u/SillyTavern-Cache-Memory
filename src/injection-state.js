@@ -1,5 +1,5 @@
-import { calendarDate } from './story-metadata.js?v=1.27.76';
-import { isLongTimeJump } from './summary-source.js?v=1.27.76';
+import { calendarDate } from './story-metadata.js?v=1.27.77';
+import { isLongTimeJump } from './summary-source.js?v=1.27.77';
 
 // Source order, not the maximum year, determines the latest point on a timeline.
 // A dated observation is still evidence, not proof a task expired or was completed.
@@ -8,8 +8,12 @@ export function pastStateSelector(summaries, latest) {
         ? Math.max(floor, row.floor) : floor, -1);
     const today = calendarDate(latest?.time);
     return row => {
-        if (row.manual || row.playerCorrection || row.kind !== 'state' || row.category === 'milestone') return false;
+        if (row.manual || row.playerCorrection || row.category === 'milestone') return false;
         const text = row.key + ' ' + row.value;
+        // A time-bound progress report can be stale even without a settlement.
+        // Keep the obligation and its conditions, without declaring completion.
+        if (row.kind !== 'state' && !(row.kind === 'thread' && row.lifetime === 'temporary'
+            && /今天|明天|今日|明日|当日|当天|今晚|明早|尚未到岗|尚未到场/u.test(text))) return false;
         const transient = row.lifetime === 'temporary' || /尚未|目前|等待|当前|暂时|刚会|现任|如今/u.test(text);
         const dated = /年龄|年纪|职务|职位|就读|发育|语言能力|\bage\b/iu.test(row.key)
             || ['identity', 'profile'].includes(row.category) && /[零〇一二两三四五六七八九十百\d]岁(?=零|半|[，。；]|$)/u.test(row.value);

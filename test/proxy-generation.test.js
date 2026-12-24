@@ -127,6 +127,12 @@ test('connection failures expose authentication, permission, endpoint, rate-limi
     }
 });
 
+test('explicit provider key errors survive a proxy HTTP failure without upstream status', async t => {
+    const { client, root } = fixture(t);
+    root.fetch = async () => new Response(JSON.stringify({ error: { message: 'The API key or AK/SK in the request is missing or invalid.' } }), { status: 400 });
+    await assert.rejects(client.test(), error => error.code === 'ST_PROXY_HTTP_ERROR' && error.category === 'authentication_error');
+});
+
 test('proxy 403, network failures and a missing route all fail closed without direct generation', async t => {
     const { client, root } = fixture(t);
     root.fetch = async () => new Response('Invalid CSRF token', { status: 403 });

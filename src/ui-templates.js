@@ -1,6 +1,6 @@
-import { ROLLING_TOKEN_TARGET, ROLLING_TOKEN_LIMIT } from './injection-budget.js?v=1.27.76';
-import { GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.76';
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.76';
+import { ROLLING_TOKEN_TARGET, ROLLING_TOKEN_LIMIT } from './injection-budget.js?v=1.27.77';
+import { GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.77';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.77';
 
 export const ROOT_ID = 'cache-memory-settings';
 export const CONFIG_ID = 'cache-memory-config';
@@ -154,6 +154,7 @@ export function configTemplate() {
                             <label>阶段总结目标长度<input type="number" min="100" data-setting="checkpointMaxLength"></label>
                             <label>长期总结目标长度<input type="number" min="200" data-setting="longMemoryMaxLength"></label>
                         </div>
+                        <label class="cache-memory-toggle"><span><strong>精简偏长的小总结</strong><small>默认模板新生成的摘要超过目标 15% 时，按整句节选事件，可能略去细节。可在记忆管理查看精简前全文。</small></span><input type="checkbox" data-setting="compactGeneratedSummary"></label>
                         <small class="cache-memory-help">默认每 5 层生成阶段总结，每 50 层生成长期总结。</small>
                     </section>
 

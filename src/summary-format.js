@@ -4,6 +4,11 @@ const SUMMARY_MARKER = /^\s*\[SUMMARY\]\s*$/gim;
 const SECTION_MARKER = /^\s*\[(Title|Characters|StoryTime|Location|Event|State|Open|Quote|KEEP|Changes)\]\s*$/gim;
 const sectionKey = name => name.toLowerCase() === 'storytime' ? 'storyTime' : name.toLowerCase();
 
+export function summaryLength(record) {
+    return [record.title, record.characters, record.event, record.state, record.open, record.quote, record.keep]
+        .map(value => String(value ?? '').trim()).filter(Boolean).join('\n').length;
+}
+
 export function selectFinalSummaryBlock(value) {
     const text = String(value ?? '').trim();
     const markers = [...text.matchAll(SUMMARY_MARKER)];

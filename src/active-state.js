@@ -1,7 +1,7 @@
-import { parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.76';
-import { playerCorrectionEvidence, isLongTimeJump } from './summary-source.js?v=1.27.76';
-import { fnv1a } from './utils.js?v=1.27.76';
-import { isRejectedSummary } from './response-quality.js?v=1.27.76';
+import { parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.77';
+import { playerCorrectionEvidence, isLongTimeJump } from './summary-source.js?v=1.27.77';
+import { fnv1a } from './utils.js?v=1.27.77';
+import { isRejectedSummary } from './response-quality.js?v=1.27.77';
 
 export const ACTIVE_THREAD_STATUSES = ['published', 'active', 'ready', 'unclaimed'];
 export const isTrackedActive = item => !item?.previousEra && (item?.kind === 'thread' ? ACTIVE_THREAD_STATUSES.includes(item.status) : item?.status === 'active');
@@ -30,6 +30,18 @@ const subjectKey = item => item.kind === 'thread' ? threadKey(item.key)
     : item.category === 'attribute' ? attributeKey(item.key) : clean(item.key);
 const sameSubject = (a, b) => a.kind === b.kind && a.entity === b.entity
     && subjectKey(a) === subjectKey({ ...b, category: b.category || a.category });
+
+// Evidence that only mentions one person cannot bind a second person's name.
+function unsupportedName(row) {
+    if (row.kind !== 'state' || row.status !== 'active' || row.manual || !row.evidence
+        || !/^(?:姓名|名字|本名|真名|全名|别名|name|alias)$/iu.test(row.key)) return false;
+    return !clean(row.evidence).includes(row.entity) || !clean(row.evidence).includes(row.value);
+}
+
+export function pendingReward(row) {
+    return row.acquisition === 'pending' && (row.manual || row.kind !== 'thread' || row.status === 'unclaimed' || row.lifetime !== 'temporary'
+        || /奖励|领取|发放|报酬|赏金|reward/iu.test([row.key, row.value, row.condition, row.evidence].join(' ')));
+}
 
 function confirmedContinuityChange(change) {
     if (change.category === 'milestone') {
@@ -112,6 +124,7 @@ export function parseStateChanges(text, source, known = [], { advanced = false, 
             actors: Array.isArray(row.actors) ? row.actors.map(clean).filter(Boolean) : byId.get(id)?.actors ?? [entity],
             category: clean(row.category || byId.get(id)?.category), acquisition: ['pending', 'obtained'].includes(row.acquisition) ? row.acquisition : byId.get(id)?.acquisition ?? (row.category === 'reward' ? 'pending' : 'obtained'),
             condition: Object.hasOwn(row, 'condition') ? clean(row.condition) : byId.get(id)?.condition ?? '', lifetime: ['temporary', 'permanent'].includes(row.lifetime) ? row.lifetime : byId.get(id)?.lifetime ?? 'permanent' };
+        if (unsupportedName(change)) return [];
         if (change.playerEstablished && change.status === 'active') change.lifetime = 'permanent';
         if (!isContinuityChange(change)) return [change];
         if (!change.reviewOnly && !change.playerCorrection && !confirmedContinuityChange(change)) return [];
@@ -222,8 +235,8 @@ export function projectActiveState(store, throughFloor = Infinity, { forMemory =
     const keysById = new Map();
     const keysBySubject = new Map();
     const replay = (change, source) => {
-        if (forMemory && isReferenceOnly(change)) return;
         if (!change?.id || !['thread', 'state'].includes(change.kind)) return;
+        if (forMemory && (isReferenceOnly(change) || unsupportedName(change))) return;
         if (isContinuityChange(change) && !change.manual
             && (!change.evidence || !change.reviewOnly && !change.playerCorrection && !confirmedContinuityChange(change))) return;
         if (change.kind === 'state' && !change.manual && change.status === 'active' && change.lifetime === 'temporary'
@@ -374,7 +387,7 @@ export function projectedStateVersion(rows) {
 
 export function trackedLines(store, throughFloor, kind) {
     return projectActiveState(store, throughFloor, { forMemory: true }).filter(item => item.kind === kind && !item.needsReview && isTrackedActive(item))
-        .map(item => `- ${item.entity} · ${item.key}：${item.value}${item.acquisition === 'pending' ? '（尚未领取）' : ''}${item.condition ? `；条件：${item.condition}` : ''}`);
+        .map(item => `- ${item.entity} · ${item.key}：${item.value}${pendingReward(item) ? '（尚未领取）' : ''}${item.condition ? `；条件：${item.condition}` : ''}`);
 }
 
 export function matchesTrackedFact(fact, item) {
@@ -442,8 +455,8 @@ export function reconcileTrackedCheckpoint(content, store, throughFloor, startFl
         // an older tracked value. Exact flat fields are replaced once, observers stay separate.
         const lines = rows.filter(item => sectionFor(item) === section && isTrackedActive(item)
             && !(item.sourceFloor < startFloor && retained.some(line => matchesTrackedFact({ text: line }, item))))
-            .map(item => `- ${item.entity} · ${item.key}：${item.value}${item.acquisition === 'pending' ? '（尚未领取）' : ''}${item.condition ? `；条件：${item.condition}` : ''}`);
-        if (section === 'Current State') lines.push(...rows.filter(item => item.kind === 'thread' && !item.previousEra && !isTrackedActive(item) && item.acquisition === 'pending')
+            .map(item => `- ${item.entity} · ${item.key}：${item.value}${pendingReward(item) ? '（尚未领取）' : ''}${item.condition ? `；条件：${item.condition}` : ''}`);
+        if (section === 'Current State') lines.push(...rows.filter(item => item.kind === 'thread' && !item.previousEra && !isTrackedActive(item) && pendingReward(item))
             .map(item => `- ${item.entity} · ${item.key}奖励：${item.value}（任务已结束，奖励尚未领取）`));
         if (!existing && !lines.length) continue;
         const replacement = `[${section}]\n${[...retained.filter(line => line.trim() && !/^无[。.]?$/.test(line.trim())), ...lines].join('\n') || '无'}`;

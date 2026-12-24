@@ -159,6 +159,23 @@ function eventCandidates(event, facts, summary, nearBoundary) {
     return ranked.filter(part => !keep.has(part.i));
 }
 
+// A new floor may exceed its target even with a short prompt. Only remove
+// complete sentences, keeping the same protected evidence as Rolling.
+export function compactFloorEvent(record, excess) {
+    if (excess <= 0) return record.event;
+    const parts = sentences(record.event);
+    if (parts.length < 2) return record.event;
+    const candidates = eventCandidates({ parts, topic: record.title }, record.stateChanges ?? [], true, true);
+    candidates.sort((a, b) => a.priority - b.priority || a.score - b.score);
+    for (const { i, priority } of candidates) {
+        if (excess <= 0) break;
+        if (priority >= 4 || /(?:已完成|完成了|结算|未领取|已领取|首次|第一次|从来没|从来不|始终没有)/u.test(parts[i])) continue;
+        excess -= parts[i].length - 1;
+        parts[i] = null;
+    }
+    return parts.map((text, i) => text ?? (parts[i - 1] === null ? '' : '…')).join('').trim();
+}
+
 function protectedBlockIds(store) {
     const ids = new Set();
     const edited = row => row.manualEdited || row.status === 'manual-edited';

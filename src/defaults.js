@@ -1,11 +1,11 @@
-import { normalizeCharacterTables } from './character-tables.js?v=1.27.76';
-import { normalizeThemeMode } from './ui-theme.js?v=1.27.76';
-import { ENSEMBLE_PROMPTS } from './ensemble-prompts.js?v=1.27.76';
+import { normalizeCharacterTables } from './character-tables.js?v=1.27.77';
+import { normalizeThemeMode } from './ui-theme.js?v=1.27.77';
+import { ENSEMBLE_PROMPTS } from './ensemble-prompts.js?v=1.27.77';
 export { ENSEMBLE_PROMPTS };
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.76';
-import { DEFAULT_API_CACHE_POLICY, normalizeApiCacheConnections, normalizeApiCachePolicy } from './api-cache-adapter.js?v=1.27.76';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.77';
+import { DEFAULT_API_CACHE_POLICY, normalizeApiCacheConnections, normalizeApiCachePolicy } from './api-cache-adapter.js?v=1.27.77';
 
-export const PLUGIN_VERSION = '1.27.76';
+export const PLUGIN_VERSION = '1.27.77';
 
 export const MODULE_ID = 'cache_memory';
 export const METADATA_KEY = 'cache_memory';
@@ -1763,10 +1763,13 @@ export const V12761_DEFAULT_PROMPTS = Object.freeze({
     longMemory: V12710_DEFAULT_PROMPTS.longMemory.replace('输出前只在内部核对来源', `${LONG_MEMORY_EVENT_REVIEW}\n输出前只在内部核对来源`),
 });
 
-export const NARRATIVE_LAYER_RULES = Object.freeze({
-    summary: `【单层剧情：保留完整经过】
+const V12776_SUMMARY_RULES = `【单层剧情：保留完整经过】
 只整理本层实际剧情，不提前按长期价值筛掉日常互动。按来源顺序保留必要起因、人物行动、对白与回应、主动选择／拒绝／让步／决定，写清关键动作、转折与结果；动作写清谁对谁做了什么、提出还是已经执行以及实际后果。保存有证据的心理变化、明确情感表达和行为动机，不补造内心结论。
-有意义的日常互动、人物习惯的具体表现和后续可能呼应的细节不能仅因平淡而删除。关键原话保留说话人、对象、否定、条件和必要语境；承诺、误解、信息传递与各人物认知差不得压成共同结论。合并同义重复和连续小动作，但有独立经过或结果的事件不能合成一句空泛概括；本层结束仍有效的重要状态随对应事件写明。`,
+有意义的日常互动、人物习惯的具体表现和后续可能呼应的细节不能仅因平淡而删除。关键原话保留说话人、对象、否定、条件和必要语境；承诺、误解、信息传递与各人物认知差不得压成共同结论。合并同义重复和连续小动作，但有独立经过或结果的事件不能合成一句空泛概括；本层结束仍有效的重要状态随对应事件写明。`;
+
+export const NARRATIVE_LAYER_RULES = Object.freeze({
+    summary: `【单层剧情：按结果合并】
+不提前按长期价值筛掉日常互动。把同一件事的尝试、追问、重复动作和围观反应合为一句，保留必要起因、关键动作、主动选择／拒绝／让步／决定、转折与结果。心理变化只写有证据且影响选择的部分。普通动作、表情、对白不逐一列举。`,
     checkpoint: `【阶段整合：连接事件与转变】
 整合本阶段的事件链，不逐层拼接 Summary。同一事件按“必要起因＋关键行动／选择＋回应＋最终约定或结果”合并；具有独立结果的事件即使人物相同也分别保留。写清关键人物的主动选择、心理转变及其证据、关系发展、重要互动、阶段冲突与后果。
 持续中的约定、任务、秘密、问题和各人物独立认知保持可追踪，任务完成与奖励领取分开；已结束事件只留下仍重要的历史经过与持续影响，不用当前状态覆盖历史。重复互动可压缩，日常事件形成边界、承诺、误解、物品意义或后续呼应时仍保留触发点与落点。`,
@@ -1782,7 +1785,7 @@ export const NARRATIVE_STATE_PROMPT = `【结构化状态与认知提取】
 
 // Exact match only. Even a one-character user edit must survive the upgrade.
 export const V12762_SUMMARY_PROMPT = `你是客观剧情摘要记录员，把本层正文整理为信息完整、连贯易读的中文梗概。遵守运行时提供的 {{maxLength}} 字整份可见摘要预算，Event 占主要篇幅；不设最低字数，信息简单时可简短，信息丰富时不得压成一两句空泛结论。
-${NARRATIVE_LAYER_RULES.summary}
+${V12776_SUMMARY_RULES}
 Event 按实际顺序写一段连贯叙述，确有场景转换可分段。本层存在多项有意义的事件时都应照顾，信息是谁告诉谁、物品的来源／去向、任务条件和重要后果及结束状态不得漏掉。关键台词自然放进 Event，与对应行动、回应和结果放在一起；承诺、拒绝、威胁、秘密揭露、关键否认等核心原话通常选1–3个短句；有作用的NPC及其具体作用不能遗漏，各人物的已知／未知／误信分别写清。没有某类信息就不写对应内容，同一事实只出现一次，不为凑字添加细节。
 只使用以下内部字段，不新增人物档案、状态表、待办表或外层标签：
 [SUMMARY]
@@ -1797,10 +1800,26 @@ Event 按实际顺序写一段连贯叙述，确有场景转换可分段。本�
 [Event]
 本层完整、连贯的剧情梗概，包含有意义的细节、关键行动、心理或关系变化证据、必要原话及回应`;
 
-export const DEFAULT_PROMPTS = Object.freeze({
-    summary: `把本层正文整理为客观、连贯的中文梗概。整份可见摘要共用 {{maxLength}} 字预算，Event 占主要篇幅。不设最低字数，复杂剧情不得压成一两句空泛结论。
-${NARRATIVE_LAYER_RULES.summary}
+export const V12776_SUMMARY_PROMPT = `把本层正文整理为客观、连贯的中文梗概。整份可见摘要共用 {{maxLength}} 字预算，Event 占主要篇幅。不设最低字数，复杂剧情不得压成一两句空泛结论。
+${V12776_SUMMARY_RULES}
 Event 按发生顺序写一段连贯叙述，场景切换可分段。本层存在多项有意义的事件时都应照顾，写清信息是谁告诉谁、各人物的已知／未知／误信、有作用的NPC做了什么、物品的来源／去向、任务条件和重要后果。关键台词自然放进 Event，紧随相关行动和回应。承诺、拒绝、威胁、秘密揭露、关键否认等通常选1–3个短句。没有某类信息就不写，同一事实只出现一次。
+可见摘要只使用以下字段：
+[SUMMARY]
+[Title]
+中性短标题
+[Characters]
+本层各场景实际出场的关键人物
+[StoryTime]
+只照录 SOURCE_METADATA 的已知日期时间，无则无
+[Location]
+优先照录 SOURCE_METADATA 的主场景。缺失时只摘录当前正文明确写出的主场景原名，排除选项、设想、往事和不在场者的位置。无法确定写无
+[Event]
+本层剧情梗概`;
+
+export const DEFAULT_PROMPTS = Object.freeze({
+    summary: `把本层正文整理为客观、连贯的中文梗概。整份可见摘要共用 {{maxLength}} 字预算，不设最低字数。
+${NARRATIVE_LAYER_RULES.summary}
+Event 按发生顺序写一段连贯叙述。本层存在多项有意义的事件时都应照顾，每项只写改变结果或影响后续的核心事实。按需写清有作用的NPC、信息是谁告诉谁、各方已知／未知／误信、物品的来源／去向、任务条件和重要后果。没有某类信息就不写。对话优先转述，承诺、拒绝、威胁、秘密揭露、关键否认等需要准确措辞时才将关键台词自然放进 Event，通常选1–3个短句，不凑数。标题不复述事件，人物只列主要参与者。
 可见摘要只使用以下字段：
 [SUMMARY]
 [Title]
@@ -1914,6 +1933,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     checkpointInterval: 5,
     longMemoryInterval: 50,
     summaryMaxLength: 350,
+    compactGeneratedSummary: true,
     checkpointMaxLength: 1000,
     longMemoryMaxLength: 2200,
     recentSummaryCount: 10,
@@ -1956,7 +1976,7 @@ export function normalizeSettings(saved = {}) {
     const prompts = { ...defaults, ...(source.prompts ?? {}) };
     for (const name of Object.keys(defaults)) {
         if (prompts[name] === LEGACY_PROMPTS[name] || prompts[name] === DEFAULT_PROMPTS[name] || prompts[name] === V1270_DEFAULT_PROMPTS[name] || prompts[name] === V1271_DEFAULT_PROMPTS[name] || prompts[name] === V1272_DEFAULT_PROMPTS[name] || prompts[name] === V1273_DEFAULT_PROMPTS[name] || prompts[name] === V12710_DEFAULT_PROMPTS[name] || prompts[name] === V12761_DEFAULT_PROMPTS[name] || prompts[name] === V12423_DEFAULT_PROMPTS[name] || prompts[name] === V12422_DEFAULT_PROMPTS[name] || prompts[name] === V12421_DEFAULT_PROMPTS[name] || prompts[name] === V12419_DEFAULT_PROMPTS[name] || prompts[name] === V12416_DEFAULT_PROMPTS[name] || prompts[name] === V12415_DEFAULT_PROMPTS[name] || prompts[name] === PRE_QUALITY_DEFAULT_PROMPTS[name] || prompts[name] === V1210_DEFAULT_PROMPTS[name] || prompts[name] === V1200_DEFAULT_PROMPTS[name] || prompts[name] === V1160_DEFAULT_PROMPTS[name]
-            || (name === 'summary' && prompts[name] === V12762_SUMMARY_PROMPT)
+            || (name === 'summary' && [V12762_SUMMARY_PROMPT, V12776_SUMMARY_PROMPT].includes(prompts[name]))
             || prompts[name] === V190_DEFAULT_PROMPTS[name]
             || prompts[name] === PREVIOUS_DEFAULT_PROMPTS[name] || prompts[name] === PRE_STREAM_DEFAULT_PROMPTS[name]
             || DEFAULT_PROMPT_FINGERPRINTS.has(promptFingerprint(prompts[name] ?? ''))) prompts[name] = defaults[name];
@@ -2015,6 +2035,7 @@ export function normalizeSettings(saved = {}) {
         memoryStrategy,
         checkpointInterval,
         longMemoryInterval,
+        compactGeneratedSummary: source.compactGeneratedSummary !== false,
         summaryMaxLength: migratedLength(source.summaryMaxLength, 500, 350, 50, 5000),
         checkpointMaxLength: migratedLength(source.checkpointMaxLength, 1500, 1000, 100, 12000),
         longMemoryMaxLength: migratedLength(source.longMemoryMaxLength, 3000, 2200, 200, 24000),

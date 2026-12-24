@@ -269,3 +269,46 @@ test('basic injection omits an exact repeated fact while retaining task conditio
     assert.match(current, /医师 · 线索/);
     assert.match(current, /尚未领取.*必须天亮前抵达/);
 });
+
+test('Rolling drops superseded current values during the recent raw window without publishing future turns', () => {
+    const store = createEmptyStore('recent-state');
+    const old = { ...skill, category: 'knowledge', key: '语言能力', value: '只懂两个词' };
+    store.summaries.m1 = summary(1, [old, { ...old, entity: '同伴' }]);
+    store.summaries.m3 = summary(3, [{ ...old, value: '能说五个词' }]);
+    const render = floor => currentInjectionBlocks(store, { ...normalizeSettings(), injectionFloor: floor, recentRawFloors: 1 })
+        .filter(b => b.type === 'continuity').map(b => b.text).join('\n');
+    assert.match(render(2), /主角 · 语言能力：只懂两个词/);
+    assert.doesNotMatch(render(3), /主角 · 语言能力/);
+    assert.match(render(3), /同伴 · 语言能力：只懂两个词/);
+    assert.match(render(4), /主角 · 语言能力：能说五个词/);
+});
+
+test('date-bound temporary progress is historical, not a reward or an inferred completion', () => {
+    const store = createEmptyStore('progress');
+    const plan = { ...task, lifetime: 'temporary', category: 'task', key: '预约维修', acquisition: 'pending',
+        condition: '师傅完成安装', value: '今天预约，师傅尚未到场' };
+    store.summaries.m1 = { ...summary(1, [plan, { ...plan, key: '护送', value: '护送奖励待领取' }]), storyTime: '2025/01/01' };
+    store.summaries.m2 = { ...summary(2, []), storyTime: '2025/01/02' };
+    const blocks = currentInjectionBlocks(store, { ...normalizeSettings(), injectionFloor: 3, recentRawFloors: 1 });
+    const past = blocks.find(b => b.id === 'continuity:past').text;
+    assert.match(past, /预约维修.*师傅完成安装/);
+    assert.doesNotMatch(past, /尚未领取/);
+    const current = blocks.find(b => b.id === 'continuity:tracked').text;
+    assert.doesNotMatch(current, /预约维修/);
+    assert.match(current, /护送奖励待领取（尚未领取）/);
+    assert.ok(projectActiveState(store).every(isTrackedActive));
+});
+
+test('a name in another person’s action cannot become an identity binding in new or previously saved state', async () => {
+    const { parseStateChanges } = await import('../src/active-state.js');
+    const row = { ...skill, category: 'identity', key: '姓名', entity: '船长', value: '青禾', confirmed: true, evidence: '青禾被牵着手上船' };
+    assert.deepEqual(parseStateChanges(JSON.stringify([row]), row.evidence), []);
+    const evidence = '船长的姓名是青禾';
+    assert.equal(parseStateChanges(JSON.stringify([{ ...row, evidence }]), evidence).length, 1);
+    const store = createEmptyStore('identity');
+    store.summaries.m1 = summary(1, [row]);
+    assert.equal(projectActiveState(store, 1, { forMemory: true }).length, 0);
+    assert.equal(store.summaries.m1.stateChanges.length, 1);
+    store.summaries.m1.stateChanges[0].manual = true;
+    assert.equal(projectActiveState(store, 1, { forMemory: true }).length, 1);
+});

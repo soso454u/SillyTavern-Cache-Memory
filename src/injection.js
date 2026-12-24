@@ -1,15 +1,15 @@
-import { budgetRollingBlocks, renderInjectionBlocks } from './injection-budget.js?v=1.27.76';
-import { mergeStateRows, pastStateSelector } from './injection-state.js?v=1.27.76';
-import { characterTablesEnabled, selectedTableRecords, CHARACTER_TABLES, tableForRecord } from './character-tables.js?v=1.27.76';
-import { INJECTION_MODES } from './defaults.js?v=1.27.76';
-import { checkpointHistoricalFacts, collectKeepItems, formatKeepItems, formatLongFacts, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.76';
-import { stripStructuredSections } from './summary-format.js?v=1.27.76';
-import { hasLastingResult, isContinuityChange, isPriorityContinuityFact, isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState, reconcileTrackedCheckpoint } from './active-state.js?v=1.27.76';
-import { historyPublicationLimit } from './history-handoff.js?v=1.27.76';
-import { stageStartLabel } from './opening-source.js?v=1.27.76';
-import { summaryStoryBlock } from './summary-source.js?v=1.27.76';
-import { aggregateVersion } from './memory-store.js?v=1.27.76';
-import { anchorStoryTime, storyTimeRangeLabel } from './story-metadata.js?v=1.27.76';
+import { budgetRollingBlocks, renderInjectionBlocks } from './injection-budget.js?v=1.27.77';
+import { mergeStateRows, pastStateSelector } from './injection-state.js?v=1.27.77';
+import { characterTablesEnabled, selectedTableRecords, CHARACTER_TABLES, tableForRecord } from './character-tables.js?v=1.27.77';
+import { INJECTION_MODES } from './defaults.js?v=1.27.77';
+import { checkpointHistoricalFacts, collectKeepItems, formatKeepItems, formatLongFacts, isUsableMemory, projectLongFacts, readSection } from './continuity.js?v=1.27.77';
+import { stripStructuredSections } from './summary-format.js?v=1.27.77';
+import { hasLastingResult, isContinuityChange, isPriorityContinuityFact, isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, pendingReward, projectActiveState, reconcileTrackedCheckpoint } from './active-state.js?v=1.27.77';
+import { historyPublicationLimit } from './history-handoff.js?v=1.27.77';
+import { stageStartLabel } from './opening-source.js?v=1.27.77';
+import { summaryStoryBlock } from './summary-source.js?v=1.27.77';
+import { aggregateVersion } from './memory-store.js?v=1.27.77';
+import { anchorStoryTime, storyTimeRangeLabel } from './story-metadata.js?v=1.27.77';
 
 export function memoryReadingRules() { return '历史事件用于继承，不要求重演；当前结果以明确的新证据为准，任务完成与奖励领取分别判断。人物列表只是各场景出场索引，绝不代表共同在场或共同知情；逐人按实际目睹、听到、认出、被告知的证据确定知情范围。旁白、内心独白、私聊、他人秘密及未选中的备选剧情不自动成为角色知识；同伴关系、隔墙喊话或同时出场不证明知情。未证实知情的人不得写成已经知道或据此行动；仅在明确获悉后更新认知，区别见过外貌、知道称呼、认出真实身份。本聊天平行线的已确认玩家设定（包括明确未发生的经历）优先于矛盾的世界书／原线与角色误解，不得反转否定事实。以最后已知剧情时间及其后更晚的原文或玩家明确时间跳跃为基准；历史相对时间仅对应来源场景，不能按当前日期重新解释。按事件发生时间判断间隔，无法确定则不编造，不把过去数月或数年的旧事称作昨天。'; }
 
@@ -278,9 +278,6 @@ export function currentInjectionBlocks(store, settings, mode = settings.injectio
             endFloor: latest.endFloor, text: '[LEGACY_CONTEXT]\n' + storyRangeLine(latest) + context.join('\n') });
     }
     const projection = projectLongFacts(store, through, { includeTracked: 'existing' });
-    const currentTrackedValue = row => !projection.facts.some(fact => fact.status === 'active'
-        && fact.floor > row.sourceFloor && (fact.stateId === row.id || isAtomicTrackedEntry(fact.text, row))
-        && !matchesTrackedValue(fact.text, row, row.value));
     const tracked = projectActiveState(store, through, { forMemory: true });
     // Player source may be removed by lastUserOnly even in the recent raw
     // window. Publish core facts through the available Rolling floor; frozen
@@ -290,6 +287,18 @@ export function currentInjectionBlocks(store, settings, mode = settings.injectio
         ? [...tracked, ...prioritySource].filter(row => !row.needsReview && isPriorityContinuityFact(row)).map(row => row.id) : []);
     const priorityById = new Map(prioritySource.map(row => [row.id, row]));
     const trackedById = new Map(tracked.map(row => [row.id, row]));
+    // A newer value in the raw window supersedes an older current-state line.
+    // The raw turns still carry the update; don't publish those summaries early.
+    const superseded = new Set();
+    for (const row of prioritySource) {
+        const old = trackedById.get(row.id);
+        if (old && !row.needsReview && row.sourceFloor > through && (row.value !== old.value
+            || row.status !== old.status || row.condition !== old.condition || row.acquisition !== old.acquisition))
+            superseded.add(row.id);
+    }
+    const currentTrackedValue = row => !superseded.has(row.id) && !projection.facts.some(fact => fact.status === 'active'
+        && fact.floor > row.sourceFloor && (fact.stateId === row.id || isAtomicTrackedEntry(fact.text, row))
+        && !matchesTrackedValue(fact.text, row, row.value));
     const priority = prioritySource.filter(row => priorityIds.has(row.id) && !row.needsReview && isTrackedActive(row) && row.acquisition !== 'pending');
     const displayedStates = new Map();
     // Tables are optional, separately labelled, and frozen at the same CP/Long
@@ -299,7 +308,7 @@ export function currentInjectionBlocks(store, settings, mode = settings.injectio
         const tables = CHARACTER_TABLES.flatMap(table => {
             const lines = records.filter(row => tableForRecord(row) === table.key).map(row => {
                 displayedStates.set(row.id, row);
-                return '- ' + anchoredStateLine(row, `${row.entity} · ${row.key}：${row.value}${row.condition ? `；条件：${row.condition}` : ''}${row.acquisition === 'pending' ? '（未领取）' : ''}`);
+                return '- ' + anchoredStateLine(row, `${row.entity} · ${row.key}：${row.value}${row.condition ? `；条件：${row.condition}` : ''}${pendingReward(row) ? '（未领取）' : ''}`);
             });
             return lines.length ? [`【${table.label}】`, ...lines] : [];
         });
@@ -343,7 +352,7 @@ export function currentInjectionBlocks(store, settings, mode = settings.injectio
     for (const row of relevant) displayedStates.set(row.id, row);
     const rows = compact ? mergeStateRows(relevant) : relevant;
     const pastRows = new Set(compact ? [...continuity, ...rows].filter(pastStateSelector(summaries, latestTime)) : []);
-    const trackedLine = row => continuityLine(row) + (row.acquisition === 'pending' ? '（尚未领取）' : '')
+    const trackedLine = row => continuityLine(row) + (pendingReward(row) ? '（尚未领取）' : '')
         + (row.condition ? `；条件：${row.condition}` : '');
     for (const [historical, id, heading] of [
         [true, 'continuity:history', '[CONFIRMED_HISTORY | 已确认经历，缺记不等于未发生]'],
@@ -380,7 +389,7 @@ export function currentInjectionBlocks(store, settings, mode = settings.injectio
     }
     const tableIds = characterTablesEnabled(store,settings) ? new Set(tracked.filter(row=>!isContinuityChange(row)).map(row=>row.id)) : new Set();
     const oldEraIds = new Set(tracked.filter(row => row.previousEra).map(row => row.id));
-    const facts = projection.facts.filter(row => !row.stateId || (!tableIds.has(row.stateId) && !oldEraIds.has(row.stateId)))
+    const facts = projection.facts.filter(row => !row.stateId || (!tableIds.has(row.stateId) && !oldEraIds.has(row.stateId) && !superseded.has(row.stateId)))
         .filter(row => row.status === 'active'
         || row.status === 'superseded' && /(?:永久|不可逆|终身|失去.{0,8}(?:右臂|左臂|双腿|视力)|摧毁|重大损失|重大债务)/u.test(row.text))
         .filter(fact => {

@@ -1,4 +1,4 @@
-import { normalizeOutputLimits, normalizeOutputTokenLimit } from './defaults.js?v=1.27.76';
+import { normalizeOutputLimits, normalizeOutputTokenLimit } from './defaults.js?v=1.27.77';
 
 export const API_PROFILE_FIELDS = Object.freeze(['apiBaseUrl', 'model', 'temperature', 'thinkingMode', 'summaryMaxTokens', 'checkpointMaxTokens', 'longMemoryMaxTokens', 'maxTokens', 'outputLimitVersion', 'limitOutputTokens', 'tokenLimitParameter', 'generationTransport']);
 
@@ -256,6 +256,8 @@ const ST_NATIVE_BODY_KEYS = new Set(['model', 'messages', 'temperature', 'max_to
 function classifyFailure(status, message, code, proxyRouteMissing = false) {
     if (code === 'CONNECTION_CLOSED') return 'network_error';
     if (code === 'REQUEST_ABORTED') return 'cancelled';
+    // Some proxies omit the upstream status but forward the provider's exact error.
+    if (/\b(?:api[ _-]?key|ak\/sk)(?: in the request)? is (?:missing|invalid)\b|\binvalid api[ _-]?key\b/i.test(message)) return 'authentication_error';
     if (code === 'ST_PROXY_UNAVAILABLE' || code === 'ST_PROXY_ROUTE_MISSING' || code === 'ST_PROXY_HTTP_ERROR' || proxyRouteMissing) return 'proxy_error';
     const numericStatus = Number(status);
     if (numericStatus === 401) return 'authentication_error';

@@ -109,3 +109,54 @@ test('new prompt migration and later generation preserve previously frozen detai
     assert.deepEqual(store.current().longMemories, previous.longMemories);
     assert.equal(Object.keys(store.current().summaries).length, 6);
 });
+
+test('the last default upgrades exactly and the Event allowance scales with the configured floor budget', async () => {
+    const { V12776_SUMMARY_PROMPT } = await import('../src/defaults.js');
+    for (const mode of ['normal', 'advanced']) {
+        const config = memoryGenerationSettings(normalizeSettings({ summaryMaxLength: 200, prompts: { summary: V12776_SUMMARY_PROMPT } }), mode);
+        assert.equal(config.prompts.summary, DEFAULT_PROMPTS.summary);
+        assert.match(generationPrompt(config, 'summary'), /Event 控制在 140 字以内/);
+        const edited = V12776_SUMMARY_PROMPT + '。';
+        assert.equal(normalizeSettings({ prompts: { summary: edited } }).prompts.summary, edited);
+    }
+});
+
+test('overlong generated summaries retain the full draft, protected evidence and a consistent short Event in one call', async () => {
+    const { summaryLength, parseStructuredSummary } = await import('../src/summary-format.js');
+    const fact = '船长承诺“我不会走。等信到了再出发！”';
+    const narrative = '岸边有几棵柳树，树影落在水面。'.repeat(40) + fact + '船员仍不知信的内容。';
+    const delta = { kind: 'state', key: '信件', entity: '船员', category: 'knowledge', value: '不知信的内容',
+        status: 'active', confirmed: true, evidence: '船员仍不知信的内容' };
+    const response = `[SUMMARY]\n[Title]\n渡口\n[Characters]\n船长、船员\n[Event]\n${narrative}\n[Changes]\n${JSON.stringify([delta])}`;
+    for (const options of [{}, { compactGeneratedSummary: false }, { prompts: { summary: DEFAULT_PROMPTS.summary + '自定义' } }]) {
+        const metadata = {}, requests = [], chat = [{ name: '船长', mes: narrative, gen_started: 'trip' }];
+        const store = new MemoryStore({ getMetadata: () => metadata, getChatId: () => 'floor-budget', saveMetadata() {} });
+        const config = normalizeSettings({ ...options, summaryMaxLength: 120 });
+        const summarizer = new MemorySummarizer({ store, getSettings: () => config, getChat: () => chat,
+            apiClient: { complete: async request => { requests.push(request); return { content: response }; } } });
+        await summarizer.summarizeEntry(getAssistantMessages(chat)[0]);
+        const record = Object.values(store.current().summaries)[0];
+        assert.equal(requests.length, 1);
+        assert.equal(record.stateChanges[0].value, delta.value);
+        assert.equal(parseStructuredSummary(record.raw).event, record.event);
+        assert.ok(record.event.includes(fact));
+        assert.match(record.event, /船员仍不知信的内容。/);
+        if (options.prompts || options.compactGeneratedSummary === false) {
+            assert.equal(record.event, narrative);
+            assert.equal(record.originalEvent, undefined);
+        } else {
+            assert.ok(summaryLength(record) <= 120);
+            assert.equal(record.originalEvent, narrative);
+            const block = currentInjectionBlocks(store.current(), { ...config, injectionFloor: 4 }).find(b => b.type === 'summary-story');
+            assert.ok(block.text.includes(record.event));
+            assert.ok(!block.text.includes(narrative));
+        }
+    }
+});
+
+test('a long single sentence, unclosed quote or protected agreement is never sliced to fit', async () => {
+    const { compactFloorEvent } = await import('../src/injection-budget.js');
+    for (const event of ['风'.repeat(500) + '。', '他问“怎么走？路很远。', '甲拒绝出发。乙承诺等候。']) {
+        assert.equal(compactFloorEvent({ title: '出行', event }, 400), event);
+    }
+});

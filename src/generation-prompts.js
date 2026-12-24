@@ -1,10 +1,14 @@
-import { CHARACTER_TABLES, normalizeCharacterTables } from './character-tables.js?v=1.27.76';
-import { DEFAULT_PROMPTS, withGlobalPrompt, NORMAL_SUMMARY_LENGTH_RULES } from './defaults.js?v=1.27.76';
-import { STATE_EXTRACTION_RULES } from './active-state.js?v=1.27.76';
+import { CHARACTER_TABLES, normalizeCharacterTables } from './character-tables.js?v=1.27.77';
+import { DEFAULT_PROMPTS, withGlobalPrompt, NORMAL_SUMMARY_LENGTH_RULES } from './defaults.js?v=1.27.77';
+import { STATE_EXTRACTION_RULES } from './active-state.js?v=1.27.77';
 
-const SUMMARY_BUDGET = `
+function summaryBudget(limit = 350) {
+    const event = Math.floor(limit * 0.7);
+    return `
 【普通摘要总字数预算】
-可见字段合计通常不超过预算。仅当关键因果、关系、秘密或认知差无法再压缩时，最多可超出约 15%。先删修饰、重复背景和无关动作，保留人物指向、决定、条件与结果。保留完整句子，不输出字数统计。`;
+Title、Characters、Event 含标点合计不超过 {{maxLength}} 字。标题和人物尽量控制在总量的15%以内，Event 控制在 ${event} 字以内，通常最多 ${Math.max(1, Math.ceil(event / 50))} 句。人物较多时相应缩短事件。时间地点只填专栏。
+输出前在内部合并同一互动的过程，只留触发点、关键回应和最终结果。删除旁枝、重复背景、逐句问答和无关动作。保留否定、对象、条件与认知差。即使正文很长也不增加篇幅，写完整句子，不输出字数统计。`;
+}
 
 export const NORMAL_STATE_EXTRACTION_RULES = STATE_EXTRACTION_RULES + `
 普通模式对玩家角色和 NPC 使用相同证据标准。关系、经历、性格、偏好分别用 relationship/history/personality/preference。跨场景有效的身份、性格、关系、经历和认知差标 permanent，暂时退场不失效。性格和偏好须有长期特征的直接陈述。
@@ -48,7 +52,7 @@ const AGGREGATE_SOURCES = {
 };
 const AGGREGATE_REVIEW = '\n按人物和时间核对同一事件，保留未履约、未归还、未领取等结果及条件，区分历史和当前人数。旧概括的重复不算独立证据。若与具体证据冲突，保留来源分歧待核对，不能把误传写成定论。保留玩家明确的否定经历和关系边界，不能用关系亲近替代。';
 
-const CONTINUITY_SOURCE_RULES = '写清重要物品何人取得、已经试穿／使用／交付／归还等实际动作，和仍有效的归属或约定。不能把已做过写成喜欢或打算。只凭缺记或后文一句“第一次／从未”不能改写已确认经历。人员安排须区分计划、签约和实际到岗，人数变化标明当时及最终结果，按职责分组并逐人归属，不补造姓名或合并近似称呼。';
+const CONTINUITY_SOURCE_RULES = '姓名、别名和称呼的对应须有直接证据。区分动作发出者与接受者，姓名不一致时保留疑点，不自行绑定。写清重要物品何人取得、已经试穿／使用／交付／归还等实际动作，和仍有效的归属或约定。不能把已做过写成喜欢或打算。只凭缺记或后文一句“第一次／从未”不能改写已确认经历。人员安排须区分计划、签约和实际到岗，人数变化标明当时及最终结果，按职责分组并逐人归属，不补造姓名或合并近似称呼。';
 const RECAP_PROSE_STYLE = '\n【总结行文】用平实句子直接叙述。标题和可见总结正文不用破折号，改用逗号或分句。禁止“不是……是……”“不是……而是……”“并非……而是……”一类先否定再转折的句式，直接陈述发生的事实。剧情中的否认、未完成等有意义的信息仍须明确保留。原话若含这些写法，改为准确转述。结构标记、列表符和逐字证据照原格式保留；引句不能拼接或删掉否定、条件、对象。';
 const CHARACTER_MEMORY_RULES = '\n【人物连续性】保留明确的长期特征和各场具体动机。把习惯、玩笑、比喻与单次反应留在各自语境，合并无新增结果的反复描写。实际支出、承担方、付款结果及财务约定按证据保存。角色的好意、感情与选择按当时行为和明示理由记录，避免用同一个习惯解释所有场景，也不把一方的判断写成共同认知。';
 const CONTINUITY_CHANGES = `
@@ -58,7 +62,7 @@ const CONTINUITY_CHANGES = `
 - milestone：重要的已完成经历（例如首次完整叫出亲属称呼、重要物品已试穿）使用独立稳定 key。历史节点只记已发生的动作和结果；普通用品组装、待取、未开机等临时进度留在剧情。
 - staffing：总数用家庭或组织为 entity，key 固定为职责加实际字段（如“育儿嫂·实际到岗”）。个人用完整姓名为 entity、用“任职·职责”为 key，明确到岗、实际入住或离职后更新。计划和签约人数留在事件中。
 - ownership：确实影响后续的归属，用同一件物品为 entity、用“归属”为 key；只在明确取得、转让或归还后更新。借用或代管不代表所有权转移。
-只输出新确认或真实变化。CURRENT_TRACKED_STATE 是已知背景，不能当本层证据。previousEra:true 表示旧阶段记录，只用于历史或有证据的后续核对。`;
+只输出新确认或真实变化。每项只写引文直接支持的一条事实，省去重复日期、背景和过程。单次接触不等于首次经历，列举几个例子不能推出仅有这些。临时预约和进度不填待领取奖励。CURRENT_TRACKED_STATE 是已知背景，不能当本层证据。previousEra:true 表示旧阶段记录，只用于历史或有证据的后续核对。`;
 
 // A single short story contract. Optional table deltas share the same existing
 // Summary response and are parsed into stateChanges, never shown as story prose.
@@ -89,9 +93,10 @@ ${tables.characters ? '【出场登记】本层实际参与场景的每位人物
             : '';
         if (stage === 'state') return withGlobalPrompt(settings, extraction || '持续状态提取未开启。');
         // Older custom templates can still use Open, Quote and State.
-        const budget = official ? SUMMARY_BUDGET : prompt.includes(NORMAL_SUMMARY_LENGTH_RULES) ? '' : `\n${NORMAL_SUMMARY_LENGTH_RULES}`;
+        const customBudget = official || prompt.includes(NORMAL_SUMMARY_LENGTH_RULES) ? '' : `\n${NORMAL_SUMMARY_LENGTH_RULES}`;
         const location = official ? '' : '\n地点以 SOURCE_METADATA 中已知的主场景为准。地点缺失时，可以在 Location 逐字写出当前正文明确出现的主场景名称；选项、设想、往事和不在场人物的位置不作为主场景。无法确定时写无。';
-        return withGlobalPrompt(settings, prompt + budget + SUMMARY_TURN_SOURCE_RULES + audit + continuity + extraction + style + location);
+        return withGlobalPrompt(settings, prompt + customBudget + SUMMARY_TURN_SOURCE_RULES + audit + continuity + extraction + style + location
+            + (official ? summaryBudget(settings.summaryMaxLength) : ''));
     }
     const source = stage === 'longMemory'
         ? '优先引用 NEW_SUMMARIES 的 Event、State、Open 或 TURN_FACTS，source 填数字楼层。缺少楼层证据时，仅 STATE_RESOLUTIONS 可改引 CHECKPOINT_STATE 对应阶段，source 填其 Checkpoint ID。阶段来源时间只能确定到区间，若与同区间更精确的楼层状态冲突，保留待核对。'
