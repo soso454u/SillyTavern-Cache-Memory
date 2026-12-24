@@ -1,7 +1,8 @@
-import { parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.77';
-import { playerCorrectionEvidence, isLongTimeJump } from './summary-source.js?v=1.27.77';
-import { fnv1a } from './utils.js?v=1.27.77';
-import { isRejectedSummary } from './response-quality.js?v=1.27.77';
+import { parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.78';
+import { playerCorrectionEvidence, isLongTimeJump } from './summary-source.js?v=1.27.78';
+import { fnv1a } from './utils.js?v=1.27.78';
+import { isRejectedSummary } from './response-quality.js?v=1.27.78';
+import { nameDecision, nameField } from './identity-evidence.js?v=1.27.78';
 
 export const ACTIVE_THREAD_STATUSES = ['published', 'active', 'ready', 'unclaimed'];
 export const isTrackedActive = item => !item?.previousEra && (item?.kind === 'thread' ? ACTIVE_THREAD_STATUSES.includes(item.status) : item?.status === 'active');
@@ -29,14 +30,7 @@ const attributeKey = value => clean(value).replace(/\s*[/／]\s*红字数值$/u,
 const subjectKey = item => item.kind === 'thread' ? threadKey(item.key)
     : item.category === 'attribute' ? attributeKey(item.key) : clean(item.key);
 const sameSubject = (a, b) => a.kind === b.kind && a.entity === b.entity
-    && subjectKey(a) === subjectKey({ ...b, category: b.category || a.category });
-
-// Evidence that only mentions one person cannot bind a second person's name.
-function unsupportedName(row) {
-    if (row.kind !== 'state' || row.status !== 'active' || row.manual || !row.evidence
-        || !/^(?:姓名|名字|本名|真名|全名|别名|name|alias)$/iu.test(row.key)) return false;
-    return !clean(row.evidence).includes(row.entity) || !clean(row.evidence).includes(row.value);
-}
+    && (nameField(a) ? nameField(a) === nameField(b) : subjectKey(a) === subjectKey({ ...b, category: b.category || a.category }));
 
 export function pendingReward(row) {
     return row.acquisition === 'pending' && (row.manual || row.kind !== 'thread' || row.status === 'unclaimed' || row.lifetime !== 'temporary'
@@ -84,7 +78,7 @@ export function parseStateChanges(text, source, known = [], { advanced = false, 
         && clean(row.evidence).length >= 4 && clean(row.entity) && clean(row.evidence).includes(clean(row.entity))
         && playerSources.some(text => String(text).includes(clean(row.evidence)));
     const ordered = [...rows.filter(isPlayerSource), ...rows.filter(row => !isPlayerSource(row))];
-    return ordered.slice(0, advanced ? 96 : 24).flatMap(row => {
+    const changes = ordered.slice(0, advanced ? 96 : 24).flatMap(row => {
         if (!row || !['thread', 'state'].includes(row.kind) || row.confirmed !== true) return [];
         const entity = clean(row.entity), key = clean(row.key), evidence = clean(row.evidence);
         let value = clean(row.value);
@@ -124,12 +118,19 @@ export function parseStateChanges(text, source, known = [], { advanced = false, 
             actors: Array.isArray(row.actors) ? row.actors.map(clean).filter(Boolean) : byId.get(id)?.actors ?? [entity],
             category: clean(row.category || byId.get(id)?.category), acquisition: ['pending', 'obtained'].includes(row.acquisition) ? row.acquisition : byId.get(id)?.acquisition ?? (row.category === 'reward' ? 'pending' : 'obtained'),
             condition: Object.hasOwn(row, 'condition') ? clean(row.condition) : byId.get(id)?.condition ?? '', lifetime: ['temporary', 'permanent'].includes(row.lifetime) ? row.lifetime : byId.get(id)?.lifetime ?? 'permanent' };
-        if (unsupportedName(change)) return [];
+        const decision = nameDecision(change, byId.get(id), evidenceSources);
+        if (decision === 'reject') return [];
+        if (decision === 'review') change.reviewOnly = true;
         if (change.playerEstablished && change.status === 'active') change.lifetime = 'permanent';
         if (!isContinuityChange(change)) return [change];
         if (!change.reviewOnly && !change.playerCorrection && !confirmedContinuityChange(change)) return [];
         return [{ ...change, lifetime: 'permanent' }];
     });
+    // Two proposed values for a previously unknown name must not be
+    // resolved by whichever row happens to be last in the model response.
+    const names = changes.filter(row => nameField(row) && !row.reviewOnly);
+    return names.length < 2 ? changes : changes.filter(row => !nameField(row)
+        || !names.some(other => sameSubject(row, other) && row.value !== other.value));
 }
 
 // Only explicit results are replayed. No expiry by age, elapsed deadline or omission.
@@ -207,9 +208,8 @@ export function parseAggregateStateChanges(text, summaries, checkpoints, known) 
     return resolutionRows(text).flatMap(row => {
         if (typeof row.source !== 'string' && !Number.isInteger(row.source)) return [];
         const source = sources.get(clean(row.source).toLowerCase());
-        const section = source?.sections.find(text => text.includes(clean(row.evidence)));
-        if (!section) return [];
-        return parseStateChanges(JSON.stringify([row]), section, known, { advanced: true, corrections: source.corrections, playerSources: source.playerSources }).map(change => ({
+        if (!source) return [];
+        return parseStateChanges(JSON.stringify([row]), source.sections, known, { advanced: true, corrections: source.corrections, playerSources: source.playerSources }).map(change => ({
             ...change, evidenceSourceId: source.id, evidenceSourceKind: source.kind, evidenceFingerprint: source.fingerprint,
         }));
     });
@@ -234,9 +234,9 @@ export function projectActiveState(store, throughFloor = Infinity, { forMemory =
     const records = new Map();
     const keysById = new Map();
     const keysBySubject = new Map();
-    const replay = (change, source) => {
+    const replay = (change, source, sections) => {
         if (!change?.id || !['thread', 'state'].includes(change.kind)) return;
-        if (forMemory && (isReferenceOnly(change) || unsupportedName(change))) return;
+        if (forMemory && isReferenceOnly(change)) return;
         if (isContinuityChange(change) && !change.manual
             && (!change.evidence || !change.reviewOnly && !change.playerCorrection && !confirmedContinuityChange(change))) return;
         if (change.kind === 'state' && !change.manual && change.status === 'active' && change.lifetime === 'temporary'
@@ -245,9 +245,19 @@ export function projectActiveState(store, throughFloor = Infinity, { forMemory =
         if (change.kind === 'thread' && change.status === 'completed' && change.acquisition === 'pending'
             && /(?:已完成并领取|已领取奖励|奖励[^。；;]*(?:已发放|已到账)|(?:积分|命运点)[^。；;]*到账)/u.test(change.value)
             && !/(?:奖励[^。；;]*(?:未领取|尚未|待领取))/u.test(change.value)) change = { ...change, acquisition: 'obtained' };
-        const subject = stateId(change);
+        const field = nameField(change);
+        const subject = field ? JSON.stringify([change.entity, field]) : stateId(change);
         const recordKey = keysById.get(change.id) ?? keysBySubject.get(subject) ?? subject;
         const old = records.get(recordKey);
+        if (!change.manual && (field || nameField(old))) {
+            if (old && !sameSubject(old, change)) return;
+            const decision = nameDecision(change, old, sections);
+            if (decision === 'reject') {
+                if (forMemory || old) return;
+                source = { ...source, needsReview: true };
+            }
+            if (decision === 'review') change = { ...change, reviewOnly: true };
+        }
         // Stage prose has interval precision. An overlapping, more precise
         // fact or an explicit review-only candidate cannot overwrite it.
         if (source.aggregate && old?.manual && !(change.playerCorrection && source.sourceFloor > old.sourceFloor)) return;
@@ -304,17 +314,23 @@ export function projectActiveState(store, throughFloor = Infinity, { forMemory =
                 || change.evidenceFingerprint !== proof.fingerprint || !proof.sections.some(text => text.includes(change.evidence))) continue;
             const verified = change.playerCorrection && !proof.corrections.some(text => text.includes(change.evidence))
                 ? { ...change, playerCorrection: false } : change;
-            events.push({ change: verified, floor: proof.floor, sequence: useCheckpoints ? 0.7 : 0.6, source: {
+            events.push({ change: verified, sections: proof.sections, floor: proof.floor, sequence: useCheckpoints ? 0.7 : 0.6, source: {
                 sourceId: memory.id, sourceFloor: proof.floor, evidenceStartFloor: proof.startFloor, needsReview: false, aggregate: true,
                 sourceStoryTime: kind === 'summary' ? record.storyTime || '' : '', sourceStoryStartTime: kind === 'checkpoint' ? record.storyStartTime || '' : '', sourceStoryEndTime: kind === 'checkpoint' ? record.storyEndTime || '' : '',
             } });
         }
     };
     for (const summary of summaries) {
-        for (const change of summary.stateChanges ?? []) events.push({ change, floor: summary.floor, sequence: 0, source: {
-            sourceId: summary.messageId, sourceFloor: summary.floor, sourceFingerprint: summary.sourceFingerprint, sourceStoryTime: summary.storyTime || '', sourceStoryStartTime: '', sourceStoryEndTime: '',
-            needsReview: !validSummary(summary),
-        } });
+        for (const change of summary.stateChanges ?? []) {
+            // The original chat is not always present on replay. A saved excerpt
+            // can still be disqualified by its surrounding sentence in the record.
+            const sections = nameField(change) ? [summary.originalEvent, summary.event, summary.transitionEvidence]
+                .filter(text => typeof text === 'string' && text.includes(change.evidence)) : [];
+            events.push({ change, sections: sections.length ? sections : undefined, floor: summary.floor, sequence: 0, source: {
+                sourceId: summary.messageId, sourceFloor: summary.floor, sourceFingerprint: summary.sourceFingerprint, sourceStoryTime: summary.storyTime || '', sourceStoryStartTime: '', sourceStoryEndTime: '',
+                needsReview: !validSummary(summary),
+            } });
+        }
     }
     for (const override of Object.values(store.stateOverrides ?? {})) {
         const floor = Math.max(override.sourceFloor, override.appliedFloor ?? override.sourceFloor);
@@ -352,7 +368,7 @@ export function projectActiveState(store, throughFloor = Infinity, { forMemory =
         } else if (event.checkpoint) {
             for (const change of checkpointResolutions(event.checkpoint, summaries, [...records.values()]))
                 replay(change, { sourceId: event.checkpoint.id, sourceFloor: event.floor, needsReview: false, sourceStoryTime: '', sourceStoryStartTime: event.checkpoint.storyStartTime || '', sourceStoryEndTime: event.checkpoint.storyEndTime || '' });
-        } else replay(event.change, event.source);
+        } else replay(event.change, event.source, event.sections);
     }
     const latestJump = summaries.reduce((floor, row) =>
         validSummary(row) && isLongTimeJump(row.timelineJump || row.transitionEvidence) ? Math.max(floor, row.floor) : floor, -Infinity);

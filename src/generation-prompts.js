@@ -1,6 +1,6 @@
-import { CHARACTER_TABLES, normalizeCharacterTables } from './character-tables.js?v=1.27.77';
-import { DEFAULT_PROMPTS, withGlobalPrompt, NORMAL_SUMMARY_LENGTH_RULES } from './defaults.js?v=1.27.77';
-import { STATE_EXTRACTION_RULES } from './active-state.js?v=1.27.77';
+import { CHARACTER_TABLES, normalizeCharacterTables } from './character-tables.js?v=1.27.78';
+import { DEFAULT_PROMPTS, withGlobalPrompt, NORMAL_SUMMARY_LENGTH_RULES } from './defaults.js?v=1.27.78';
+import { STATE_EXTRACTION_RULES } from './active-state.js?v=1.27.78';
 
 function summaryBudget(limit = 350) {
     const event = Math.floor(limit * 0.7);
@@ -75,7 +75,8 @@ export function generationPrompt(settings, stage) {
     const normal = settings.summaryMode === 'normal' && settings.continuityEnabled;
     const audit = TIMELINE_RULES + KNOWLEDGE_SCOPE_RULES + memoryAudit(trackState);
     const official = prompt === DEFAULT_PROMPTS[stage];
-    const continuity = official ? `\n${CONTINUITY_SOURCE_RULES}` : '';
+    const continuity = official ? `\n${CONTINUITY_SOURCE_RULES}
+姓名、本名与别名、化名、昵称、称呼分开记录，分别使用对应字段。证据须逐字包含人物、命名关系和完整名字，保留前后否定、误认或转述语境。同行、呼喊、猜测和自称不能确认真名。改名须引用明确变更，冲突保留待核对，不从旧摘要重复推定身份。` : '';
     const style = CHARACTER_MEMORY_RULES + RECAP_PROSE_STYLE;
     if (stage === 'summary' || stage === 'state') {
         const tableRules = enabled

@@ -1,7 +1,7 @@
-import { characterCardSources, characterCardFields, CHARACTER_COLUMNS } from './character-tables.js?v=1.27.77';
-import { chatFileIdentity } from './chat-file.js?v=1.27.77';
-import { stateId } from './active-state.js?v=1.27.77';
-import { fnv1a } from './utils.js?v=1.27.77';
+import { characterCardSources, characterCardFields, CHARACTER_COLUMNS } from './character-tables.js?v=1.27.78';
+import { chatFileIdentity } from './chat-file.js?v=1.27.78';
+import { stateId } from './active-state.js?v=1.27.78';
+import { fnv1a } from './utils.js?v=1.27.78';
 
 const text = value => typeof value === 'string' ? value.trim() : '';
 const enabled = row => row && row.disable !== true && row.disabled !== true && row.enabled !== false;
@@ -153,7 +153,7 @@ export function formatCharacterReferences(references, profiles) {
     const sources = references.map(({ id, title, names, text }) => ({ id, title, names, text }));
     const content = `\n\n[CHARACTER_REFERENCES]\n${JSON.stringify(sources)}`;
     if (!profiles) return content;
-    const existing = profiles.filter(row => references.some(source => !source.names.length || source.names.includes(row.entity)))
+    const existing = profiles.filter(row => !row.needsReview && references.some(source => !source.names.length || source.names.includes(row.entity)))
         .slice(0, 96).map(({ entity, key, value }) => ({ entity, key, value }));
     return content + `\n\n[EXISTING_CHARACTER_PROFILES]\n${JSON.stringify(existing)}`;
 }

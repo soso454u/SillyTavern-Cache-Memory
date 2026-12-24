@@ -1,8 +1,9 @@
-import { fnv1a } from './utils.js?v=1.27.77';
-import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.77';
-import { storyTimeForEvidence, anchorStoryTime, storyTimeRangeLabel } from './story-metadata.js?v=1.27.77';
-import { isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState } from './active-state.js?v=1.27.77';
-import { isRejectedSummary } from './response-quality.js?v=1.27.77';
+import { fnv1a } from './utils.js?v=1.27.78';
+import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.78';
+import { storyTimeForEvidence, anchorStoryTime, storyTimeRangeLabel } from './story-metadata.js?v=1.27.78';
+import { isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState } from './active-state.js?v=1.27.78';
+import { isRejectedSummary } from './response-quality.js?v=1.27.78';
+import { nameField } from './identity-evidence.js?v=1.27.78';
 
 export const hasAggregateContent = item => Boolean(String(item?.content ?? '').trim() || item?.memoryKind === 'facts' && Array.isArray(item.factUpdates));
 
@@ -198,6 +199,16 @@ export function projectLongFacts(store, throughFloor = Infinity, { includeTracke
     // A terminal transient must also retire an old typed Long entry in the
     // projection, even though temporary states never create new Long facts.
     const tracked = projectActiveState(store, throughFloor, { forMemory: true }).filter(row => !row.needsReview);
+    // A previously exported flat name field must not resurrect a rejected
+    // binding or supersede a correction just because Long was written later.
+    const names = tracked.filter(row => nameField(row) && isTrackedActive(row));
+    for (const fact of facts.values()) {
+        const match = fact.text?.match(/^(?:【(.+?)｜(.+?)】|(.+?) · ([^：:]+)[：:])(.+)$/u);
+        if (!match) continue;
+        const field = nameField({ kind: 'state', key: match[2] ?? match[4] });
+        if (field && !names.some(row => row.entity === (match[1] ?? match[3]) && nameField(row) === field
+            && row.value === match[5].trim())) facts.delete(fact.id);
+    }
     for (const fact of facts.values()) {
         if (fact.status !== 'active' || fact.stateId) continue;
         const projected = reconcileLegacyAppointment(fact, tracked);
