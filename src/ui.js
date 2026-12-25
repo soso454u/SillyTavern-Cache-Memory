@@ -1,32 +1,33 @@
-import { ModelList } from './model-list.js?v=1.27.78';
-import { CHARACTER_TABLES, CHARACTER_COLUMNS, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.78';
-import { referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.78';
-import { applyUITheme } from './ui-theme.js?v=1.27.78';
-import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.78';
-import { generationPrompt } from './generation-prompts.js?v=1.27.78';
-import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.78';
-import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.78';
-import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, INJECTION_MODES } from './defaults.js?v=1.27.78';
-import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.78';
-import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.78';
-import { collectKeepItems, isUsableMemory, projectLongFacts } from './continuity.js?v=1.27.78';
-import { buildStructuredSummary, summaryLength } from './summary-format.js?v=1.27.78';
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.78';
-import { parseFloorSummary } from './summarizer.js?v=1.27.78';
-import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.78';
+import { ModelList } from './model-list.js?v=1.27.79';
+import { storyDaysAgo } from './story-metadata.js?v=1.27.79';
+import { CHARACTER_TABLES, CHARACTER_COLUMNS, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.79';
+import { referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.79';
+import { applyUITheme } from './ui-theme.js?v=1.27.79';
+import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.79';
+import { generationPrompt } from './generation-prompts.js?v=1.27.79';
+import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.79';
+import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.79';
+import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, INJECTION_MODES } from './defaults.js?v=1.27.79';
+import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.79';
+import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.79';
+import { collectKeepItems, isUsableMemory, projectLongFacts } from './continuity.js?v=1.27.79';
+import { buildStructuredSummary, summaryLength } from './summary-format.js?v=1.27.79';
+import { storyReferenceTime, SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.79';
+import { parseFloorSummary } from './summarizer.js?v=1.27.79';
+import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.79';
 
-import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.78';
-import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.78';
+import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.79';
+import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.79';
 
-import { ROOT_ID, CONFIG_ID, MANAGER_ID, settingsTemplate, configTemplate } from './ui-templates.js?v=1.27.78';
-import { compactRanges, memoryOverviewStats, summarySourceAudit } from './memory-overview.js?v=1.27.78';
+import { ROOT_ID, CONFIG_ID, MANAGER_ID, settingsTemplate, configTemplate } from './ui-templates.js?v=1.27.79';
+import { compactRanges, memoryOverviewStats, summarySourceAudit } from './memory-overview.js?v=1.27.79';
 import { CHECKPOINT_SECTIONS, isEmptyAggregateSection, longMemoryFields, hasLongStory, isLegacyLong, aggregateLengthStatus,
-    aggregateReadingSections, parseCheckpointSections, buildCheckpointContent, parseLongMemorySections, buildLongMemoryContent } from './aggregate-format.js?v=1.27.78';
+    aggregateReadingSections, parseCheckpointSections, buildCheckpointContent, parseLongMemorySections, buildLongMemoryContent } from './aggregate-format.js?v=1.27.79';
 
 // Keep existing consumers of the UI entry point working.
 export { configTemplate, memoryOverviewStats, summarySourceAudit, hasLongStory, parseCheckpointSections, buildCheckpointContent,
     parseLongMemorySections, buildLongMemoryContent };
-export { estimateTokenCount, summaryHealthDetails } from './memory-overview.js?v=1.27.78';
+export { estimateTokenCount, summaryHealthDetails } from './memory-overview.js?v=1.27.79';
 
 const STYLE_ID = 'cache-memory-parent-style';
 const OWNER_KEY = '__cacheMemoryUIOwner';
@@ -233,7 +234,7 @@ export class CacheMemoryUI {
         this.style = this.doc.createElement('link');
         this.style.id = STYLE_ID;
         this.style.rel = 'stylesheet';
-        this.style.href = new URL('../style.css?v=1.27.78', import.meta.url).href;
+        this.style.href = new URL('../style.css?v=1.27.79', import.meta.url).href;
         this.doc.head.append(this.style);
         this.themeQuery = this.root.matchMedia?.('(prefers-color-scheme: dark)');
         const changeTheme = () => this.applyTheme();
@@ -1392,7 +1393,8 @@ export class CacheMemoryUI {
             // Exact record bytes detect in-place edits without stable-cloning
             // and hashing every Summary on every render. Nothing is persisted.
             if (record && !versions.has(record)) versions.set(record, JSON.stringify(record));
-            const version = JSON.stringify([versions.get(record), busy, editing, entry.floor, entry.isOpening,
+            const storyTime = record && (record.storyTime || this.store.storyTimeForEntry?.(record, entry, sourceChat));
+            const version = JSON.stringify([versions.get(record), storyTime, busy, editing, entry.floor, entry.isOpening,
                 shownFloor]);
             if (widget.cacheMemoryVersion !== version) {
                 const summary = this.element('summary', '', busy ? `第${shownFloor}层记忆 · 正在生成…`
@@ -1403,7 +1405,7 @@ export class CacheMemoryUI {
                     this.inlineEditor(body, this.summaryEditorFields(this.messageEditing.values, { includeLegacy: false }), 'message');
                 } else {
                     if (record?.status === 'failed') body.append(this.line('错误', formatSummaryFailure(record)));
-                    else if (record) body.append(this.line('剧情日期/时间｜地点', `${record.storyTime || '未提供'}｜${record.location || '未提供'}`),
+                    else if (record) body.append(this.line('剧情日期/时间｜地点', `${storyTime || '未提供'}｜${record.location || '未提供'}`),
                         this.line('人物', record.characters), this.line('事件', record.event));
                     const actions = this.element('div', 'cache-memory-actions');
                     actions.innerHTML = `
@@ -2666,12 +2668,17 @@ export class CacheMemoryUI {
             }
         }
         items.sort((a, b) => a.entry.floor - b.entry.floor);
+        const timeOf = ({ record, entry }) => record?.storyTime
+            || (isUsableMemory(record) && this.store.storyTimeForEntry?.(record, entry, chat)) || '';
+        const referenceTime = item => isUsableMemory(item.record) && storyReferenceTime(item.record, timeOf(item));
+        const reference = items.findLast(referenceTime);
+        const asOf = reference && referenceTime(reference);
         items = items.filter(({ record }) => this.managerState.summaryStatus === 'all'
             || (this.managerState.summaryStatus === 'missing' && !record)
             || (this.managerState.summaryStatus === 'failed' && ['failed', 'invalid-response'].includes(memoryHealth(record).code))
             || (this.managerState.summaryStatus === 'success' && isUsableMemory(record)));
         const query = this.managerState.summaryQuery.trim().toLowerCase();
-        if (query) items = items.filter(({ entry, record }) => `${this.shownFloor(entry.floor)} ${record?.title ?? ''} ${record?.storyTime ?? ''} ${record?.location ?? ''} ${this.statusLabel(record)}`.toLowerCase().includes(query));
+        if (query) items = items.filter(item => `${this.shownFloor(item.entry.floor)} ${item.record?.title ?? ''} ${timeOf(item)} ${item.record?.location ?? ''} ${this.statusLabel(item.record)}`.toLowerCase().includes(query));
         const page = this.paginate(items, this.managerState.summaryPage, 20);
         this.managerState.summaryPage = page.page;
         page.limit = memoryGenerationSettings(this.getSettings(), store.summaryMode).summaryMaxLength;
@@ -2679,6 +2686,9 @@ export class CacheMemoryUI {
         // serialize complete chat messages and Swipe alternatives here.
         for (const item of page.items) {
             const { floor, messageId, isOpening, fingerprint } = item.entry;
+            const time = timeOf(item);
+            const offset = storyDaysAgo(time, asOf);
+            item.displayTime = offset ? `${time}（${offset}，以${asOf}为准）` : time;
             item.entry = { floor, messageId, isOpening, fingerprint };
         }
         return page;
@@ -2964,7 +2974,7 @@ export class CacheMemoryUI {
         else appendAggregateReading(this, body, sections);
     }
 
-    summaryCard({ entry, record, sourceAvailable = true, summaryId: indexedId }, limit = this.generationSettings().summaryMaxLength) {
+    summaryCard({ entry, record, displayTime, sourceAvailable = true, summaryId: indexedId }, limit = this.generationSettings().summaryMaxLength) {
         const summaryId = indexedId ?? indexSummaries(this.store.current()).keys.get(record) ?? entry.messageId;
         const baseStatus = this.statusLabel(record);
         const count = record && record.status !== 'failed' ? summaryLength(record) : 0;
@@ -2976,7 +2986,8 @@ export class CacheMemoryUI {
                 else if (record.status === 'failed') body.append(this.element('pre', '', formatSummaryFailure(record)));
                 else if (this.isEditing('summary', summaryId)) this.inlineEditor(body, this.summaryEditorFields(record));
                 else {
-                    body.append(this.line('标题', record.title), this.line('剧情日期/时间｜地点', `${record.storyTime || '未提供'}｜${record.location || '未提供'}`), this.line('人物', record.characters), this.line('事件', record.event));
+                    const storyTime = displayTime || record.storyTime;
+                    body.append(this.line('标题', record.title), this.line('剧情日期/时间｜地点', `${storyTime || '未提供'}｜${record.location || '未提供'}`), this.line('人物', record.characters), this.line('事件', record.event));
                     if (record.originalEvent) {
                         const original = this.element('details', 'cache-memory-legacy-summary');
                         original.append(this.element('summary', '', '查看精简前的事件全文'), this.line('事件', record.originalEvent));

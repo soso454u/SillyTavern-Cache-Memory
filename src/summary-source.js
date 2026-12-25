@@ -1,5 +1,5 @@
-import { fnv1a, isNormalAssistant } from './utils.js?v=1.27.78';
-import { parseStructuredSummary } from './summary-format.js?v=1.27.78';
+import { fnv1a, isNormalAssistant } from './utils.js?v=1.27.79';
+import { parseStructuredSummary } from './summary-format.js?v=1.27.79';
 
 export const SUMMARY_FILTER_MODES = Object.freeze({
     DEFAULT: 'default',
@@ -71,6 +71,19 @@ export function formatSummaryUserSource(source) {
 }
 
 const timeJumpPrefix = /^(?:(?:(?:时间)?(?:过去了?|转眼(?:就)?过了?))?[零〇一二两三四五六七八九十百\d]+(?:个)?(?:年|月|周|天)(?:过去了?|以后|后)|(?:时间)?(?:过去了?|转眼(?:就)?过了?)[零〇一二两三四五六七八九十百\d]+(?:个)?(?:年|月|周|天)|时间(?:已经)?过去了?(?:很久|许久|很长一段时间)|(?:one|two|three|a|an|\d+) (?:years?|months?|weeks?|days?) (?:later|(?:has |have )?passed))(?=[\s,，。.!！:：]|$)/iu;
+
+// An undated jump supersedes the previous calendar reference. Keep the
+// original wording, without estimating how many days elapsed.
+export function storyReferenceTime(row, time = row.storyTime) {
+    if (time && !/^(?:无|未知|未提供|不详|none|null)[。.]?$/iu.test(time.trim())) return time;
+    for (const value of [row.transitionEvidence, row.timelineJump, row.event]) {
+        if (!value) continue;
+        const text = String(value).trim();
+        const jump = text.match(timeJumpPrefix) || text.match(/^(?:次日|翌日|第二天|[几数半]个?[年月周天]后)(?=[，,。！\s]|$)/u);
+        if (jump) return jump[0];
+    }
+    return '';
+}
 
 export function isLongTimeJump(text) {
     const prefix = String(text ?? '').trim().match(timeJumpPrefix)?.[0];

@@ -1,6 +1,6 @@
-import { ROLLING_TOKEN_TARGET, ROLLING_TOKEN_LIMIT } from './injection-budget.js?v=1.27.78';
-import { GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.78';
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.78';
+import { ROLLING_TOKEN_TARGET, ROLLING_TOKEN_LIMIT } from './injection-budget.js?v=1.27.79';
+import { GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.79';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.79';
 
 export const ROOT_ID = 'cache-memory-settings';
 export const CONFIG_ID = 'cache-memory-config';

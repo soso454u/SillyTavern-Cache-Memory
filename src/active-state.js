@@ -1,8 +1,8 @@
-import { parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.78';
-import { playerCorrectionEvidence, isLongTimeJump } from './summary-source.js?v=1.27.78';
-import { fnv1a } from './utils.js?v=1.27.78';
-import { isRejectedSummary } from './response-quality.js?v=1.27.78';
-import { nameDecision, nameField } from './identity-evidence.js?v=1.27.78';
+import { parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.79';
+import { playerCorrectionEvidence, isLongTimeJump } from './summary-source.js?v=1.27.79';
+import { fnv1a } from './utils.js?v=1.27.79';
+import { isRejectedSummary } from './response-quality.js?v=1.27.79';
+import { nameDecision, nameField } from './identity-evidence.js?v=1.27.79';
 
 export const ACTIVE_THREAD_STATUSES = ['published', 'active', 'ready', 'unclaimed'];
 export const isTrackedActive = item => !item?.previousEra && (item?.kind === 'thread' ? ACTIVE_THREAD_STATUSES.includes(item.status) : item?.status === 'active');

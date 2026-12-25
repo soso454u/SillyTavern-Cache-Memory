@@ -1,8 +1,8 @@
-import { INJECTION_MODES } from './defaults.js?v=1.27.78';
-import { isTrackedActive } from './active-state.js?v=1.27.78';
-import { collectKeepItems, isUsableMemory, projectLongFacts } from './continuity.js?v=1.27.78';
-import { currentSummaryHealth, indexSummaries, memoryHealth, summaryForEntry } from './memory-store.js?v=1.27.78';
-import { estimateTokenCount } from './injection-budget.js?v=1.27.78';
+import { INJECTION_MODES } from './defaults.js?v=1.27.79';
+import { isTrackedActive } from './active-state.js?v=1.27.79';
+import { collectKeepItems, isUsableMemory, projectLongFacts } from './continuity.js?v=1.27.79';
+import { currentSummaryHealth, indexSummaries, memoryHealth, summaryForEntry } from './memory-store.js?v=1.27.79';
+import { estimateTokenCount } from './injection-budget.js?v=1.27.79';
 
 export { estimateTokenCount };
 

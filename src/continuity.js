@@ -1,9 +1,9 @@
-import { fnv1a } from './utils.js?v=1.27.78';
-import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.78';
-import { storyTimeForEvidence, anchorStoryTime, storyTimeRangeLabel } from './story-metadata.js?v=1.27.78';
-import { isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState } from './active-state.js?v=1.27.78';
-import { isRejectedSummary } from './response-quality.js?v=1.27.78';
-import { nameField } from './identity-evidence.js?v=1.27.78';
+import { fnv1a } from './utils.js?v=1.27.79';
+import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.79';
+import { storyTimeForEvidence, anchorStoryTime, storyTimeRangeLabel } from './story-metadata.js?v=1.27.79';
+import { isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState } from './active-state.js?v=1.27.79';
+import { isRejectedSummary } from './response-quality.js?v=1.27.79';
+import { nameField } from './identity-evidence.js?v=1.27.79';
 
 export const hasAggregateContent = item => Boolean(String(item?.content ?? '').trim() || item?.memoryKind === 'facts' && Array.isArray(item.factUpdates));
 
@@ -26,8 +26,10 @@ function lines(text) {
 
 export function summaryText(item, { includeTransitionEvidence = false } = {}) {
     // Manual edits and legacy XML records use their current visible fields.
+    const parsed = item.format === 'structured' && parseStructuredSummary(item.raw);
+    if (parsed && item.storyTime) parsed.storyTime = item.storyTime;
     const text = item.format === 'structured'
-        ? buildStructuredSummary(parseStructuredSummary(item.raw) ?? item)
+        ? buildStructuredSummary(parsed || item)
         : `${item.title}\n人物：${item.characters}${item.storyTime ? `\n时间：${item.storyTime}` : ''}\n事件：${item.event}`;
     return includeTransitionEvidence && item.transitionEvidence
         ? `${text}\n[TURN_FACTS]\n${JSON.stringify(item.transitionEvidence)}` : text;

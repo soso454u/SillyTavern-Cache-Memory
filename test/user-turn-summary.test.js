@@ -268,3 +268,27 @@ test('a custom legacy Summary keeps its visible format and stores the same evide
     assert.equal(record.event, '林舟接任主管。');
     assert.equal(record.stateChanges[0].value, delta.value);
 });
+
+test('source time survives one Summary call and matching old records recover without saving edits', async () => {
+    const f = fixture();
+    f.chat[0].mes = '今天是2026年6月11号。';
+    f.chat[1].mes = '<content>他一觉睡到傍晚。</content><choices>时间推到周日清晨。</choices>';
+    const row = await f.summarizer.summarizeMessage(f.entry().messageId, { deferAggregates: true });
+    assert.equal(f.calls.length, 1);
+    assert.match(f.calls[0].userContent, /\[StoryTime\]\n2026年6月11号 傍晚/);
+    assert.equal(row.storyTime, '2026年6月11号 傍晚');
+    assert.match(row.raw, /\[StoryTime\]\n2026年6月11号 傍晚/);
+    const old = f.store.getSummary(row.messageId);
+    old.storyTime = '';
+    old.raw = old.raw.replace(row.storyTime, '无');
+    const before = structuredClone(old);
+    const read = () => f.store.effectiveStore(f.chat).summaries[row.messageId].storyTime;
+    assert.equal(read(), '2026年6月11号 傍晚');
+    assert.deepEqual(old, before);
+    old.status = 'manual-edited';
+    assert.equal(read(), '');
+    old.status = 'frozen';
+    f.chat[0].mes = '今天是2026年7月1日。';
+    assert.equal(read(), '');
+    assert.equal(f.calls.length, 1);
+});

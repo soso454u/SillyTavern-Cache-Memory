@@ -1,22 +1,22 @@
-import { selectedTableRecords, parseCharacterAppearances } from './character-tables.js?v=1.27.78';
-import { structuredReferenceRows, referenceCandidates, newCharacterReferences, formatCharacterReferences, parseReferenceChanges, CHARACTER_REFERENCE_RULES, referenceKey } from './character-sources.js?v=1.27.78';
-import { isOutputTruncated } from './api-client.js?v=1.27.78';
-import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.78';
-import { isRejectedSummary } from './response-quality.js?v=1.27.78';
-import { DEFAULT_PROMPTS, memoryGenerationSettings } from './defaults.js?v=1.27.78';
-import { compactFloorEvent } from './injection-budget.js?v=1.27.78';
-import { generationPrompt } from './generation-prompts.js?v=1.27.78';
-import { chatInheritedThrough, getAssistantMessages, replacePromptVariables } from './utils.js?v=1.27.78';
-import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.78';
-import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections, summaryLength } from './summary-format.js?v=1.27.78';
-import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.78';
-import { extractStoryMetadata, summaryTurnMetadata, locationFromNarration, storyMetadataRange, summarySourceWithMetadata, storyTimeRangeLabel } from './story-metadata.js?v=1.27.78';
-import { summaryVersion, aggregateVersion, indexSummaries } from './memory-store.js?v=1.27.78';
-import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, projectedStateVersion, isContinuityChange, isPriorityContinuityFact, stateId } from './active-state.js?v=1.27.78';
-import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.78';
-import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.78';
-import { getOpeningSource, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.78';
-import { checkpointsInRange, needsSummary, nextUncoveredFloor, planCheckpointUpdates, planMissingCheckpoints, planMissingMemories } from './memory-plans.js?v=1.27.78';
+import { selectedTableRecords, parseCharacterAppearances } from './character-tables.js?v=1.27.79';
+import { structuredReferenceRows, referenceCandidates, newCharacterReferences, formatCharacterReferences, parseReferenceChanges, CHARACTER_REFERENCE_RULES, referenceKey } from './character-sources.js?v=1.27.79';
+import { isOutputTruncated } from './api-client.js?v=1.27.79';
+import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.79';
+import { isRejectedSummary } from './response-quality.js?v=1.27.79';
+import { DEFAULT_PROMPTS, memoryGenerationSettings } from './defaults.js?v=1.27.79';
+import { compactFloorEvent } from './injection-budget.js?v=1.27.79';
+import { generationPrompt } from './generation-prompts.js?v=1.27.79';
+import { chatInheritedThrough, getAssistantMessages, replacePromptVariables } from './utils.js?v=1.27.79';
+import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.79';
+import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections, summaryLength } from './summary-format.js?v=1.27.79';
+import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.79';
+import { extractStoryMetadata, summaryTurnMetadata, timeFromNarration, locationFromNarration, storyMetadataRange, summarySourceWithMetadata, storyTimeRangeLabel } from './story-metadata.js?v=1.27.79';
+import { summaryVersion, aggregateVersion, indexSummaries } from './memory-store.js?v=1.27.79';
+import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, projectedStateVersion, isContinuityChange, isPriorityContinuityFact, stateId } from './active-state.js?v=1.27.79';
+import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.79';
+import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.79';
+import { getOpeningSource, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.79';
+import { checkpointsInRange, needsSummary, nextUncoveredFloor, planCheckpointUpdates, planMissingCheckpoints, planMissingMemories } from './memory-plans.js?v=1.27.79';
 
 function findSummaryEntry(chat, messageId, messageIndex) {
     const entry = getSummaryEntryAt(chat, messageIndex);
@@ -628,7 +628,7 @@ export class MemorySummarizer {
                     const cleaned = prepareMemoryResponse(result.content, 'Summary', { source: evidenceSource, prompt: settings.prompts.summary });
                     return parseFloorSummary(cleaned, settings.summaryMaxLength, { preserveFull: settings.summaryMode === 'ensemble' || settings.memoryStrategy !== 'legacy' });
                 } });
-            parsed.storyTime = sourceMetadata.storyTime;
+            parsed.storyTime = sourceMetadata.storyTime || timeFromNarration(parsed.storyTime, sourceMetadata.timeSource);
             parsed.location = sourceMetadata.location || locationFromNarration(parsed.location, sourceMetadata.locationSource);
             if (parsed.format === 'structured') parsed.raw = buildStructuredSummary(parsed);
             assertContext();
@@ -1051,17 +1051,19 @@ export class MemorySummarizer {
         this.assertUnambiguousPrevious(startFloor);
         const id = existing?.id ?? nextSequenceId('checkpoint', checkpoints);
         const openingText = opening ? `[第0层 · 开场白原始事实]\n${extractSummarySource(opening.message.mes, settings).text}\n\n` : '';
-        const newSummaries = openingText + summaries.map(item => `[第${item.floor}层]\n${summaryText(item, { includeTransitionEvidence: true })}`).join('\n\n');
+        const context = this.generationStore(sourceChat, entries);
+        // Use recovered time for reading, but version the original saved records.
+        const timedSummaries = summaries.map(item => context.summaries[item.messageId] ?? item);
+        const newSummaries = openingText + timedSummaries.map(item => `[第${item.floor}层]\n${summaryText(item, { includeTransitionEvidence: true })}`).join('\n\n');
         // Previous context helps interpret this five-floor stage; it is background,
         // not an instruction to repeat the entire earlier story in the new CP.
-        const context = this.generationStore(sourceChat, entries);
         const state = previousState(context, startFloor);
         const checkpointVersions = state.id ? { [state.id]: aggregateVersion([...checkpoints, ...sourceStore.longMemories].find(cp => cp.id === state.id)) } : {};
         const keeps = collectKeepItems(context, endFloor);
         const keepVersion = JSON.stringify(sourceStore.keepRegistry);
         const longFacts = store => formatLongFacts(projectLongFacts(store, startFloor - 1, { includeTracked: 'existing' }));
         const priorLongFacts = longFacts(context);
-        const storyMetadata = storyMetadataRange(opening ? [{ floor: 0, ...extractStoryMetadata(opening.message.mes) }, ...summaries] : summaries);
+        const storyMetadata = storyMetadataRange(opening ? [{ floor: 0, ...extractStoryMetadata(opening.message.mes) }, ...timedSummaries] : timedSummaries);
         const trackChanges = settings.activeStateEnabled || settings.continuityEnabled;
         const known = trackChanges ? projectActiveState(context, endFloor, { forMemory: true }) : [];
         const trackedStateVersion = trackChanges ? projectedStateVersion(known) : null;

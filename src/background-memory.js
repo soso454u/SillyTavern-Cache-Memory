@@ -1,8 +1,8 @@
-import { MemoryStore, normalizeStore, memoryContentDigest } from './memory-store.js?v=1.27.78';
-import { MemorySummarizer } from './summarizer.js?v=1.27.78';
-import { MemoryPersistenceCoordinator } from './persistence.js?v=1.27.78';
-import { chatFileIdentity } from './chat-file.js?v=1.27.78';
-import { trimBranchTimeline } from './utils.js?v=1.27.78';
+import { MemoryStore, normalizeStore, memoryContentDigest } from './memory-store.js?v=1.27.79';
+import { MemorySummarizer } from './summarizer.js?v=1.27.79';
+import { MemoryPersistenceCoordinator } from './persistence.js?v=1.27.79';
+import { chatFileIdentity } from './chat-file.js?v=1.27.79';
+import { trimBranchTimeline } from './utils.js?v=1.27.79';
 
 const clone = value => structuredClone(value);
 const filename = value => String(value ?? '').replace(/\.jsonl$/iu, '');
@@ -158,7 +158,7 @@ export class BackgroundMemoryTasks {
             authoritativeAvailable: () => Boolean(server?.available),
         });
         this.coordinator = coordinator;
-        const store = new MemoryStore({ getChatId: () => id, getMetadata: () => metadata,
+        const store = new MemoryStore({ getChatId: () => id, getMetadata: () => metadata, getSummaryFilter: () => settings,
             saveMetadata: (snapshot, reason) => coordinator.enqueue(snapshot, reason) });
         await coordinator.ready;
         coordinator.activate(id, store.current());

@@ -123,3 +123,24 @@ test('all three generation stages require grounded player facts and source-relat
         assert.match(prompt, /无法确定/);
     }
 });
+
+test('rolling memory dates are relative to the latest available scene, without changing stored events', () => {
+    const store = createEmptyStore('story-dates');
+    store.summaries.m1 = summary(1, '2026年3月1号');
+    store.summaries.m2 = summary(2, '2026/03/01 19:00');
+    store.summaries.m3 = summary(3, '2026/05/31');
+    store.summaries.m4 = summary(4, '2026/06/01');
+    store.summaries.m5 = summary(5, '2026/07/01');
+    const settings = { ...normalizeSettings({ injectionMode: 'rolling', recentRawFloors: 1 }), injectionFloor: 4 };
+    const index = () => currentInjectionBlocks(store, settings).find(block => block.id === 'continuity:reading-rules').text;
+    const text = index();
+    assert.match(text, /以2026\/06\/01为准.*2026\/03\/01=92天前.*2026\/05\/31=1天前/);
+    assert.equal(text.match(/92天前/g).length, 1);
+    assert.equal(store.summaries.m1.storyTime, '2026年3月1号');
+    store.summaries.m4.storyTime = '';
+    store.summaries.m4.transitionEvidence = '三个月后，雨季结束了。';
+    assert.match(index(), /最后已知剧情时间.*三个月后/);
+    assert.doesNotMatch(index(), /日期对照/);
+    store.summaries.m4.storyTime = '次日清晨';
+    assert.doesNotMatch(index(), /日期对照/);
+});

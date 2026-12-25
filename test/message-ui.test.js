@@ -76,3 +76,21 @@ test('message editing uses the saved record key when the current message ID diff
     assert.equal(f.store.getSummary(f.entry.messageId), null);
     assert.equal(Object.keys(f.store.current().summaries).length, 1);
 });
+
+test('manager displays recovered dates against the latest scene even when a search hides that scene', () => {
+    const { ui, chat, store, entry } = fixture();
+    const early = store.getSummary(entry.messageId);
+    early.storyTime = '2026/03/01';
+    chat.push({ mes: '今天是2026年6月1号。', gen_started: 'later' });
+    const entries = getAssistantMessages(chat);
+    const later = entries.at(-1);
+    store.addSummary({ messageId: later.messageId, floor: later.floor, title: '后来', event: '走出房门。', status: 'frozen', frozen: true,
+        sourceFingerprint: later.fingerprint, sourceContentFingerprint: later.contentFingerprint });
+    ui.managerView = 'summaries';
+    ui.getSettings = () => ({});
+    const page = () => ui.managerListPage({ chat, entries }, store.current()).items;
+    assert.equal(page()[1].displayTime, '2026年6月1号');
+    ui.managerState.summaryQuery = '2026/03';
+    assert.equal(page()[0].displayTime, '2026/03/01（92天前，以2026年6月1号为准）');
+    assert.equal(page()[0].entry.message, undefined);
+});

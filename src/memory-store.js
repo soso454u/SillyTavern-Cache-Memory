@@ -1,9 +1,10 @@
-import { getSummaryEntries } from './opening-source.js?v=1.27.78';
-import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.78';
-import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.78';
-import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.78';
-import { isRejectedSummary } from './response-quality.js?v=1.27.78';
-import { summaryUserSource, timeJumpEvidence, isLongTimeJump } from './summary-source.js?v=1.27.78';
+import { getSummaryEntries } from './opening-source.js?v=1.27.79';
+import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.79';
+import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.79';
+import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.79';
+import { isRejectedSummary } from './response-quality.js?v=1.27.79';
+import { extractSummarySource, summaryUserSource, timeJumpEvidence, isLongTimeJump } from './summary-source.js?v=1.27.79';
+import { summaryTurnMetadata } from './story-metadata.js?v=1.27.79';
 
 export const STORE_VERSION = 6;
 const completeSummaryIndexes = new WeakSet();
@@ -184,7 +185,9 @@ function normalizeKeepRegistry(registry, legacy) {
 }
 
 export class MemoryStore {
-    constructor({ getMetadata, getChatId, saveMetadata, onChange = () => {}, getOpeningDefault = () => true }) {
+    constructor({ getMetadata, getChatId, saveMetadata, onChange = () => {}, getOpeningDefault = () => true, getSummaryFilter = () => ({}) }) {
+        this.getSummaryFilter = getSummaryFilter;
+        this.recoveredTimes = new WeakMap();
         this.getOpeningDefault = getOpeningDefault;
         this.getMetadata = getMetadata;
         this.getChatId = getChatId;
@@ -372,6 +375,23 @@ export class MemoryStore {
         return sourceFor;
     }
 
+    // Read-only recovery for old frozen summaries. Leave saved raw text and
+    // dependency versions untouched, including a deliberately blank manual time.
+    storyTimeForEntry(record, entry, chat) {
+        if (record.storyTime || record.manualEdited || record.status === 'manual-edited' || !isUsableMemory(record)
+            || !entry?.message || !summaryMatchesEntry(record, entry)) return record.storyTime;
+        const filter = this.getSummaryFilter() ?? {};
+        const user = record.userSourceFingerprint ? summaryUserSource(chat, entry) : null;
+        if (user && user.fingerprint !== record.userSourceFingerprint) return '';
+        const key = JSON.stringify([entry.contentFingerprint, entry.fingerprint, user?.fingerprint, filter.summaryFilterMode, filter.summaryFilterTags]);
+        const cached = this.recoveredTimes.get(record);
+        if (cached?.key === key) return cached.time;
+        const raw = entry.message.mes;
+        const time = summaryTurnMetadata(raw, extractSummarySource(raw, filter).text, user?.messages.map(m => m.text).join('\n')).storyTime;
+        this.recoveredTimes.set(record, { key, time });
+        return time;
+    }
+
     effectiveStore(chat, entries = getSummaryEntries(chat)) {
         const store = this.current(), byFloor = new Map();
         for (const item of Object.values(store.summaries).filter(isUsableMemory).sort((a, b) => String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')) || String(a.messageId).localeCompare(String(b.messageId)))) byFloor.set(item.floor, item);
@@ -387,6 +407,8 @@ export class MemoryStore {
                     if (isLongTimeJump(jump)) record = { ...item, timelineJump: jump };
                 }
             }
+            const storyTime = this.storyTimeForEntry(item, entry, chat);
+            if (storyTime && !record.storyTime) record = { ...record, storyTime };
             byFloor.set(record.floor, record);
         }
         // One Summary per floor is a read-only selection. CP, Long, KEEP and

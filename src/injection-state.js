@@ -1,5 +1,5 @@
-import { calendarDate } from './story-metadata.js?v=1.27.78';
-import { isLongTimeJump } from './summary-source.js?v=1.27.78';
+import { calendarDate } from './story-metadata.js?v=1.27.79';
+import { isLongTimeJump } from './summary-source.js?v=1.27.79';
 
 // Source order, not the maximum year, determines the latest point on a timeline.
 // A dated observation is still evidence, not proof a task expired or was completed.

@@ -1,11 +1,11 @@
-import { normalizeCharacterTables } from './character-tables.js?v=1.27.78';
-import { normalizeThemeMode } from './ui-theme.js?v=1.27.78';
-import { ENSEMBLE_PROMPTS } from './ensemble-prompts.js?v=1.27.78';
+import { normalizeCharacterTables } from './character-tables.js?v=1.27.79';
+import { normalizeThemeMode } from './ui-theme.js?v=1.27.79';
+import { ENSEMBLE_PROMPTS } from './ensemble-prompts.js?v=1.27.79';
 export { ENSEMBLE_PROMPTS };
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.78';
-import { DEFAULT_API_CACHE_POLICY, normalizeApiCacheConnections, normalizeApiCachePolicy } from './api-cache-adapter.js?v=1.27.78';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.79';
+import { DEFAULT_API_CACHE_POLICY, normalizeApiCacheConnections, normalizeApiCachePolicy } from './api-cache-adapter.js?v=1.27.79';
 
-export const PLUGIN_VERSION = '1.27.78';
+export const PLUGIN_VERSION = '1.27.79';
 
 export const MODULE_ID = 'cache_memory';
 export const METADATA_KEY = 'cache_memory';
@@ -1827,7 +1827,7 @@ Event 按发生顺序写一段连贯叙述。本层存在多项有意义的事�
 [Characters]
 本层各场景实际出场的关键人物
 [StoryTime]
-只照录 SOURCE_METADATA 的已知日期时间，无则无
+优先照录 SOURCE_METADATA 的剧情时间。缺失时只摘录当前正文明确写出的日期、星期、时段或钟点，保留模糊程度。排除回忆、计划、对白和未选分支，不推算日期或时刻。无法确定写无
 [Location]
 优先照录 SOURCE_METADATA 的主场景。缺失时只摘录当前正文明确写出的主场景原名，排除选项、设想、往事和不在场者的位置。无法确定写无
 [Event]
@@ -1873,7 +1873,7 @@ const DEFAULT_PROMPT_FINGERPRINTS = new Set([
     '22f294b', '2c877097', '70e7b1ca',
     'ac098231', '381ae99', 'c46c449c',
     '1a72c808', '42c25580', 'e248ab35',
-    'f8eef0b7', '1aef5262', '4c50078f',
+    'f8eef0b7', '1aef5262', '4c50078f', '904c65aa',
 ]);
 
 function promptFingerprint(value) {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { extractStoryMetadata, storyMetadataRange, summarySourceWithMetadata, summaryTurnMetadata, locationFromNarration } from '../src/story-metadata.js';
+import { calendarDate, storyDaysAgo, timeFromNarration, extractStoryMetadata, storyMetadataRange, summarySourceWithMetadata, summaryTurnMetadata, locationFromNarration } from '../src/story-metadata.js';
 
 test('extracts only explicit story metadata from the complete assistant message', () => {
     const message = '<context>隐藏资料</context><div>剧情时间：2025/01/02 10:35｜地点：湖畔酒店</div><content>姜梨走进大堂。</content>';
@@ -73,4 +73,46 @@ test('a past date in a recollection and a proposed meeting time do not become cu
     const metadata = summaryTurnMetadata(`<content>${narration}</content>`, narration, '我记得去年的09:30见过她。');
     assert.equal(metadata.storyTime, '');
     assert.equal(summarySourceWithMetadata(narration, metadata), `[SUMMARY_SOURCE]\n${narration}`);
+});
+
+test('current scenes preserve the date, weekday and precision that were actually given', () => {
+    for (const [source, expected] of [
+        ['他一觉睡到傍晚，收到下周三改期的消息。', '傍晚'],
+        ['时间推到周日清晨。他看了表，还不到七点。', '周日清晨'],
+        ['现在还不到七点。', '还不到七点'],
+        ['今天是6月11号，店里没开。', '6月11号'],
+        ['六月十一日，周六，晚上八点半，他醒了。', '六月十一日，周六，晚上八点半'],
+        ['时间来到二〇二六年六月十一号晚上八点。', '二〇二六年六月十一号晚上八点'],
+        ['2026年6月11日 星期四 晚上八点半', '2026年6月11日 星期四 晚上八点半'],
+        ['2026.06.11 18:30，雨停了。', '2026.06.11 18:30'],
+        ['日期：6月11日｜时间：18:30｜地点：大堂', '6月11日 18:30'],
+        ['[Scene]\n「2026-06-11｜星期四｜18:30｜大堂」', '2026-06-11 星期四 18:30'],
+        ['<date>6月11号</date><time>18:30</time>', '6月11号 18:30'],
+        ['6月11日，他等到了傍晚。她提议6月12日再来。', '6月11日 傍晚'],
+    ]) assert.equal(summaryTurnMetadata(source, source, '').storyTime, expected, source);
+    assert.equal(summaryTurnMetadata('他睡到傍晚。', '他睡到傍晚。', '今天是12/25。').storyTime, '12/25 傍晚');
+});
+
+test('unselected scenes, invalid dates and unsupported model values cannot supply the time', () => {
+    const option = 'F. 时间推到周日清晨，窗外仍然很暗。';
+    for (const source of ['他收拾碗筷。\n' + option, '<options><time>12:34</time></options>',
+        '「周日清晨，我们再见。」', '2025年2月29日，风停了。', '她打算睡到傍晚。', '他只喝了一点。']) {
+        assert.equal(summaryTurnMetadata(source, source, '').storyTime, '', source);
+    }
+    assert.equal(summaryTurnMetadata('他起床了。', '他起床了。', option).storyTime, '周日清晨');
+    assert.equal(timeFromNarration('傍晚', '他在傍晚醒来。'), '傍晚');
+    assert.equal(timeFromNarration('18:30', '他在傍晚醒来。'), '');
+    assert.equal(timeFromNarration('傍晚', '他计划在傍晚离开。'), '');
+});
+
+test('day distances require two unambiguous calendar dates, independent of clock time', () => {
+    assert.equal(storyDaysAgo('二〇二六年三月一日晚上', '2026/06/01'), '92天前');
+    assert.equal(storyDaysAgo('2024-02-28', '2024年3月1号'), '2天前');
+    assert.equal(storyDaysAgo('2025/12/31 23:59', '2026.01.01 00:01'), '1天前');
+    for (const date of ['3月1号', '2025/02/29', '周日', '2025/01/01 至 2025/01/02', '2025年1月1日到三日']) {
+        assert.equal(calendarDate(date), null, date);
+    }
+    for (const reference of ['昨天', '6月1日', '2025/01/01', '2026/03/01']) {
+        assert.equal(storyDaysAgo('2026/03/01', reference), '');
+    }
 });
