@@ -1,6 +1,6 @@
-import { ROLLING_TOKEN_TARGET, ROLLING_TOKEN_LIMIT } from './injection-budget.js?v=1.27.79';
-import { GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.79';
-import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.79';
+import { ROLLING_TOKEN_TARGET, ROLLING_TOKEN_LIMIT } from './injection-budget.js?v=1.27.80';
+import { GENERATION_TRANSPORTS, INJECTION_MODES, PLUGIN_VERSION, THINKING_MODES } from './defaults.js?v=1.27.80';
+import { SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.80';
 
 export const ROOT_ID = 'cache-memory-settings';
 export const CONFIG_ID = 'cache-memory-config';
@@ -160,7 +160,7 @@ export function configTemplate() {
 
                     <section class="cache-memory-tab-panel" role="tabpanel" data-settings-panel="api" hidden>
                         <div class="cache-memory-section-heading"><div><h4>模型接口</h4><p>统一使用 OpenAI 兼容接口。</p></div></div>
-                        <label class="cache-memory-toggle"><span><strong>使用独立模型接口</strong><small>用于注入前补全和其他聊天的后台总结。关闭后，当前聊天仍按「自动生成小总结」设置运行。</small></span><input type="checkbox" data-setting="independentApi"></label>
+                        <label class="cache-memory-toggle"><span><strong>使用独立模型接口</strong><small>用于注入时登记后台补全和其他聊天的后台总结。关闭后，当前聊天仍按「自动生成小总结」设置运行。</small></span><input type="checkbox" data-setting="independentApi"></label>
                         <div class="cache-memory-profile-controls">
                             <label>接口配置<select data-api-profile aria-label="选择接口配置"></select></label>
                             <button type="button" class="menu_button" data-profile-action="add">新增</button>

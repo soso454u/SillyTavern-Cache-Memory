@@ -1,33 +1,33 @@
-import { ModelList } from './model-list.js?v=1.27.79';
-import { storyDaysAgo } from './story-metadata.js?v=1.27.79';
-import { CHARACTER_TABLES, CHARACTER_COLUMNS, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.79';
-import { referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.79';
-import { applyUITheme } from './ui-theme.js?v=1.27.79';
-import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.79';
-import { generationPrompt } from './generation-prompts.js?v=1.27.79';
-import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.79';
-import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.79';
-import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, INJECTION_MODES } from './defaults.js?v=1.27.79';
-import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.79';
-import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.79';
-import { collectKeepItems, isUsableMemory, projectLongFacts } from './continuity.js?v=1.27.79';
-import { buildStructuredSummary, summaryLength } from './summary-format.js?v=1.27.79';
-import { storyReferenceTime, SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.79';
-import { parseFloorSummary } from './summarizer.js?v=1.27.79';
-import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.79';
+import { ModelList } from './model-list.js?v=1.27.80';
+import { storyDaysAgo } from './story-metadata.js?v=1.27.80';
+import { CHARACTER_TABLES, CHARACTER_COLUMNS, normalizeCharacterTables, tableForRecord, characterTablesEnabled } from './character-tables.js?v=1.27.80';
+import { referenceCandidates, referenceSignature } from './character-sources.js?v=1.27.80';
+import { applyUITheme } from './ui-theme.js?v=1.27.80';
+import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, sourceFloor } from './opening-source.js?v=1.27.80';
+import { generationPrompt } from './generation-prompts.js?v=1.27.80';
+import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.80';
+import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.80';
+import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, INJECTION_MODES } from './defaults.js?v=1.27.80';
+import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.80';
+import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.80';
+import { collectKeepItems, isUsableMemory, projectLongFacts } from './continuity.js?v=1.27.80';
+import { buildStructuredSummary, summaryLength } from './summary-format.js?v=1.27.80';
+import { storyReferenceTime, SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.80';
+import { parseFloorSummary } from './summarizer.js?v=1.27.80';
+import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.80';
 
-import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.79';
-import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.79';
+import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.80';
+import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.80';
 
-import { ROOT_ID, CONFIG_ID, MANAGER_ID, settingsTemplate, configTemplate } from './ui-templates.js?v=1.27.79';
-import { compactRanges, memoryOverviewStats, summarySourceAudit } from './memory-overview.js?v=1.27.79';
+import { ROOT_ID, CONFIG_ID, MANAGER_ID, settingsTemplate, configTemplate } from './ui-templates.js?v=1.27.80';
+import { compactRanges, memoryOverviewStats, summarySourceAudit } from './memory-overview.js?v=1.27.80';
 import { CHECKPOINT_SECTIONS, isEmptyAggregateSection, longMemoryFields, hasLongStory, isLegacyLong, aggregateLengthStatus,
-    aggregateReadingSections, parseCheckpointSections, buildCheckpointContent, parseLongMemorySections, buildLongMemoryContent } from './aggregate-format.js?v=1.27.79';
+    aggregateReadingSections, parseCheckpointSections, buildCheckpointContent, parseLongMemorySections, buildLongMemoryContent } from './aggregate-format.js?v=1.27.80';
 
 // Keep existing consumers of the UI entry point working.
 export { configTemplate, memoryOverviewStats, summarySourceAudit, hasLongStory, parseCheckpointSections, buildCheckpointContent,
     parseLongMemorySections, buildLongMemoryContent };
-export { estimateTokenCount, summaryHealthDetails } from './memory-overview.js?v=1.27.79';
+export { estimateTokenCount, summaryHealthDetails } from './memory-overview.js?v=1.27.80';
 
 const STYLE_ID = 'cache-memory-parent-style';
 const OWNER_KEY = '__cacheMemoryUIOwner';
@@ -222,7 +222,11 @@ export class CacheMemoryUI {
         this.missingCheckpointRunId = 0;
         this.missingCheckpointState = { status: 'idle', total: 0, processed: 0, created: 0, skipped: 0, failed: 0, currentRange: null, blocked: [], errors: [] };
         if (summarizer && store && getChat) this.backfill = new HistoryBackfill({
-            summarizer, store, getChat, onProgress: state => { this.showTaskProgress({ ...state, phase: '批量楼层摘要' }); this.renderBackfillProgress(); },
+            summarizer, store, getChat, onProgress: state => {
+                this.showTaskProgress({ ...state, phase: '批量楼层摘要' });
+                this.renderBackfillProgress();
+                if (state.status === 'completed') this.summarizer.resumePendingBackfill?.();
+            },
         });
     }
 
@@ -234,7 +238,7 @@ export class CacheMemoryUI {
         this.style = this.doc.createElement('link');
         this.style.id = STYLE_ID;
         this.style.rel = 'stylesheet';
-        this.style.href = new URL('../style.css?v=1.27.79', import.meta.url).href;
+        this.style.href = new URL('../style.css?v=1.27.80', import.meta.url).href;
         this.doc.head.append(this.style);
         this.themeQuery = this.root.matchMedia?.('(prefers-color-scheme: dark)');
         const changeTheme = () => this.applyTheme();
@@ -2553,7 +2557,11 @@ export class CacheMemoryUI {
         } catch (error) {
             if (runId === this.missingCheckpointRunId) this.missingCheckpointState = { ...this.missingCheckpointState, status: ['REQUEST_ABORTED', 'CHAT_CHANGED'].includes(error.code) ? 'cancelled' : 'failed', errors: [...this.missingCheckpointState.errors, error.message] };
         } finally {
-            if (runId === this.missingCheckpointRunId) { this.missingCheckpointController = null; this.showTaskProgress(this.missingCheckpointState); this.renderManager(); }
+            if (runId === this.missingCheckpointRunId) {
+                this.missingCheckpointController = null;
+                this.summarizer.resumePendingBackfill?.();
+                this.showTaskProgress(this.missingCheckpointState); this.renderManager();
+            }
         }
     }
 
@@ -2604,6 +2612,7 @@ export class CacheMemoryUI {
             if (runId === this.missingCheckpointRunId) {
                 if (controller.signal.aborted) this.missingCheckpointState.status = 'cancelled';
                 this.missingCheckpointController = null;
+                this.summarizer.resumePendingBackfill?.();
                 this.showTaskProgress(this.missingCheckpointState); this.renderManager(); this.renderMessageMemories();
             }
         }
@@ -2642,6 +2651,7 @@ export class CacheMemoryUI {
         } finally {
             if (runId === this.missingCheckpointRunId) {
                 if (this.missingCheckpointController === controller) this.missingCheckpointController = null;
+                this.summarizer.resumePendingBackfill?.();
                 this.showTaskProgress(this.missingCheckpointState); this.renderManager();
             }
         }
@@ -3493,13 +3503,9 @@ export class CacheMemoryUI {
             return;
         }
         if (event.target.closest('[data-reinject]')) {
-            const chatId = this.store?.current().chatId;
-            const result = await this.prepareInjection?.();
-            if (this.store && this.store.current().chatId !== chatId) return;
+            this.prepareInjection?.();
             this.updateInjection('manual reinject');
-            this.setManagerActionStatus(result?.remaining || result?.failed ? 'warning' : 'success', result?.remaining || result?.failed
-                ? `Cache Memory 已重新注入；仍有 ${result.remaining ?? 0} 项待补全，下次注入继续重试。`
-                : 'Cache Memory 已检查补全并重新注入；下方诊断已更新。');
+            this.setManagerActionStatus('success', '已重新注入当前可用记忆，缺项将按设置在后台检查。');
             this.renderManager();
             return;
         }
@@ -3787,8 +3793,7 @@ export class CacheMemoryUI {
             if (enabled && this.summarizer && this.getSettings().enabled && this.getSettings().autoSummarize) {
                 const opening = getSummaryEntries(this.getChat()).find(entry => entry.isOpening);
                 if (opening && this.summarizer.summaryNeedsUpdate(opening)) {
-                    void this.summarizer.summarizeMessage(opening.messageId,
-                        { recoverPending: true, expectedFingerprint: opening.fingerprint }).catch(error => notify('warning', error.message));
+                    this.summarizer.resumeAutomaticBackfill({ preferredIndex: opening.messageIndex });
                 }
             }
             return;
@@ -3944,7 +3949,12 @@ export class CacheMemoryUI {
         if (type === 'summary') return this.summarizer.summarizeMessage(id, { overwrite: true });
         if (type === 'checkpoint') {
             const item = this.store.current().checkpoints.find(entry => entry.id === id);
-            return this.summarizer.enqueueForCurrentChat(() => this.summarizer.generateCheckpoint(item.startFloor, item.endFloor, { overwrite: true, allowMissing: true }));
+            const expected = JSON.stringify(item);
+            return this.summarizer.enqueueForCurrentChat(() => {
+                if (JSON.stringify(this.store.current().checkpoints.find(entry => entry.id === id)) !== expected)
+                    throw new Error('排队期间阶段记忆已变化，原记忆保留');
+                return this.summarizer.generateCheckpoint(item.startFloor, item.endFloor, { overwrite: true, allowMissing: true });
+            });
         }
         if (this.regeneratingLongId) throw new Error('已有大总结正在重新生成，请等待完成');
         const item = this.store.current().longMemories.find(entry => entry.id === id);

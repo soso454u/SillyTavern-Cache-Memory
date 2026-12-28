@@ -17,20 +17,24 @@ const source = (await readFile(new URL('../index.js', import.meta.url), 'utf8'))
     .replace(/^import[\s\S]*?from ['"][^'"]+['"];\n/gm, '').replaceAll('export function ', 'function ');
 const modules = Object.assign({}, ...await Promise.all(['defaults', 'cache-control', 'utils', 'memory-store', 'summarizer', 'persistence', 'history-handoff', 'chat-file', 'chat-branch', 'host-chat', 'character-tables', 'character-sources', 'injection', 'opening-source', 'summary-source']
     .map(name => import(`../src/${name}.js`))));
-async function runtimeFixture(t, { blocked = false, invalid = false, shortHistory = false, generating = true, userTurn = false } = {}) {
+async function runtimeFixture(t, { blocked = false, invalid = false, shortHistory = false, generating = true, userTurn = false, stageGap = false } = {}) {
     t.mock.method(console, 'info', () => {}); t.mock.method(console, 'warn', () => {});
     const chatId = JSON.stringify(['character', 'synthetic.png', 'synthetic']);
-    const chat = Array.from({ length: 5 }, (_, i) => ({ mes: `运行时合成正文${i + 1}`, gen_started: `g${i}` }));
+    const chat = Array.from({ length: stageGap ? 50 : 5 }, (_, i) => ({ mes: `运行时合成正文${i + 1}`, gen_started: `g${i}` }));
     chat[0].extra = { cache_memory_branch: { hasOpening: false } };
     if (userTurn) chat.splice(2, 0, { mes: '合成用户输入', is_user: true });
     const settings = defaults.normalizeSettings({ autoSummarize: false, checkpointInterval: 5, longMemoryInterval: 5,
         ...(shortHistory ? { injectionMode: defaults.INJECTION_MODES.CHECKPOINT_SHORT_HISTORY } : {}) });
     let remote = createEmptyStore(chatId);
-    for (const entry of getAssistantMessages(chat)) if (entry.floor !== 2) remote.summaries[entry.messageId] = {
+    for (const entry of getAssistantMessages(chat)) if (stageGap || entry.floor !== 2) remote.summaries[entry.messageId] = {
         floor: entry.floor, messageIndex: entry.messageIndex, messageId: entry.messageId, sourceFingerprint: entry.fingerprint,
         sourceContentFingerprint: entry.contentFingerprint, event: `原合成摘要${entry.floor}`, status: 'frozen', frozen: true,
         ...(userTurn ? { userSourceFingerprint: modules.summaryUserSource(chat, entry).fingerprint } : {}),
     };
+    if (stageGap) for (let start = 1; start < 46; start += 5) {
+        remote.checkpoints.push({ id: 'cp-' + start, startFloor: start, endFloor: start + 4, content: '已有阶段', status: 'frozen' });
+        remote.longMemories.push({ id: 'long-' + start, startFloor: start, endFloor: start + 4, content: '已有长期', status: 'frozen' });
+    }
     cache.refreshSnapshot(remote, settings, 'manual reinject');
     const metadata = { cache_memory: clone(remote) }, calls = [], publications = [], statuses = [], handlers = new Map(), hold = gate();
     const context = { chatId: 'synthetic', mainApi: 'openai', characterId: 0, characters: [{ name: 'A', avatar: 'synthetic.png' }], chatMetadata: metadata, chat,
@@ -85,7 +89,7 @@ async function runtimeFixture(t, { blocked = false, invalid = false, shortHistor
             callback?.();
         }
     };
-    return { ...runtime, chat, context, calls, publications, statuses, handlers, hold, runTimers, saveSettingsDebounced,
+    return { ...runtime, chat, context, window, document, calls, publications, statuses, handlers, hold, runTimers, saveSettingsDebounced,
         async newChat(name, saved = null) {
             context.chatId = name;
             chat.splice(0, chat.length, { mes: '新聊天开场白', send_date: name });
@@ -134,12 +138,47 @@ test('a legacy chat opt-out seeds the new chat default only until a manual choic
     assert.equal(f.store.current().autoSummarizeOpening, true);
 });
 
-test('actual interceptor waits, saves all layers, then publishes and filters the same prompt', async t => {
-    const f = await runtimeFixture(t, { blocked: true }), prompt = clone(f.chat), before = clone(f.chat), aborted = [];
-    let finished = false;
-    const pending = f.historyInterceptor(prompt, 10000, value => aborted.push(value), 'normal').then(() => { finished = true; });
-    await settle(); assert.equal(finished, false); assert.deepEqual(prompt, before); assert.deepEqual(f.calls, ['Summary']);
-    f.hold.resolve(); await pending;
+async function idle(f) {
+    f.setGenerating(false);
+    f.handlers.get('ended')();
+    f.runTimers();
+    await f.summarizer.waitForAutomaticBackfill();
+    await settle();
+}
+
+test('a silent 46–50 CP never blocks ten sends, swipe, regenerate or continue, and native stop leaves it alive', async t => {
+    const f = await runtimeFixture(t, { blocked: true, stageGap: true });
+    const complete = t.mock.method(f.summarizer.apiClient, 'complete');
+    await f.historyInterceptor(clone(f.chat), 10000, assert.fail, 'normal');
+    f.setGenerating(false); f.runTimers(); await settle();
+    assert.deepEqual(f.calls, ['CP']);
+    const request = complete.mock.calls[0].arguments[0];
+    assert.match(request.userContent, /第46层[\s\S]*第50层/);
+    f.setGenerating(true);
+    for (const type of [...Array(10).fill('normal'), 'swipe', 'regenerate', 'continue', undefined]) {
+        const prompt = clone(f.chat);
+        assert.equal(f.historyInterceptor(prompt, 10000, assert.fail, type), undefined);
+        assert.equal(prompt.length, 3);
+        f.handlers.get('stopped')(); f.runTimers();
+    }
+    assert.equal(request.signal.aborted, false);
+    assert.deepEqual(f.calls, ['CP']);
+    const published = f.publications.at(-1);
+    f.hold.resolve();
+    await f.summarizer.waitForAutomaticBackfill();
+    assert.equal(f.remote.checkpoints.length, 10);
+    assert.equal(f.publications.at(-1), published);
+    assert.deepEqual(f.calls, ['CP']);
+    await idle(f);
+    assert.deepEqual(f.calls, ['CP', 'Long']);
+});
+
+test('interceptor caps history immediately and confirms layers for the next prompt', async t => {
+    const f = await runtimeFixture(t), prompt = clone(f.chat), before = clone(f.chat), aborted = [];
+    await f.historyInterceptor(prompt, 10000, assert.fail, 'normal');
+    assert.deepEqual(f.calls, []);
+    assert.deepEqual(prompt, before.slice(-3));
+    await idle(f);
     assert.deepEqual(f.calls, ['Summary', 'CP', 'Long']);
     assert.equal(f.remote.checkpoints[0].status, 'frozen'); assert.equal(f.remote.longMemories[0].status, 'frozen');
     assert.equal(Object.keys(f.remote.summaries).length, 5);
@@ -152,6 +191,7 @@ test('actual interceptor waits, saves all layers, then publishes and filters the
 test('native deletion clears the memory suffix, aggregates and published snapshot before a new floor is summarized', async t => {
     const f = await runtimeFixture(t, { generating: false });
     await f.historyInterceptor(clone(f.chat), 10000, () => {}, 'normal');
+    await idle(f);
     assert.equal(f.remote.checkpoints.length, 1); assert.equal(f.remote.longMemories.length, 1);
     f.chat.splice(2);
     f.handlers.get('deleted')();
@@ -168,6 +208,7 @@ test('native deletion clears the memory suffix, aggregates and published snapsho
 test('native save coalesces both edit events and reconciles the latest historical text once', async t => {
     const f = await runtimeFixture(t, { generating: false });
     await f.historyInterceptor(clone(f.chat), 10000, () => {}, 'normal');
+    await idle(f);
     const retire = t.mock.method(f.store, 'discardTimelineFrom');
     const publications = f.publications.length;
     f.chat[2].mes = '第一次修订';
@@ -220,19 +261,16 @@ test('a standalone user edit deferred during generation retires dependent memory
     assert.deepEqual(Object.values(f.store.current().summaries).map(row => row.floor), [1]);
 });
 
-test('generation starting immediately after save checks the edited source before preflight', async t => {
+test('generation starting immediately after save checks the edited source before local history selection', async t => {
     const f = await runtimeFixture(t, { generating: false });
     const edited = getAssistantMessages(f.chat)[2];
     f.chat[2].mes = '生成前立即编辑历史';
     f.handlers.get('edited')(2);
     f.handlers.get('updated')(2);
-    f.summarizer.completeBeforeInjection = async () => {
-        assert.equal(f.store.getSummary(edited.messageId), null);
-        return { remaining: 0 };
-    };
     const retire = t.mock.method(f.store, 'discardTimelineFrom');
     f.setGenerating(true);
     await f.historyInterceptor(clone(f.chat), 10000, () => assert.fail('latest edit must not abort generation'), 'normal');
+    assert.equal(f.store.getSummary(edited.messageId), null);
     f.runTimers();
     assert.deepEqual(retire.mock.calls.map(call => call.arguments[0]), [3]);
 });
@@ -248,12 +286,12 @@ test('ordinary saves request one scoped refresh and one summary; switching and u
     assert.equal(manager.mock.callCount(), 0);
 
     f.updateSettings({ autoSummarize: true });
-    t.mock.method(f.summarizer, 'scheduleAutomaticBackfill', () => {});
+    f.updateSettings({ checkpointInterval: 10 });
     const summarize = t.mock.method(f.summarizer, 'summarizeMessage');
     f.handlers.get('edited')(1);
     f.handlers.get('updated')(1);
     f.runTimers();
-    await f.summarizer.queue;
+    await f.summarizer.queue; await f.summarizer.waitForAutomaticBackfill();
     assert.equal(summarize.mock.callCount(), 1);
     assert.deepEqual(f.calls, ['Summary']);
 
@@ -270,66 +308,52 @@ test('the existing-memory repair callback retains a selected prefix and confirms
     const f = await runtimeFixture(t, { generating: false });
     f.context.saveChat = f.context.saveMetadata;
     await f.historyInterceptor(clone(f.chat), 10000, () => {}, 'normal');
+    await idle(f);
     await f.ui.callbacks.trimChatMemory(2);
     assert.deepEqual(Object.values(f.remote.summaries).map(row => row.floor), [1, 2]);
     assert.deepEqual(f.remote.checkpoints, []); assert.deepEqual(f.remote.longMemories, []);
     assert.equal(f.chat.length, 5);
 });
 
-test('native stop cancels the paid preflight and aborts the main request without filtering its history', async t => {
-    const f = await runtimeFixture(t, { blocked: true }), prompt = clone(f.chat), before = clone(prompt), aborted = [];
-    const pending = f.historyInterceptor(prompt, 10000, value => aborted.push(value), 'normal');
-    await settle(); f.handlers.get('stopped')(); await pending;
-    assert.deepEqual(aborted, [true]); assert.deepEqual(prompt, before); assert.deepEqual(f.calls, ['Summary']);
-    assert.equal(Object.keys(f.remote.summaries).length, 4); assert.equal(f.summarizer.injectionRecovery, null);
-});
-
-test('persistent validation errors keep the Rolling cap and report uncovered old floors', async t => {
-    const f = await runtimeFixture(t, { invalid: true }), prompt = clone(f.chat), aborted = [];
-    await f.historyInterceptor(prompt, 10000, value => aborted.push(value), 'normal');
-    assert.deepEqual(f.calls, ['Summary', 'Summary', 'Summary', 'Summary']); assert.deepEqual(aborted, []);
-    assert.deepEqual(prompt.map(row => row.mes), ['运行时合成正文3', '运行时合成正文4', '运行时合成正文5']);
-    assert.ok(f.chat.some(row => row.mes === '运行时合成正文2'));
-    assert.ok(f.statuses.some(([status, text]) => status === 'warning' && text.includes('下次注入')));
-    assert.ok(f.statuses.some(([status, text]) => status === 'warning' && text.includes('只发送最近 3 层 char 正文')));
-    const finalWarning = f.statuses.filter(([status]) => status === 'warning').at(-1)[1];
-    assert.match(finalWarning, /自动补全未完成：[\s\S]*剧情栏为空或只有占位词/);
-    assert.doesNotMatch(finalWarning, /一键补全所有记忆/);
+test('invalid memory stays in cooldown across repeated sends and Rolling keeps its cap', async t => {
+    const f = await runtimeFixture(t, { invalid: true });
+    for (let i = 0; i < 3; i++) {
+        const prompt = clone(f.chat);
+        await f.historyInterceptor(prompt, 10000, assert.fail, 'normal');
+        assert.deepEqual(prompt, f.chat.slice(-3));
+        await idle(f);
+        assert.equal(f.calls.length, 4);
+    }
+    assert.ok(f.summarizer.recovery.retryAt > Date.now());
     assert.equal(f.remote.checkpoints.length, 0); assert.equal(f.remote.longMemories.length, 0);
 });
 
-test('Rolling does not ask for manual repair while background work is running', async t => {
-    const f = await runtimeFixture(t), prompt = clone(f.chat);
-    f.summarizer.completeBeforeInjection = async () => ({ busy: true, remaining: 3 });
-    await f.historyInterceptor(prompt, 10000, () => assert.fail('background repair must not abort'), 'normal');
-    assert.deepEqual(prompt, f.chat.slice(-3));
-    assert.deepEqual(f.calls, []);
-    assert.ok(!f.statuses.some(([, text]) => /覆盖未核实|一键补全所有记忆/.test(text)));
-});
-
 test('Rolling caps the request while the new chat memory is still loading', async t => {
-    const f = await runtimeFixture(t), prompt = clone(f.chat), publications = f.publications.length;
+    const f = await runtimeFixture(t), prompt = clone(f.chat);
     f.context.chatId = 'next-chat';
     await f.historyInterceptor(prompt, 10000, () => assert.fail('window selection must not abort'), 'normal');
     assert.deepEqual(prompt, f.chat.slice(-3));
     assert.equal(f.calls.length, 0);
-    assert.equal(f.publications.length, publications);
+    assert.equal(f.publications.at(-1), '');
 });
 
-test('a preflight exception remains visible in the final Rolling coverage warning', async t => {
-    const f = await runtimeFixture(t), prompt = clone(f.chat);
-    f.summarizer.completeBeforeInjection = async () => { throw new Error('独立接口配置不完整'); };
-    await f.historyInterceptor(prompt, 10000, () => assert.fail('configuration errors preserve the existing Rolling behavior'), 'normal');
-    const finalWarning = f.statuses.filter(([status]) => status === 'warning').at(-1)[1];
-    assert.match(finalWarning, /只发送最近 3 层[\s\S]*自动补全未完成：独立接口配置不完整/);
-    assert.deepEqual(f.calls, []);
-    assert.deepEqual(prompt, f.chat.slice(-3));
+test('manual summary mode excludes new replies outside the registered injection range', async t => {
+    const f = await runtimeFixture(t);
+    await f.historyInterceptor(clone(f.chat), 10000, assert.fail, 'normal');
+    f.chat.push({ mes: '不应自动付费', gen_started: 'g6' });
+    await idle(f);
+    assert.deepEqual(f.calls, ['Summary', 'CP', 'Long']);
+    assert.equal(f.store.getSummaryForEntry(getAssistantMessages(f.chat).at(-1)), null);
 });
 
 test('short history applies Summary replacements even with no removed rows or new frozen bytes', async t => {
     const f = await runtimeFixture(t, { shortHistory: true }), prompt = clone(f.chat), original = clone(f.chat);
     await f.historyInterceptor(prompt, 10000, () => assert.fail('short history must not abort'), 'normal');
-    assert.deepEqual(f.calls, ['Summary', 'CP', 'Long']);
+    assert.deepEqual(f.calls, []);
+    assert.equal(prompt[1].mes, original[1].mes);
+    await idle(f);
+    prompt.splice(0, prompt.length, ...clone(original));
+    await f.historyInterceptor(prompt, 10000, assert.fail, 'normal');
     assert.equal(prompt.length, 5);
     assert.deepEqual(prompt.slice(0, 2).map(row => [row.extra.type, row.mes.split('\n')[0]]), [
         ['narrator', '[SUMMARY_STORY_1]'], ['narrator', '[SUMMARY_STORY_2]'],
@@ -349,28 +373,32 @@ test('quiet background generations skip injection completion entirely', async t 
     assert.deepEqual(f.calls, []); assert.deepEqual(prompt, before);
 });
 
-test('editing a user message during preflight aborts the captured main prompt before downstream aggregation', async t => {
-    const f = await runtimeFixture(t, { blocked: true }), prompt = clone(f.chat), before = clone(prompt), aborted = [];
-    const pending = f.historyInterceptor(prompt, 10000, value => aborted.push(value), 'normal');
-    await settle(); f.chat.push({ mes: '等待期间新加入的用户输入', is_user: true }); f.hold.resolve(); await pending;
-    assert.deepEqual(aborted, [true]); assert.deepEqual(prompt, before); assert.deepEqual(f.calls, ['Summary']);
+test('source changes discard the late result without aborting a main request', async t => {
+    const f = await runtimeFixture(t, { blocked: true });
+    await f.historyInterceptor(clone(f.chat), 10000, assert.fail, 'normal');
+    f.setGenerating(false); f.runTimers(); await settle();
+    f.chat[1].mes = '另一条备选';
+    f.hold.resolve();
+    await f.summarizer.waitForAutomaticBackfill();
+    assert.equal(Object.keys(f.remote.summaries).length, 4);
+    assert.deepEqual(f.calls, ['Summary']);
     assert.equal(f.summarizer.aggregateDeferrals, 0);
 });
 
 test('late duplicate edit, received and swipe-deleted events schedule only one automatic summary for the same source', async t => {
     const f = await runtimeFixture(t, { generating: false });
     f.updateSettings({ autoSummarize: true });
-    t.mock.method(f.summarizer, 'scheduleAutomaticBackfill', () => {});
+    f.updateSettings({ checkpointInterval: 10 });
     const summarize = t.mock.method(f.summarizer, 'summarizeMessage');
-    f.handlers.get('received')(1); f.runTimers(); await f.summarizer.queue;
-    f.handlers.get('edited')({ messageId: 1 }); f.runTimers(); await f.summarizer.queue;
-    f.handlers.get('updated')('1'); f.runTimers(); await f.summarizer.queue;
+    f.handlers.get('received')(1); f.runTimers(); await f.summarizer.queue; await f.summarizer.waitForAutomaticBackfill();
+    f.handlers.get('edited')({ messageId: 1 }); f.runTimers(); await f.summarizer.queue; await f.summarizer.waitForAutomaticBackfill();
+    f.handlers.get('updated')('1'); f.runTimers(); await f.summarizer.queue; await f.summarizer.waitForAutomaticBackfill();
     assert.equal(summarize.mock.callCount(), 1);
     const retire = t.mock.method(f.store, 'discardTimelineFrom');
     f.chat[1].mes = '被切换的另一条合成正文';
     f.handlers.get('swipeDeleted')({ messageId: 1, swipeId: 0, newSwipeId: 0 });
-    f.runTimers(); await f.summarizer.queue;
-    assert.equal(summarize.mock.callCount(), 2);
+    f.runTimers(); await f.summarizer.queue; await f.summarizer.waitForAutomaticBackfill();
+    assert.equal(summarize.mock.calls.filter(call => call.arguments[1].messageIndex === 1).length, 2);
     assert.equal(retire.mock.callCount(), 1);
 });
 
@@ -446,7 +474,7 @@ test('live replies save every final floor even without an end event, then repair
     assert.equal(f.calls.filter(kind => kind === 'Summary').length, 3);
 });
 
-test('a new floor is saved while an earlier automatic gap is still waiting for the model', async t => {
+test('a new floor is queued once while an earlier automatic gap is still waiting for the model', async t => {
     const f = await runtimeFixture(t, { generating: false, blocked: true });
     f.updateSettings({ autoSummarize: true });
     f.summarizer.resumeAutomaticBackfill();
@@ -456,12 +484,12 @@ test('a new floor is saved while an earlier automatic gap is still waiting for t
     f.handlers.get('received')(5);
     f.handlers.get('ended')();
     f.runTimers();
-    await f.summarizer.queue;
-    assert.equal(f.remote.summaries[getAssistantMessages(f.chat).at(-1).messageId]?.status, 'frozen');
-    assert.deepEqual(f.calls, ['Summary', 'Summary']);
+    await settle();
+    assert.deepEqual(f.calls, ['Summary']);
     f.hold.resolve();
     await f.summarizer.waitForAutomaticBackfill();
-    assert.deepEqual(f.calls, ['Summary', 'Summary', 'CP', 'Long']);
+    assert.equal(f.remote.summaries[getAssistantMessages(f.chat).at(-1).messageId]?.status, 'frozen');
+    assert.deepEqual(f.calls, ['Summary', 'CP', 'Long', 'Summary']);
 });
 
 test('an idle check for a streaming reply is cancelled when leaving the chat', async t => {
@@ -505,7 +533,7 @@ test('same open chat with independent API off saves each reply, repairs a missed
     const complete = f.summarizer.apiClient.complete;
     let failures = 0;
     f.summarizer.apiClient.complete = async request => {
-        if (request.userContent.startsWith('[SUMMARY_SOURCE]\n同窗回复7') && failures < 4) {
+        if (request.userContent.startsWith('[SUMMARY_SOURCE]\n同窗回复7') && failures < 1) {
             failures++;
             throw Object.assign(new Error('HTTP 503'), { status: 503 });
         }
@@ -524,12 +552,13 @@ test('same open chat with independent API off saves each reply, repairs a missed
         if (turn === 7) {
             assert.equal(f.store.current().summaries[latest.messageId]?.status, 'failed');
             assert.equal(f.summarizer.recovery.attempts, 1);
+            f.summarizer.recovery.retryAt = Date.now();
         } else {
             assert.equal(f.remote.summaries[latest.messageId]?.status, 'frozen');
             assert.equal(Object.values(f.remote.summaries).filter(row => row.frozen).length, turn);
         }
     }
-    assert.equal(failures, 4);
+    assert.equal(failures, 1);
     assert.equal(f.calls.filter(kind => kind === 'Summary').length, 6);
     assert.equal(f.remote.checkpoints.length, 2);
     assert.equal(f.remote.longMemories.length, 2);
@@ -578,4 +607,47 @@ test('an unconfirmed generated snapshot cannot replace the active prompt', async
     assert.equal(f.publications.at(-1), before);
     assert.equal(f.store.getSummary(entry.messageId), null);
     assert.equal(f.persistence.pending.size, 1);
+});
+
+test('a stalled save cannot publish a draft or hold a new prompt, and confirmation leaves the prompt pinned', async t => {
+    const f = await runtimeFixture(t, { generating: false });
+    const hold = gate(), started = gate(), save = f.context.saveMetadata;
+    f.context.saveMetadata = async () => { started.resolve(); await hold.promise; await save(); };
+    f.updateSettings({ autoSummarize: true });
+    const pending = f.summarizer.resumeAutomaticBackfill();
+    await started.promise;
+    f.setGenerating(true);
+    const prompt = clone(f.chat);
+    assert.equal(f.historyInterceptor(prompt, 10000, assert.fail, 'normal'), undefined);
+    const published = f.publications.at(-1);
+    assert.doesNotMatch(published, /信使确认明天送信/);
+    assert.deepEqual(prompt, f.chat.slice(-3));
+    hold.resolve(); await pending;
+    assert.equal(f.publications.at(-1), published);
+    assert.equal(f.remote.checkpoints.length, 0);
+    await idle(f);
+    assert.match(f.publications.at(-1), /信使确认明天送信/);
+    assert.equal(f.remote.longMemories.length, 1);
+});
+
+test('hidden/offline gaps resume after verification, disabling cancels the memory controller only', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const f = await runtimeFixture(t, { blocked: true, generating: false });
+    f.updateSettings({ autoSummarize: true });
+    f.document.visibilityState = 'hidden'; f.document.dispatchEvent(new Event('visibilitychange'));
+    f.window.navigator.onLine = false; f.window.dispatchEvent(new Event('offline'));
+    await f.historyInterceptor(clone(f.chat), 10000, assert.fail, 'normal');
+    f.runTimers(); await settle();
+    assert.deepEqual(f.calls, []);
+    f.document.visibilityState = 'visible'; f.document.dispatchEvent(new Event('visibilitychange'));
+    f.window.navigator.onLine = true; f.window.dispatchEvent(new Event('online'));
+    t.mock.timers.tick(5000);
+    f.runTimers(); await settle(); await settle();
+    assert.deepEqual(f.calls, ['Summary']);
+    const pending = f.summarizer.waitForAutomaticBackfill();
+    f.updateSettings({ enabled: false });
+    await pending;
+    assert.equal(f.summarizer.automaticBackfill, null);
+    assert.equal(f.summarizer.pendingSummaries.size, 0);
+    assert.equal(Object.keys(f.remote.summaries).length, 4);
 });

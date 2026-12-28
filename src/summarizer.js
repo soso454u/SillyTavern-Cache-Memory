@@ -1,22 +1,22 @@
-import { selectedTableRecords, parseCharacterAppearances } from './character-tables.js?v=1.27.79';
-import { structuredReferenceRows, referenceCandidates, newCharacterReferences, formatCharacterReferences, parseReferenceChanges, CHARACTER_REFERENCE_RULES, referenceKey } from './character-sources.js?v=1.27.79';
-import { isOutputTruncated } from './api-client.js?v=1.27.79';
-import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.79';
-import { isRejectedSummary } from './response-quality.js?v=1.27.79';
-import { DEFAULT_PROMPTS, memoryGenerationSettings } from './defaults.js?v=1.27.79';
-import { compactFloorEvent } from './injection-budget.js?v=1.27.79';
-import { generationPrompt } from './generation-prompts.js?v=1.27.79';
-import { chatInheritedThrough, getAssistantMessages, replacePromptVariables } from './utils.js?v=1.27.79';
-import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.79';
-import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections, summaryLength } from './summary-format.js?v=1.27.79';
-import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.79';
-import { extractStoryMetadata, summaryTurnMetadata, timeFromNarration, locationFromNarration, storyMetadataRange, summarySourceWithMetadata, storyTimeRangeLabel } from './story-metadata.js?v=1.27.79';
-import { summaryVersion, aggregateVersion, indexSummaries } from './memory-store.js?v=1.27.79';
-import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, projectedStateVersion, isContinuityChange, isPriorityContinuityFact, stateId } from './active-state.js?v=1.27.79';
-import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.79';
-import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.79';
-import { getOpeningSource, getSummaryEntries, getSummaryEntryAt, captureTimeline, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.79';
-import { checkpointsInRange, needsSummary, nextUncoveredFloor, planCheckpointUpdates, planMissingCheckpoints, planMissingMemories } from './memory-plans.js?v=1.27.79';
+import { selectedTableRecords, parseCharacterAppearances } from './character-tables.js?v=1.27.80';
+import { structuredReferenceRows, referenceCandidates, newCharacterReferences, formatCharacterReferences, parseReferenceChanges, CHARACTER_REFERENCE_RULES, referenceKey } from './character-sources.js?v=1.27.80';
+import { isOutputTruncated } from './api-client.js?v=1.27.80';
+import { prepareMemoryResponse, summaryRetryInstruction } from './response-cleanup.js?v=1.27.80';
+import { isRejectedSummary } from './response-quality.js?v=1.27.80';
+import { DEFAULT_PROMPTS, memoryGenerationSettings } from './defaults.js?v=1.27.80';
+import { compactFloorEvent } from './injection-budget.js?v=1.27.80';
+import { generationPrompt } from './generation-prompts.js?v=1.27.80';
+import { chatInheritedThrough, getAssistantMessages, replacePromptVariables } from './utils.js?v=1.27.80';
+import { collectKeepItems, formatKeepItems, formatLongFacts, hasAggregateContent, isUsableMemory, parseFactUpdates, previousState, projectLongFacts, readSection, resolveKeepItems, summaryText } from './continuity.js?v=1.27.80';
+import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections, summaryLength } from './summary-format.js?v=1.27.80';
+import { extractSummarySource, summaryUserSource, formatSummaryUserSource, timeJumpEvidence, playerCorrectionEvidence } from './summary-source.js?v=1.27.80';
+import { extractStoryMetadata, summaryTurnMetadata, timeFromNarration, locationFromNarration, storyMetadataRange, summarySourceWithMetadata, storyTimeRangeLabel } from './story-metadata.js?v=1.27.80';
+import { summaryVersion, aggregateVersion, indexSummaries } from './memory-store.js?v=1.27.80';
+import { parseStateChanges, parseAggregateStateChanges, checkpointEvidenceText, projectActiveState, deduplicateCheckpoint, activeStateVersion, projectedStateVersion, isContinuityChange, isPriorityContinuityFact, stateId } from './active-state.js?v=1.27.80';
+import { selectNormalChanges, selectNormalFactUpdates } from './normal-memory.js?v=1.27.80';
+import { isRetryableError, retryOperation, waitForRetry } from './retry.js?v=1.27.80';
+import { getOpeningSource, getSummaryEntries, getSummaryEntryAt, displayFloor, stageStartLabel } from './opening-source.js?v=1.27.80';
+import { checkpointsInRange, needsSummary, nextUncoveredFloor, planCheckpointUpdates, planMissingCheckpoints, planMissingMemories } from './memory-plans.js?v=1.27.80';
 
 function findSummaryEntry(chat, messageId, messageIndex) {
     const entry = getSummaryEntryAt(chat, messageIndex);
@@ -87,6 +87,11 @@ function nextSequenceId(prefix, items) {
     return `${prefix}-${pad(maximum + 1)}`;
 }
 
+function transportFailure(error) {
+    return ['REQUEST_TIMEOUT', 'CONNECTION_CLOSED'].includes(error.code)
+        || error.status === 429 || error.status >= 500 || error.category === 'network_error';
+}
+
 function recoveryIssue(error, range) {
     if (error.code === 'SAVE_UNCONFIRMED') return { range, reason: '还没确认保存', action: '请在记忆管理检查保存状态。' };
     if (error.code === 'SOURCE_CHANGED') return { range, reason: '原文或记忆有更新' };
@@ -96,6 +101,7 @@ function recoveryIssue(error, range) {
     if (error.code === 'OUTPUT_FILTERED') return { range, blocked: true, reason: '接口拒绝或过滤了这次输出',
         action: '请在「模型接口」查看生成日志。' };
     if (error.code === 'INVALID_MEMORY_RESPONSE') return { range, reason: '模型返回的内容无法用作记忆' };
+    if (error.category === 'quota_error' || error.status === 402) return { range, blocked: true, reason: '模型余额或额度不足' };
     if (error.status === 429) return { range, reason: '接口请求过多' };
     if (isRetryableError(error)) return { range, reason: '网络或模型服务暂时不可用' };
     if (error.code === 'OUTPUT_TRUNCATED') return { range, blocked: true, reason: '模型输出达到上限，正文被截断',
@@ -146,11 +152,12 @@ export function parseFloorSummary(text, maxLength, { preserveFull = false } = {}
 }
 
 export class MemorySummarizer {
-    constructor({ store, apiClient, getSettings, getChat, getCharacterCards = () => [], getCharacterReferences = () => [], getPersistenceState = () => ({}), flushMemory = async () => ({ state: 'confirmed' }), commitMemory = async mutate => mutate(), onStatus = () => {}, onGeneration = () => {}, retryDelay = waitForRetry }) {
+    constructor({ store, apiClient, getSettings, getChat, getCharacterCards = () => [], getCharacterReferences = () => [], canStartAutomatic = () => true, getPersistenceState = () => ({}), flushMemory = async () => ({ state: 'confirmed' }), commitMemory = async mutate => mutate(), onStatus = () => {}, onGeneration = () => {}, retryDelay = waitForRetry }) {
         this.getCharacterCards = getCharacterCards;
         this.getCharacterReferences = getCharacterReferences;
         this.store = store;
         this.getPersistenceState = getPersistenceState;
+        this.canStartAutomatic = canStartAutomatic;
         this.flushMemory = flushMemory;
         this.commitMemory = commitMemory;
         this.apiClient = apiClient;
@@ -169,7 +176,7 @@ export class MemorySummarizer {
         this.unsavedResponses = new Map();
         this.aggregateDeferrals = 0;
         this.contextRevision = 0;
-        this.injectionRecovery = null;
+        this.injectionThrough = -1;
         this.recovery = null;
         this.automaticBackfill = null;
         this.pendingBackfill = null;
@@ -180,10 +187,7 @@ export class MemorySummarizer {
         this.resetRecovery();
         this.automaticBackfill = null;
         this.unsavedResponses.clear();
-        this.cancelInjectionRecovery();
     }
-
-    cancelInjectionRecovery() { this.injectionRecovery?.controller.abort(); }
 
     async extractCharacterProfiles(references, { signal, assertActive = () => {} } = {}) {
         assertActive();
@@ -191,77 +195,41 @@ export class MemorySummarizer {
         return structuredReferenceRows(references);
     }
 
-    completeBeforeInjection({ signal } = {}) {
-        const chatId = this.store.current().chatId, revision = this.contextRevision;
-        const current = this.injectionRecovery;
-        if (current?.chatId === chatId && current.revision === revision) return current.promise;
-        let timeline = captureTimeline(this.getChat());
-        const controller = new AbortController();
-        const cancel = () => controller.abort();
-        const expectedSources = timeline.signature;
-        const assertActive = () => {
-            if (chatId !== this.store.current().chatId || revision !== this.contextRevision) throw chatChangedError('注入前补全');
-            if (controller.signal.aborted) throw Object.assign(new Error('注入前补全已取消'), { code: 'REQUEST_ABORTED' });
-            timeline = captureTimeline(this.getChat());
-            if (timeline.signature !== expectedSources) throw Object.assign(new Error('补全期间聊天正文已变化，已取消旧注入'), { code: 'SOURCE_CHANGED' });
-        };
-        const includeOpening = this.store.current().autoSummarizeOpening !== false;
-        const remaining = () => {
-            const plan = this.getMissingMemoryPlan({ includeOpening, timeline });
-            return plan.summaries.length + plan.checkpoints.length + plan.longMemories.length;
-        };
-        if (signal?.aborted) cancel();
-        else signal?.addEventListener('abort', cancel, { once: true });
-        const recovery = { chatId, revision, controller };
-        recovery.promise = Promise.resolve().then(async () => {
-            assertActive();
-            const settings = this.getSettings();
-            if (!settings.enabled || !settings.independentApi || settings.injectionMode === 'none') return { skipped: true, remaining: 0 };
-            // Existing queued summaries settle first; never enqueue a whole fill
-            // operation, whose individual records use this same queue.
-            await new Promise((resolve, reject) => {
-                const stop = () => reject(Object.assign(new Error('注入前补全已取消'), { code: 'REQUEST_ABORTED' }));
-                controller.signal.addEventListener('abort', stop, { once: true });
-                if (controller.signal.aborted) stop();
-                this.queue.then(() => { controller.signal.removeEventListener('abort', stop); resolve(); },
-                    error => { controller.signal.removeEventListener('abort', stop); reject(error); });
-            });
-            assertActive();
-            const latestSettings = this.getSettings();
-            if (!latestSettings.enabled || !latestSettings.independentApi || latestSettings.injectionMode === 'none') return { skipped: true, remaining: 0 };
-            if (this.automaticBackfill) {
-                const pending = remaining();
-                if (pending) this.scheduleAutomaticBackfill({ signal });
-                return { skipped: true, busy: true, remaining: pending };
+    // Registration only. When automatic summaries are off the injection may
+    // pay for gaps already present, never the reply that is about to start.
+    requestInjectionBackfill(lastIndex, settings = this.getSettings()) {
+        if (!settings.enabled || !settings.independentApi || settings.injectionMode === 'none') return;
+        this.injectionThrough = Math.max(this.injectionThrough, lastIndex);
+    }
+
+    automaticPlan() {
+        const chat = this.getChat();
+        const entries = getSummaryEntries(chat);
+        const eligible = this.getSettings().autoSummarize ? entries
+            : entries.filter(entry => entry.messageIndex <= this.injectionThrough);
+        const plan = this.getMissingMemoryPlan({ includeOpening: this.store.current().autoSummarizeOpening !== false,
+            timeline: { chat, entries: eligible } });
+        // A single exhausted content error pauses only that source and its
+        // dependants. Transport, credentials and explicit stops remain global.
+        const blocked = this.recovery?.excluded;
+        if (blocked) {
+            const overlaps = row => row.startFloor <= blocked.endFloor && row.endFloor >= blocked.startFloor;
+            const missing = blocked.phase === 'Summary' ? plan.summaries.some(row => row.floor === blocked.startFloor)
+                : (blocked.phase === 'Checkpoint' ? plan.checkpoints : plan.longMemories).some(overlaps);
+            if (!missing) this.recovery = null;
+            else {
+                if (blocked.phase === 'Summary') plan.summaries = plan.summaries.filter(row => row.floor !== blocked.startFloor);
+                if (blocked.phase !== 'Long Memory') plan.checkpoints = plan.checkpoints.filter(row => !overlaps(row));
+                plan.longMemories = plan.longMemories.filter(row => !overlaps(row));
             }
-            if (this.getPersistenceState().state === 'conflict') throw Object.assign(new Error('记忆存在跨设备冲突，未自动补全'), { code: 'SAVE_UNCONFIRMED' });
-            const missing = remaining();
-            if (!missing) return { skipped: true, remaining: 0 };
-            if (latestSettings.autoSummarize && this.recovery?.retryAt > Date.now()) {
-                return { skipped: true, busy: true, remaining: missing };
-            }
-            if (this.aggregateDeferrals) {
-                this.onStatus('warning', '已有记忆补全任务正在进行，本次沿用可用记忆。');
-                return { skipped: true, busy: true, remaining: missing };
-            }
-            this.onStatus('busy', '正在注入前自动补全缺失记忆…');
-            const result = await this.fillMissingMemories({ signal: controller.signal, includeOpening,
-                onProgress: progress => {
-                    assertActive();
-                    this.onStatus('busy', `注入前自动补全 · ${progress.phase} · ${progress.processed}/${progress.total}`);
-                } });
-            assertActive();
-            const pending = remaining();
-            this.onStatus(pending || result.failed ? 'warning' : 'success', pending || result.failed
-                ? `注入前补全仍有 ${pending} 项待处理，下次注入继续重试${result.errors?.length ? '：' + result.errors.at(-1) : ''}`
-                : `注入前自动补全完成，新增 ${result.created} 条记忆，已确认保存。`);
-            return { ...result, remaining: pending };
-        }).finally(() => {
-            signal?.removeEventListener('abort', cancel);
-            if (this.injectionRecovery === recovery) this.injectionRecovery = null;
-        });
-        this.injectionRecovery = recovery;
-        return recovery.promise;
+        }
+        return plan;
+    }
+
+    assertAutomaticIdle(signal) {
+        if (signal && signal === this.backfillController?.signal && (!this.canStartAutomatic() || !this.canResumeBackfill())) {
+            throw Object.assign(new Error('等待正文空闲'), { code: 'REQUEST_ABORTED' });
+        }
     }
 
     async completeWithRetry(request, assertActive, key, { label, retryDelay = this.retryDelay, onRetry = () => {}, validate = result => result, formatRetry = '', messageIndex } = {}) {
@@ -275,6 +243,7 @@ export class MemorySummarizer {
         let needsFormatReminder = false;
         // Cache only validated responses. Network and content failures share one budget.
         const result = await retryOperation(async () => {
+            this.assertAutomaticIdle(request.signal);
             report({ type: 'start' });
             const response = await this.apiClient.complete({ ...request, onGeneration: report,
                 systemPrompt: needsFormatReminder ? request.systemPrompt + formatRetry : request.systemPrompt });
@@ -286,6 +255,10 @@ export class MemorySummarizer {
             report({ type: 'validated' });
             return validated;
         }, { signal: request.signal, assertActive, delay: retryDelay,
+            // Slow/overloaded transports get one delayed background recovery
+            // cycle, not four full-length requests inside each recovery.
+            retryable: error => isRetryableError(error) && !(request.signal && request.signal === this.backfillController?.signal
+                && transportFailure(error)),
             onRetry: info => {
                 needsFormatReminder ||= Boolean(formatRetry && info.error.code === 'INVALID_MEMORY_RESPONSE');
                 report({ type: 'retry', waitMs: info.waitMs, attempt: info.attempt, maxRetries: info.maxRetries, message: info.error.message });
@@ -295,6 +268,7 @@ export class MemorySummarizer {
                 report({ type: 'failed', message: error.message });
                 throw error;
             });
+        if (this.unsavedResponses.size >= 8) this.unsavedResponses.delete(this.unsavedResponses.keys().next().value);
         this.unsavedResponses.set(key, result);
         return result;
     }
@@ -366,13 +340,18 @@ export class MemorySummarizer {
         const fingerprint = options.expectedFingerprint ?? selected?.fingerprint ?? '';
         // A pending old Swipe must not swallow the new current text.
         const userFingerprint = summaryUserSource(this.getChat(), selected).fingerprint;
-        const key = `${chatId}:${messageId}:${fingerprint}:${userFingerprint}`;
+        const key = `${chatId}:${messageId}:${fingerprint}:${userFingerprint}:${revision}`;
         if (this.pendingSummaries.has(key)) return this.pendingSummaries.get(key);
+        const targetVersion = entry => summaryVersion(this.store.getSummaryForEntry(entry));
+        const expected = selected && options.overwrite ? targetVersion(selected) : null;
         const pending = this.enqueue(() => {
             if (revision !== this.contextRevision || this.store.current().chatId !== chatId) throw chatChangedError('摘要');
             if (options.signal?.aborted) throw Object.assign(new Error('请求已取消'), { code: 'REQUEST_ABORTED' });
+            this.assertAutomaticIdle(options.signal);
             const entry = findSummaryEntry(this.getChat(), messageId, options.messageIndex);
             if (!entry) throw new Error('原文不存在，无法生成');
+            if (expected && targetVersion(entry) !== expected)
+                throw Object.assign(new Error('排队期间本层记忆已变化，原记忆保留'), { code: 'SOURCE_CHANGED' });
             if (fingerprint && fingerprint !== entry.fingerprint) {
                 throw Object.assign(new Error('原文已编辑或切换备选回复，请重新选择楼层'), { code: 'SOURCE_CHANGED' });
             }
@@ -391,7 +370,7 @@ export class MemorySummarizer {
 
     async summarizeAutomaticEntry(entry, options = {}) {
         const settings = this.getSettings();
-        if (!settings.enabled || !settings.autoSummarize || this.recovery?.authFailed) return null;
+        if (!settings.enabled || !settings.autoSummarize || this.recovery?.retryAt > Date.now() || !this.canStartAutomatic()) return null;
         if (entry.isOpening && this.store.current().autoSummarizeOpening === false) return null;
         const chatId = this.store.current().chatId, revision = this.contextRevision;
         const assertActive = () => {
@@ -400,9 +379,8 @@ export class MemorySummarizer {
             if (this.getPersistenceState().state === 'conflict') throw Object.assign(new Error('请先解决跨设备冲突'), { code: 'SAVE_UNCONFIRMED' });
         };
         assertActive();
-        // Keep the new turn responsive: finish its Summary on the foreground
-        // queue, then let the one-click-style repair scan all missing floors,
-        // Checkpoints and Long memories on a separate background task.
+        // Explicit latest-turn callers can request one floor first. All other
+        // gaps are picked up by the same idle repair as normal replies.
         let latest;
         try {
             latest = await this.summarizeEntry(entry, { ...options, overwrite: false, deferAggregates: true, background: true });
@@ -427,6 +405,7 @@ export class MemorySummarizer {
 
     resetRecovery() {
         this.recovery = null;
+        this.injectionThrough = -1;
         this.pendingBackfill = null;
         this.backfillController?.abort();
     }
@@ -437,20 +416,20 @@ export class MemorySummarizer {
     }
 
     // Reuse the existing successful server checks, including reconnect and focus.
-    resumeAutomaticBackfill({ signal } = {}) {
-        if (this.automaticBackfill || this.aggregateDeferrals || this.injectionRecovery
-            || this.inFlight.size || this.pendingSummaries.size || this.recovery?.retryAt > Date.now()) return;
-        return this.scheduleAutomaticBackfill({ signal });
+    resumeAutomaticBackfill({ signal, preferredIndex } = {}) {
+        if (this.recovery?.retryAt > Date.now() || !this.canStartAutomatic()) return;
+        return this.scheduleAutomaticBackfill({ signal, preferredIndex });
     }
 
     canResumeBackfill() {
         const settings = this.getSettings();
-        return settings.enabled && settings.autoSummarize;
+        return settings.enabled && (settings.autoSummarize || (this.injectionThrough >= 0
+            && settings.independentApi && settings.injectionMode !== 'none'));
     }
 
     noteRecovery(issue, remaining) {
-        if (this.recovery?.paused) return;
-        const attempts = (this.recovery?.attempts ?? 0) + 1;
+        if (this.recovery?.paused && !this.recovery.excluded) return;
+        const attempts = (this.recovery?.excluded ? 0 : this.recovery?.attempts ?? 0) + 1;
         const delays = [1, 3, 10];
         const minutes = delays[attempts - 1];
         const paused = issue?.blocked || !minutes;
@@ -458,33 +437,47 @@ export class MemorySummarizer {
         const action = paused ? issue?.action ?? '请在「模型接口」测试连接，再点「一键补全所有记忆」。'
             : `约 ${minutes} 分钟后自动复查，联网且保存确认后会自动重试（${attempts}/${delays.length}）。`;
         const message = `${issue?.range ?? ''}${reason}。${remaining ? `仍有 ${remaining} 条记忆未补齐。` : ''}${action}`;
-        this.recovery = { attempts, paused, authFailed: issue?.authFailed, message, retryAt: paused ? Infinity : Date.now() + minutes * 60000 };
-        this.onStatus('warning', `${paused ? '自动补齐已暂停' : '后台补齐暂有遗漏'}。${message}`, { recovery: paused ? 'paused' : 'retry' });
+        const excluded = paused && issue?.localRange;
+        this.recovery = { attempts, paused, excluded, authFailed: issue?.authFailed, message,
+            retryAt: excluded ? 0 : paused ? Infinity : Date.now() + minutes * 60000 };
+        this.onStatus('warning', `${excluded ? '此项自动补齐已暂停' : paused ? '自动补齐已暂停' : '后台补齐暂有遗漏'}。${message}`, { recovery: paused ? 'paused' : 'retry' });
     }
 
-    scheduleAutomaticBackfill({ signal, deferred } = {}) {
+    deferAutomaticBackfill(options) {
+        this.pendingBackfill = { ...options, chatId: this.store.current().chatId, revision: this.contextRevision };
+    }
+
+    scheduleAutomaticBackfill({ signal, deferred, preferredIndex } = {}) {
         if (signal?.aborted) return null;
-        if (!this.canResumeBackfill() || this.getPersistenceState().state === 'conflict') return null;
+        if (!this.canResumeBackfill() || !this.canStartAutomatic() || this.getPersistenceState().state === 'conflict') return null;
         if (this.automaticBackfill) {
             // The running fill has a fixed plan. Coalesce new turns into one
             // fresh scan after it settles, without starting a second writer.
-            this.pendingBackfill = { signal, deferred, chatId: this.store.current().chatId, revision: this.contextRevision };
+            this.deferAutomaticBackfill({ signal, deferred, preferredIndex });
             return this.automaticBackfill;
         }
-        if (this.aggregateDeferrals || this.recovery?.paused) return null;
-        const scan = () => this.getMissingMemoryPlan({ includeOpening: this.store.current().autoSummarizeOpening !== false });
+        if (this.aggregateDeferrals || this.recovery?.retryAt > Date.now()) return null;
+        const scan = () => this.automaticPlan();
         const controller = this.backfillController = new AbortController();
         const cancel = () => controller.abort();
         signal?.addEventListener('abort', cancel, { once: true });
         const task = Promise.resolve().then(async () => {
             if (controller.signal.aborted) return null;
+            if (['pending', 'saving'].includes(this.getPersistenceState().state)) {
+                const state = await this.flushMemory(this.store.current().chatId);
+                if (controller.signal.aborted || state?.state !== 'confirmed') return null;
+            }
+            this.assertAutomaticIdle(controller.signal);
             const plan = scan();
+            const priority = plan.summaries.findIndex(row => row.messageIndex === preferredIndex);
+            if (priority > 0) plan.summaries.unshift(...plan.summaries.splice(priority, 1));
             const skipped = deferred && plan.summaries.find(row => row.messageId === deferred.entry.messageId
                 && row.fingerprint === deferred.entry.fingerprint);
             if (skipped) plan.summaries = plan.summaries.filter(row => row !== skipped);
             if (!plan.summaries.length && !plan.checkpoints.length && !plan.longMemories.length) {
+                if (!skipped) this.injectionThrough = -1;
                 if (skipped) this.noteRecovery(deferred.issue);
-                else if (this.recovery) {
+                else if (this.recovery && !this.recovery.excluded) {
                     this.recovery = null;
                     this.onStatus('success', '本次待补记忆已补齐。', { recovery: 'done' });
                 }
@@ -496,10 +489,17 @@ export class MemorySummarizer {
                     if (progress.currentRange) this.onStatus('busy', `后台补齐 ${progress.phase} 第 ${progress.currentRange.startFloor}–${progress.currentRange.endFloor} 层；新楼层可继续生成。`);
                 } });
             if (controller.signal.aborted) return null;
+            // An append or a paused stream is new work, not a failed
+            // recovery. Never rescan a partially generated reply.
+            if (!result.failed && !skipped && (this.pendingBackfill || !this.canStartAutomatic())) return result;
             const fresh = scan();
             const remaining = fresh.summaries.length + fresh.checkpoints.length + fresh.longMemories.length;
-            if (remaining || result.failed) this.noteRecovery(result.issue ?? deferred?.issue, remaining);
-            else {
+            result.remaining = remaining;
+            if (result.failed || skipped) this.noteRecovery(result.issue ?? deferred?.issue, remaining);
+            else if (remaining && fresh.latestFloor <= plan.latestFloor) this.noteRecovery(null, remaining);
+            else if (remaining) this.deferAutomaticBackfill({ signal });
+            else if (!this.recovery?.excluded) {
+                this.injectionThrough = -1;
                 this.recovery = null;
                 this.onStatus('success', `后台记忆补齐完成，新增 ${result.created} 项。`, { recovery: 'done' });
             }
@@ -513,15 +513,20 @@ export class MemorySummarizer {
             if (this.backfillController === controller) this.backfillController = null;
             if (this.automaticBackfill !== task) return;
             this.automaticBackfill = null;
-            const pending = this.pendingBackfill;
-            this.pendingBackfill = null;
-            if (pending && !pending.signal?.aborted && pending.revision === this.contextRevision
-                && pending.chatId === this.store.current().chatId) {
-                return this.scheduleAutomaticBackfill(pending);
-            }
+            return this.resumePendingBackfill();
         });
         this.automaticBackfill = task;
         return task;
+    }
+
+    resumePendingBackfill() {
+        if (this.automaticBackfill || this.aggregateDeferrals) return;
+        const pending = this.pendingBackfill;
+        this.pendingBackfill = null;
+        if (!pending || pending.signal?.aborted || pending.revision !== this.contextRevision) return;
+        try {
+            if (pending.chatId === this.store.current().chatId) return this.scheduleAutomaticBackfill(pending);
+        } catch (error) { console.warn('[Cache Memory]', error.message); }
     }
 
     waitForAutomaticBackfill() { return this.automaticBackfill ?? Promise.resolve(null); }
@@ -564,6 +569,8 @@ export class MemorySummarizer {
                 || summaryUserSource(chat, current).fingerprint !== userSource.fingerprint) {
                 throw Object.assign(new Error('请求期间原文已编辑、删除或切换备选回复，请重试本层'), { code: 'SOURCE_CHANGED' });
             }
+            if (entry.isOpening && signal && signal === this.backfillController?.signal && this.store.current().autoSummarizeOpening === false)
+                throw Object.assign(new Error('已关闭开场白自动摘要'), { code: 'REQUEST_ABORTED' });
             if (targetVersions() !== expectedTargets) throw Object.assign(new Error('另一窗口或设备已更新本层记忆，未覆盖较新摘要'), { code: 'SOURCE_CHANGED' });
             if (stateInput === undefined && profileInput === undefined) return;
             const context = this.generationStore(chat);
@@ -829,6 +836,7 @@ export class MemorySummarizer {
                 for (const [phase, entries] of [['Summary', plan.summaries], ['Checkpoint', plan.checkpoints], ['Long Memory', plan.longMemories]]) {
                     for (const entry of entries) {
                         assertActive();
+                        this.assertAutomaticIdle(signal);
                         result.phase = phase;
                         result.currentRange = { startFloor: entry.floor ?? entry.startFloor, endFloor: entry.floor ?? entry.endFloor };
                         onProgress({ ...result });
@@ -849,19 +857,22 @@ export class MemorySummarizer {
                             if (phase === 'Summary') {
                                 const existing = this.store.getSummaryForEntry(entry);
                                 if (!this.summaryNeedsUpdate(entry, existing)) { result.skipped++; result.processed++; onProgress({ ...result }); continue; }
-                                record = background
-                                    ? await this.summarizeEntry(entry, { overwrite: Boolean(existing), deferAggregates: true, signal, background: true })
-                                    : await this.summarizeMessage(entry.messageId, { overwrite: Boolean(existing), deferAggregates: true, signal, expectedFingerprint: entry.fingerprint });
+                                record = await this.summarizeMessage(entry.messageId, { deferAggregates: true, signal, background,
+                                    messageIndex: entry.messageIndex, expectedFingerprint: entry.fingerprint });
                             } else {
                                 const items = phase === 'Checkpoint' ? this.store.current().checkpoints : this.store.current().longMemories;
                                 const existing = items.find(item => item.startFloor === entry.startFloor && item.endFloor === entry.endFloor);
                                 if (isUsableMemory(existing)) { result.skipped++; result.processed++; onProgress({ ...result }); continue; }
                                 record = await this.enqueueForCurrentChat(() => {
                                     assertActive();
-                                    if (phase === 'Checkpoint') return this.generateCheckpoint(entry.startFloor, entry.endFloor, { overwrite: Boolean(existing), signal });
+                                    this.assertAutomaticIdle(signal);
+                                    const saved = (phase === 'Checkpoint' ? this.store.current().checkpoints : this.store.current().longMemories)
+                                        .find(item => item.startFloor === entry.startFloor && item.endFloor === entry.endFloor);
+                                    if (isUsableMemory(saved)) return saved;
+                                    if (phase === 'Checkpoint') return this.generateCheckpoint(entry.startFloor, entry.endFloor, { signal });
                                     const sources = checkpointsInRange(this.store.current().checkpoints, entry);
                                     if (sources[0]?.startFloor !== entry.startFloor || sources.at(-1)?.endFloor !== entry.endFloor) throw new Error('Long Memory 的阶段记忆尚未补齐');
-                                    return this.generateLongMemory(sources, { overwrite: Boolean(existing), signal });
+                                    return this.generateLongMemory(sources, { signal });
                                 });
                             }
                             if (!isUsableMemory(record)) throw new Error(`${phase} ${rangeLabel(result.currentRange)}未能生成`);
@@ -873,9 +884,12 @@ export class MemorySummarizer {
                             // A bad answer is local to a floor. Avoid spending four calls on
                             // every remaining floor when the whole service is unavailable.
                             if ((!isRetryableError(error) && !['OUTPUT_TRUNCATED', 'OUTPUT_FILTERED'].includes(error.code))
-                                || error.status === 429 || error.status >= 500 || error.category === 'network_error'
+                                || transportFailure(error)
                                 || ++consecutiveFailures >= 3) throw error;
                             result.issue ??= describe(error);
+                            if (result.failed === 0 && ['OUTPUT_FILTERED', 'OUTPUT_TRUNCATED', 'EMPTY_RESPONSE', 'INVALID_MEMORY_RESPONSE'].includes(error.code))
+                                result.issue.localRange = { phase, ...result.currentRange };
+                            else delete result.issue.localRange;
                             result.failed++; result.processed++;
                             result.errors.push(`${phase} ${rangeLabel(result.currentRange)}：${error.message}`);
                         }

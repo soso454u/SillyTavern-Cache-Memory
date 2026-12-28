@@ -2,7 +2,7 @@ export const RETRY_DELAYS = Object.freeze([2000, 5000, 10000]);
 
 export function isRetryableError(error) {
     if (['REQUEST_ABORTED', 'CHAT_CHANGED', 'SOURCE_CHANGED', 'SAVE_UNCONFIRMED', 'ST_PROXY_ROUTE_MISSING'].includes(error?.code)) return false;
-    if (['authentication_error', 'permission_error', 'endpoint_error'].includes(error?.category)) return false;
+    if (['authentication_error', 'permission_error', 'endpoint_error', 'quota_error'].includes(error?.category)) return false;
     const status = Number(error?.status) || Number(String(error?.diagnostics?.upstream ?? '').match(/HTTP (\d+)/)?.[1])
         || Number(String(error?.diagnostics?.proxy ?? '').match(/HTTP (\d+)/)?.[1]);
     if (status && status !== 200) return [408, 429, 500, 502, 503, 504].includes(status);

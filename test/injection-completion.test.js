@@ -33,9 +33,14 @@ function gaps(f) {
     f.store.current().longMemories = f.store.current().longMemories.filter(row => row.startFloor !== 101);
 }
 
-test('154-floor screenshot: each injection fills missing Summary, CP and Long before finishing', async () => {
+function resume(f) {
+    f.summarizer.requestInjectionBackfill(f.chat.length - 1);
+    return f.summarizer.resumeAutomaticBackfill();
+}
+
+test('154-floor screenshot: background fills missing Summary, CP and Long in dependency order', async () => {
     const f = fixture(); gaps(f); const before = structuredClone(f.store.current());
-    const result = await f.summarizer.completeBeforeInjection();
+    const result = await resume(f);
     assert.equal(result.created, 4); assert.equal(result.remaining, 0);
     assert.deepEqual(f.calls.map(call => call.kind), ['Summary', 'Summary', 'CP', 'Long']);
     assert.equal(Object.keys(f.store.current().summaries).length, 154);
@@ -43,12 +48,12 @@ test('154-floor screenshot: each injection fills missing Summary, CP and Long be
     for (const row of Object.values(before.summaries)) assert.deepEqual(f.store.getSummary(row.messageId), row);
     assert.deepEqual(f.store.current().checkpoints.slice(0, 29), before.checkpoints);
     assert.deepEqual(f.store.current().longMemories.slice(0, 2), before.longMemories);
-    assert.equal(f.summarizer.injectionRecovery, null);
+    assert.equal(f.summarizer.automaticBackfill, null);
 });
 
 test('complete memory is a read-only no-op on repeated injections', async () => {
     const f = fixture(), before = structuredClone(f.store.current());
-    for (let i = 0; i < 3; i++) assert.equal((await f.summarizer.completeBeforeInjection()).remaining, 0);
+    for (let i = 0; i < 3; i++) assert.equal(await resume(f), null);
     assert.deepEqual(f.calls, []); assert.deepEqual(f.store.current(), before);
 });
 
@@ -56,30 +61,32 @@ test('concurrent injection requests share one fill, then a later injection resca
     const f = fixture(2), hold = gate(), complete = f.summarizer.apiClient.complete;
     f.drop(1);
     f.summarizer.apiClient.complete = async request => { await hold.promise; return complete(request); };
-    const first = f.summarizer.completeBeforeInjection(), second = f.summarizer.completeBeforeInjection();
+    const first = resume(f), second = resume(f);
     assert.equal(first, second); await settle();
     hold.resolve(); await Promise.all([first, second]); assert.equal(f.calls.length, 1);
-    f.drop(2); await f.summarizer.completeBeforeInjection(); assert.equal(f.calls.length, 2);
+    f.drop(2); await resume(f); assert.equal(f.calls.length, 2);
 });
 
-test('an exhausted content failure is retried again on the next injection without requiring a new floor', async () => {
+test('an exhausted content failure waits for cooldown despite repeated injection requests', async () => {
     const f = fixture(2), complete = f.summarizer.apiClient.complete; f.drop(1);
     let failures = 0;
     f.summarizer.apiClient.complete = async () => { failures++; return { content: '[SUMMARY]\n[Event]\n无' }; };
-    const first = await f.summarizer.completeBeforeInjection();
+    const first = await resume(f);
     assert.equal(first.remaining, 1); assert.equal(first.failed, 1); assert.equal(failures, 4);
     assert.deepEqual(f.waits, [2000, 5000, 10000]);
+    assert.equal(await resume(f), undefined);
+    f.summarizer.recovery.retryAt = Date.now();
     f.summarizer.apiClient.complete = complete;
-    assert.equal((await f.summarizer.completeBeforeInjection()).remaining, 0);
+    assert.equal((await resume(f)).remaining, 0);
     assert.equal(f.calls.length, 1);
 });
 
 test('manual-summary mode still fills at injection; disabled plugin/API/injection does not request models', async () => {
     const f = fixture(2); f.drop(1); f.settings.autoSummarize = false;
-    assert.equal((await f.summarizer.completeBeforeInjection()).created, 1);
+    assert.equal((await resume(f)).created, 1);
     for (const patch of [{ enabled: false }, { independentApi: false }, { injectionMode: 'none' }]) {
-        const disabled = fixture(2); disabled.drop(1); Object.assign(disabled.settings, patch);
-        assert.equal((await disabled.summarizer.completeBeforeInjection()).skipped, true);
+        const disabled = fixture(2); disabled.drop(1); Object.assign(disabled.settings, { autoSummarize: false }, patch);
+        assert.equal(await resume(disabled), null);
         assert.deepEqual(disabled.calls, []);
     }
 });
@@ -88,54 +95,81 @@ test('pending summaries settle before checking gaps so an already generated floo
     const f = fixture(2), complete = f.summarizer.apiClient.complete, hold = gate(); f.drop(1);
     f.summarizer.apiClient.complete = async request => { await hold.promise; return complete(request); };
     const summary = f.summarizer.summarizeMessage(getAssistantMessages(f.chat)[0].messageId, { deferAggregates: true });
-    const injection = f.summarizer.completeBeforeInjection(); await settle(); hold.resolve();
+    const injection = resume(f); await settle(); hold.resolve();
     await Promise.all([summary, injection]); assert.equal(f.calls.length, 1);
 });
 
-test('cancellation interrupts queue waiting, and context invalidation stops content backoff', async () => {
+test('automatic cancellation releases queued work without cancelling the manual queue', async () => {
     const f = fixture(2), queued = gate(); f.drop(1); f.summarizer.queue = queued.promise;
-    const pending = f.summarizer.completeBeforeInjection(); await settle(); f.summarizer.cancelInjectionRecovery();
-    await assert.rejects(pending, { code: 'REQUEST_ABORTED' });
-    assert.deepEqual(f.calls, []); queued.resolve();
+    const pending = resume(f); await settle(); f.summarizer.pauseAutomaticBackfill();
+    queued.resolve(); await pending;
+    assert.deepEqual(f.calls, []); assert.equal(f.summarizer.automaticBackfill, null);
     const g = fixture(2); g.drop(1); let calls = 0;
-    g.summarizer.apiClient.complete = async () => { calls++; return { content: '[SUMMARY]\n[Event]\n无' }; };
+    g.summarizer.apiClient.complete = async () => { calls++; return { content: '[SUMMARY]\\n[Event]\\n无' }; };
     g.summarizer.retryDelay = async () => g.summarizer.invalidateContext();
-    await assert.rejects(g.summarizer.completeBeforeInjection(), error => ['CHAT_CHANGED', 'REQUEST_ABORTED'].includes(error.code));
-    assert.equal(calls, 1); assert.equal(g.summarizer.injectionRecovery, null);
+    await resume(g);
+    assert.equal(calls, 1); assert.equal(g.summarizer.automaticBackfill, null);
 });
 
-for (const kind of ['assistant', 'opening', 'user']) test(`${kind} changes while queued cancel the old injection before generating memories`, async () => {
+for (const kind of ['assistant', 'user']) test(kind + ' edits while queued discard stale work', async () => {
     const f = fixture(2), queued = gate(); f.drop(1); f.summarizer.queue = queued.promise;
-    if (kind === 'opening') f.chat.unshift({ mes: '原开场白' });
-    if (kind === 'user') f.chat.push({ mes: '原用户输入', is_user: true });
-    const pending = f.summarizer.completeBeforeInjection(); await settle();
-    (kind === 'user' ? f.chat.at(-1) : f.chat[0]).mes = '更改后的正文'; queued.resolve();
-    await assert.rejects(pending, { code: 'SOURCE_CHANGED' }); assert.deepEqual(f.calls, []);
+    if (kind === 'user') f.chat.unshift({ mes: '原用户输入', is_user: true });
+    const pending = resume(f); await settle();
+    f.chat[0].mes = '更改后的正文'; queued.resolve();
+    await pending; assert.deepEqual(f.calls, []);
 });
 
-test('manual reinjection waits for completion, then reports remaining gaps instead of success', async () => {
-    const f = fixture(2), hold = gate(), calls = [], statuses = [];
-    const ui = new CacheMemoryUI({ store: f.store, prepareInjection: async () => { calls.push('prepare'); await hold.promise; return { remaining: 1, failed: 1 }; },
+test('manual reinjection publishes immediately and registers repair separately', async () => {
+    const f = fixture(2), calls = [], statuses = [];
+    const ui = new CacheMemoryUI({ store: f.store, prepareInjection: () => calls.push('register'),
         updateInjection: reason => calls.push(reason) });
     ui.setManagerActionStatus = (...args) => statuses.push(args); ui.renderManager = () => {};
-    const pending = ui.performManagerClick({ target: { closest: selector => selector === '[data-reinject]' ? {} : null } });
-    await settle(); assert.deepEqual(calls, ['prepare']); hold.resolve(); await pending;
-    assert.deepEqual(calls, ['prepare', 'manual reinject']); assert.equal(statuses.at(-1)[0], 'warning');
+    await ui.performManagerClick({ target: { closest: selector => selector === '[data-reinject]' ? {} : null } });
+    assert.deepEqual(calls, ['register', 'manual reinject']); assert.equal(statuses.at(-1)[0], 'success');
 });
 
 test('conflicts and active manual backfills do not start competing model requests', async () => {
     const f = fixture(2); f.drop(1); f.summarizer.getPersistenceState = () => ({ state: 'conflict' });
-    await assert.rejects(f.summarizer.completeBeforeInjection(), { code: 'SAVE_UNCONFIRMED' }); assert.deepEqual(f.calls, []);
+    assert.equal(await resume(f), null);
     f.summarizer.getPersistenceState = () => ({}); f.summarizer.aggregateDeferrals++;
-    const result = await f.summarizer.completeBeforeInjection();
-    assert.equal(result.busy, true); assert.equal(result.remaining, 1); assert.deepEqual(f.calls, []);
+    assert.equal(await resume(f), null); assert.deepEqual(f.calls, []);
 });
 
-test('incomplete history does not leave an injection cancellation listener behind', t => {
-    const f = fixture(3), { signal } = new AbortController();
-    const listen = t.mock.method(signal, 'addEventListener');
+test('incomplete history never leaks a background task or calls the model', async () => {
+    const f = fixture(3);
     f.chat[1] = null;
-    assert.throws(() => f.summarizer.completeBeforeInjection({ signal }), { code: 'SOURCE_CHANGED' });
-    assert.equal(listen.mock.callCount(), 0);
-    assert.equal(f.summarizer.injectionRecovery, null);
+    await resume(f);
+    assert.equal(f.summarizer.automaticBackfill, null);
+    assert.equal(f.summarizer.backfillController, null);
+    assert.deepEqual(f.calls, []);
+});
+
+test('manual fill and an automatic scan of the same stage share one paid request', async () => {
+    const f = fixture(5), hold = gate(), started = gate();
+    f.store.current().checkpoints = [];
+    const complete = f.summarizer.apiClient.complete;
+    f.summarizer.apiClient.complete = async request => {
+        started.resolve();
+        await hold.promise;
+        return complete(request);
+    };
+    const automatic = resume(f);
+    await started.promise;
+    const manual = f.summarizer.fillMissingMemories();
+    hold.resolve();
+    await Promise.all([automatic, manual]);
+    assert.deepEqual(f.calls.map(call => call.kind), ['CP']);
+    assert.equal(f.store.current().checkpoints.length, 1);
+    assert.equal(f.summarizer.aggregateDeferrals, 0);
+});
+
+test('a queued manual overwrite cannot replace a newer manual edit', async () => {
+    const f = fixture(2), hold = gate(), entry = getAssistantMessages(f.chat)[0];
+    f.summarizer.queue = hold.promise;
+    const pending = f.summarizer.summarizeMessage(entry.messageId, { overwrite: true });
+    f.store.updateSummary(entry.messageId, { event: '用户确认的修正' });
+    hold.resolve();
+    await assert.rejects(pending, { code: 'SOURCE_CHANGED' });
+    assert.equal(f.store.getSummary(entry.messageId).event, '用户确认的修正');
+    assert.deepEqual(f.calls, []);
 });

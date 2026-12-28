@@ -130,7 +130,7 @@ test('failed completion reports the opening as visible layer one and retains its
     const f = fixture(); f.chat.splice(1); f.store.clearCurrentChat(f.chat);
     f.summarizer.retryDelay = async () => {};
     f.apiClient.complete = async () => ({ content: '[SUMMARY]\n[Event]\n无' });
-    const result = await f.summarizer.completeBeforeInjection();
+    const result = await f.summarizer.resumeAutomaticBackfill();
     assert.equal(result.failed, 1); assert.equal(result.remaining, 1);
     assert.match(result.errors[0], /^Summary 第 1–1 层：/);
     assert.equal(f.store.getSummaryForEntry(getSummaryEntries(f.chat)[0]).floor, 0);
@@ -144,8 +144,8 @@ test('disabled opening auto-summary skips automatic completion but keeps manual 
     store.setAutoSummarizeOpening(false);
     const opening = getSummaryEntries(chat)[0];
     assert.equal(summarizer.getMissingMemoryPlan({ includeOpening: false }).summaries.length, 0);
-    const automatic = await summarizer.completeBeforeInjection();
-    assert.equal(automatic.skipped, true);
+    const automatic = await summarizer.resumeAutomaticBackfill();
+    assert.equal(automatic, null);
     assert.equal(requests.length, 0);
     const record = await summarizer.summarizeMessage(opening.messageId, { deferAggregates: true });
     assert.equal(record.floor, 0);

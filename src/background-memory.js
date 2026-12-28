@@ -1,8 +1,8 @@
-import { MemoryStore, normalizeStore, memoryContentDigest } from './memory-store.js?v=1.27.79';
-import { MemorySummarizer } from './summarizer.js?v=1.27.79';
-import { MemoryPersistenceCoordinator } from './persistence.js?v=1.27.79';
-import { chatFileIdentity } from './chat-file.js?v=1.27.79';
-import { trimBranchTimeline } from './utils.js?v=1.27.79';
+import { MemoryStore, normalizeStore, memoryContentDigest } from './memory-store.js?v=1.27.80';
+import { MemorySummarizer } from './summarizer.js?v=1.27.80';
+import { MemoryPersistenceCoordinator } from './persistence.js?v=1.27.80';
+import { chatFileIdentity } from './chat-file.js?v=1.27.80';
+import { trimBranchTimeline } from './utils.js?v=1.27.80';
 
 const clone = value => structuredClone(value);
 const filename = value => String(value ?? '').replace(/\.jsonl$/iu, '');
@@ -21,11 +21,26 @@ export class BackgroundMemoryTasks {
     async request(path, body, signal) {
         const headers = this.getContext()?.getRequestHeaders?.();
         if (!headers) throw new Error('当前酒馆未提供聊天接口请求头');
-        const response = await this.fetchImpl(path, { method: 'POST', headers, signal, credentials: 'same-origin', cache: 'no-store', body: JSON.stringify(body) });
-        if (!response.ok) throw new Error(`聊天接口失败：HTTP ${response.status}`);
-        const value = await response.json();
-        if (value?.error) throw new Error(`聊天接口返回错误：${value.error}`);
-        return value;
+        const controller = new AbortController();
+        const abort = () => controller.abort();
+        if (signal?.aborted) abort();
+        else signal?.addEventListener('abort', abort, { once: true });
+        const timer = setTimeout(abort, 45000);
+        try {
+            const response = await this.fetchImpl(path, { method: 'POST', headers, signal: controller.signal,
+                credentials: 'same-origin', cache: 'no-store', body: JSON.stringify(body) });
+            if (!response.ok) throw new Error(`聊天接口失败：HTTP ${response.status}`);
+            const value = await response.json();
+            if (value?.error) throw new Error(`聊天接口返回错误：${value.error}`);
+            return value;
+        } catch (error) {
+            if (signal?.aborted) throw error;
+            if (controller.signal.aborted) throw new Error('后台聊天读写超时，请核对保存状态后重试');
+            throw error;
+        } finally {
+            clearTimeout(timer);
+            signal?.removeEventListener('abort', abort);
+        }
     }
 
     characters() {

@@ -197,7 +197,7 @@ test('153-floor screenshot: automatic updates repair old holes then catch up all
     assert.equal(f.summarizer.aggregateDeferrals, 0);
 });
 
-test('a repeatedly invalid old floor never blocks the latest summary and is tried again on the next update', async () => {
+test('a repeatedly invalid old floor never blocks the latest summary and is retried after cooldown', async () => {
     const f = screenshotFixture(), complete = f.summarizer.apiClient.complete;
     f.summarizer.apiClient.complete = async request => /^\[SUMMARY_SOURCE\]\n合成正文150(?:\n|$)/.test(request.userContent)
         ? (f.calls.push({ kind: 'bad', request }), { content: '[SUMMARY]\n[Title]\n缺少正文' }) : complete(request);
@@ -211,6 +211,7 @@ test('a repeatedly invalid old floor never blocks the latest summary and is trie
     assert.ok(f.statuses.some(([status, text]) => status === 'warning' && /后台补齐暂有|下次自动更新/u.test(text)));
     f.chat.push({ mes: '合成正文154', gen_started: 'g154' });
     f.summarizer.apiClient.complete = complete;
+    f.summarizer.recovery.retryAt = Date.now();
     await f.summarizer.summarizeLatest();
     await f.summarizer.waitForAutomaticBackfill();
     assert.equal(f.store.current().checkpoints.length, 30); assert.equal(f.store.current().longMemories.length, 3);
@@ -233,6 +234,7 @@ test('a save interrupted by the network is retried on the next automatic update,
     await f.summarizer.summarizeLatest();
     await f.summarizer.waitForAutomaticBackfill();
     assert.equal(f.store.getSummaryForEntry(middle), null);
+    f.summarizer.recovery.retryAt = Date.now();
     await f.summarizer.summarizeLatest();
     await f.summarizer.waitForAutomaticBackfill();
     assert.equal(f.store.getSummaryForEntry(middle).status, 'frozen');
@@ -287,7 +289,7 @@ test('a busy repair picks up new gaps and the next CP boundary once without a ma
     await f.summarizer.summarizeLatest();
     f.chat.push({ mes: '合成正文4', gen_started: 'g4' }, { mes: '合成正文5', gen_started: 'g5' });
     await f.summarizer.summarizeLatest();
-    assert.equal((await f.summarizer.completeBeforeInjection()).busy, true);
+    assert.equal(f.summarizer.resumeAutomaticBackfill(), f.summarizer.automaticBackfill);
     release();
     await f.summarizer.waitForAutomaticBackfill();
     assert.equal(f.store.currentSummaries(f.chat).length, 5);
@@ -499,7 +501,8 @@ test('a persistently empty service has a finite budget and stays paused during i
         await f.summarizer.resumeAutomaticBackfill();
         assert.equal(calls, (round + 1) * 12);
         await f.summarizer.resumeAutomaticBackfill();
-        await f.summarizer.completeBeforeInjection();
+        f.summarizer.requestInjectionBackfill(f.chat.length - 1);
+        await f.summarizer.resumeAutomaticBackfill();
         assert.equal(calls, (round + 1) * 12);
     }
     assert.equal(f.summarizer.recovery.paused, true);
@@ -548,4 +551,37 @@ test('an empty current floor defers only that floor while older gaps, stages and
     assert.equal(f.store.current().checkpoints.length, 1);
     assert.equal(f.store.current().longMemories.length, 1);
     assert.equal(f.summarizer.recovery.attempts, 1);
+});
+
+test('one truncated floor does not block a new independent floor or retry the truncated output', async () => {
+    const f = fixture(2), complete = f.summarizer.apiClient.complete;
+    let failures = 0;
+    f.summarizer.apiClient.complete = async request => {
+        if (request.userContent.includes('合成正文1')) {
+            failures++;
+            return { content: summary, finishReason: 'length' };
+        }
+        return complete(request);
+    };
+    await f.summarizer.resumeAutomaticBackfill();
+    f.chat.push({ mes: '合成正文3', gen_started: 'g3' });
+    await f.summarizer.resumeAutomaticBackfill();
+    assert.equal(failures, 1);
+    assert.equal(f.store.currentSummaries(f.chat).length, 2);
+});
+
+for (const error of [{ code: 'REQUEST_TIMEOUT' }, { status: 429 }, { status: 503 }, { code: 'CONNECTION_CLOSED' },
+    { category: 'quota_error', status: 429 }]) test('one transport retry budget during automatic repair ' + JSON.stringify(error), async () => {
+    const f = fixture(1);
+    let calls = 0;
+    f.summarizer.apiClient.complete = async () => { calls++; throw Object.assign(new Error('synthetic'), error); };
+    await f.summarizer.resumeAutomaticBackfill();
+    for (let i = 0; i < 10; ++i) {
+        f.summarizer.requestInjectionBackfill(0);
+        await f.summarizer.resumeAutomaticBackfill();
+    }
+    assert.equal(calls, 1);
+    assert.equal(f.summarizer.recovery.paused, error.category === 'quota_error');
+    assert.equal(f.summarizer.automaticBackfill, null);
+    assert.equal(f.summarizer.pendingSummaries.size, 0);
 });

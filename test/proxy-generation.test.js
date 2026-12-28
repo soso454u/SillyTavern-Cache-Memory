@@ -463,3 +463,51 @@ test('generation distinguishes empty, reasoning only, explicit filtering and out
             && hint.test(error.message) && !error.message.includes('synthetic-private'));
     }
 });
+
+test('stream idle deadline counts reasoning but not heartbeats and releases the reader', async t => {
+    const { client, root } = fixture(t);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let writer, cancelled = false;
+    const push = text => writer.enqueue(new TextEncoder().encode(text));
+    root.fetch = async () => new Response(new ReadableStream({
+        start(controller) { writer = controller; },
+        cancel() { cancelled = true; },
+    }), { headers: { 'Content-Type': 'text/event-stream' } });
+    const done = assert.rejects(client.complete({ userContent: 'synthetic', transportMode: 'stream' }), { code: 'REQUEST_TIMEOUT' });
+    await new Promise(resolve => setImmediate(resolve));
+    t.mock.timers.tick(110000);
+    push('data: {"choices":[{"delta":{"reasoning_content":"继续分析"}}]}\n\n');
+    await new Promise(resolve => setImmediate(resolve));
+    t.mock.timers.tick(110000);
+    assert.equal(cancelled, false);
+    push(': heartbeat\n\ndata: {"choices":[{"delta":{"content":""}}]}\n\n');
+    await new Promise(resolve => setImmediate(resolve));
+    t.mock.timers.tick(10000);
+    await done;
+    assert.equal(cancelled, true);
+    assert.equal(client.activeControllers.size, 0);
+});
+
+test('the total memory deadline covers waiting for headers, independent of the chat controller', async t => {
+    const { client, root } = fixture(t);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const owner = new AbortController();
+    root.fetch = () => new Promise(() => {}); // A non-cooperative fetch wrapper.
+    const pending = assert.rejects(client.complete({ userContent: 'synthetic', signal: owner.signal, transportMode: 'non-stream' }), { code: 'REQUEST_TIMEOUT' });
+    await new Promise(resolve => setImmediate(resolve));
+    t.mock.timers.tick(599999);
+    assert.equal(client.activeControllers.size, 1);
+    t.mock.timers.tick(1);
+    await pending;
+    assert.equal(owner.signal.aborted, false);
+    assert.equal(client.activeControllers.size, 0);
+});
+
+test('partial SSE with no completion marker and an insufficient quota response never become memories', async t => {
+    const { client, root } = fixture(t);
+    root.fetch = async () => sseResponse(['data: {"choices":[{"delta":{"content":"尚未完成"}}]}\n\n']);
+    await assert.rejects(client.complete({ userContent: 'synthetic' }), { code: 'CONNECTION_CLOSED' });
+    root.fetch = async () => new Response('{"error":{"message":"insufficient_quota"}}', { status: 429 });
+    await assert.rejects(client.complete({ userContent: 'synthetic' }), { category: 'quota_error' });
+    assert.equal(client.activeControllers.size, 0);
+});

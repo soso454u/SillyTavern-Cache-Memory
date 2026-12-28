@@ -1,4 +1,4 @@
-import { normalizeOutputLimits, normalizeOutputTokenLimit } from './defaults.js?v=1.27.79';
+import { normalizeOutputLimits, normalizeOutputTokenLimit } from './defaults.js?v=1.27.80';
 
 export const API_PROFILE_FIELDS = Object.freeze(['apiBaseUrl', 'model', 'temperature', 'thinkingMode', 'summaryMaxTokens', 'checkpointMaxTokens', 'longMemoryMaxTokens', 'maxTokens', 'outputLimitVersion', 'limitOutputTokens', 'tokenLimitParameter', 'generationTransport']);
 
@@ -62,7 +62,23 @@ function isExplicitStreamUnsupported(error) {
         && /(?:stream(?:ing)?[^\n]{0,40}(?:unsupported|not supported|invalid|unknown|unavailable|not allowed)|(?:unsupported|not supported|invalid|unknown)[^\n]{0,40}stream)/i.test(error?.message ?? '');
 }
 
-export async function readOpenAISse(response, { signal, onFirstChunk = () => {}, onContent, onRaw, allowJson = false } = {}) {
+const REQUEST_LIMIT_MS = 10 * 60_000;
+const STREAM_IDLE_MS = 2 * 60_000;
+
+// Host fetch wrappers may ignore AbortSignal. Bound the memory task even
+// then, keeping a rejection handler on any late transport failure.
+function readWithAbort(read, signal) {
+    if (!signal) return read();
+    return new Promise((resolve, reject) => {
+        const cancel = () => reject(new DOMException('Aborted', 'AbortError'));
+        if (signal.aborted) return cancel();
+        signal.addEventListener('abort', cancel, { once: true });
+        try { Promise.resolve(read()).then(resolve, reject).finally(() => signal.removeEventListener('abort', cancel)); }
+        catch (error) { signal.removeEventListener('abort', cancel); reject(error); }
+    });
+}
+
+export async function readOpenAISse(response, { signal, onProgress, onFirstChunk = () => {}, onContent, onRaw, allowJson = false } = {}) {
     if (!response?.body?.getReader) throw new Error('流式响应没有可读取的 body');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -88,6 +104,7 @@ export async function readOpenAISse(response, { signal, onFirstChunk = () => {},
         }
         if (!eventCount++) onFirstChunk();
         const parts = chunkParts(data);
+        if (parts.content.trim() || parts.reasoning.trim()) onProgress?.();
         content += parts.content;
         if (parts.content) onContent?.(parts.content);
         reasoning += parts.reasoning;
@@ -136,7 +153,9 @@ export async function readOpenAISse(response, { signal, onFirstChunk = () => {},
         try { onRaw?.(final); } catch { /* Raw tracing is observational. */ }
         buffer += final;
         consumeBuffer(true);
-        if (streamDone) await reader.cancel();
+        if (streamDone) cancel();
+        if (mode === 'sse' && eventCount && !streamDone && !finishReason)
+            throw Object.assign(new Error('记忆流在结束标记前断开'), { code: 'CONNECTION_CLOSED' });
         return mode === 'json' ? { raw: buffer } : { content, reasoning, finishReason, eventCount };
     } catch (error) {
         cancel();
@@ -254,8 +273,11 @@ const CUSTOM_BODY_KEYS = [
 const ST_NATIVE_BODY_KEYS = new Set(['model', 'messages', 'temperature', 'max_tokens', 'max_completion_tokens', 'stream']);
 
 function classifyFailure(status, message, code, proxyRouteMissing = false) {
+    if (code === 'REQUEST_TIMEOUT') return 'timeout';
+    if (Number(status) === 402 || /insufficient[_ ](?:quota|balance|credits?)|余额不足|额度耗尽|credit balance is too low/i.test(message)) return 'quota_error';
     if (code === 'CONNECTION_CLOSED') return 'network_error';
     if (code === 'REQUEST_ABORTED') return 'cancelled';
+    if (/the operation was aborted|premature close|streaming request failed/i.test(message)) return 'network_error';
     // Some proxies omit the upstream status but forward the provider's exact error.
     if (/\b(?:api[ _-]?key|ak\/sk)(?: in the request)? is (?:missing|invalid)\b|\binvalid api[ _-]?key\b/i.test(message)) return 'authentication_error';
     if (code === 'ST_PROXY_UNAVAILABLE' || code === 'ST_PROXY_ROUTE_MISSING' || code === 'ST_PROXY_HTTP_ERROR' || proxyRouteMissing) return 'proxy_error';
@@ -498,7 +520,7 @@ export class SummaryApiClient {
         this.activeControllers.clear();
     }
 
-    async fetchResponse(url, options = {}, fetchContext = globalThis) {
+    async fetchResponse(url, options = {}, fetchContext = globalThis, stream = false) {
         if (!String(url).startsWith('/api/backends/chat-completions/')) {
             console.warn('[Cache Memory] blocked direct cross-origin API request');
             const blocked = new Error('已阻止浏览器直接请求第三方 API；请使用 SillyTavern 后端代理');
@@ -511,8 +533,28 @@ export class SummaryApiClient {
         const cancel = () => { this.cancelledControllers.add(controller); controller.abort(); };
         externalSignal?.addEventListener('abort', cancel, { once: true });
         if (externalSignal?.aborted) cancel();
-        const cleanup = () => { externalSignal?.removeEventListener('abort', cancel); this.activeControllers.delete(controller); };
+        // Keep both deadlines alive through body consumption. SSE comments,
+        // empty deltas and proxy heartbeats are not model progress.
+        let timeout, idle;
+        const expire = message => {
+            timeout = Object.assign(new Error(message), { code: 'REQUEST_TIMEOUT' });
+            controller.abort();
+        };
+        const total = setTimeout(() => expire('记忆请求总时长超时'), REQUEST_LIMIT_MS);
+        const progress = () => {
+            if (!stream) return;
+            clearTimeout(idle);
+            idle = setTimeout(() => expire('记忆流长时间未返回正文或思考内容'), STREAM_IDLE_MS);
+        };
+        progress();
+        const cleanup = () => {
+            clearTimeout(total);
+            clearTimeout(idle);
+            externalSignal?.removeEventListener('abort', cancel);
+            this.activeControllers.delete(controller);
+        };
         const translate = error => {
+            if (timeout) return timeout;
             if (error?.name !== 'AbortError') return error;
             const cancelled = this.cancelledControllers.has(controller);
             const aborted = new Error(cancelled ? '请求已取消' : '上游或 SillyTavern 代理连接已中断');
@@ -525,8 +567,10 @@ export class SummaryApiClient {
                 try { finishObservation = this.observeInternalRequest(controller.signal, JSON.parse(options.body)); }
                 catch { /* Diagnostics cannot interrupt an independent API request. */ }
             }
-            const response = await fetchContext.fetch(url, { cache: 'no-cache', ...options, signal: controller.signal });
-            this.responseControls.set(response, { cleanup, translate, signal: controller.signal });
+            const response = await readWithAbort(() => fetchContext.fetch(url, {
+                cache: 'no-cache', ...options, signal: controller.signal,
+            }), controller.signal);
+            this.responseControls.set(response, { cleanup, translate, progress, signal: controller.signal });
             return response;
         } catch (error) {
             cleanup();
@@ -538,14 +582,14 @@ export class SummaryApiClient {
 
     async consumeText(response) {
         const control = this.responseControls.get(response);
-        try { return await response.text(); }
+        try { return await readWithAbort(() => response.text(), control?.signal); }
         catch (error) { throw control?.translate(error) ?? error; }
         finally { control?.cleanup(); this.responseControls.delete(response); }
     }
 
     async consumeSse(response, onFirstChunk, onContent, onRaw) {
         const control = this.responseControls.get(response);
-        try { return await readOpenAISse(response, { signal: control?.signal, onFirstChunk, onContent, onRaw, allowJson: true }); }
+        try { return await readOpenAISse(response, { signal: control?.signal, onProgress: control?.progress, onFirstChunk, onContent, onRaw, allowJson: true }); }
         catch (error) { throw control?.translate(error) ?? error; }
         finally { control?.cleanup(); this.responseControls.delete(response); }
     }
@@ -759,7 +803,7 @@ export class SummaryApiClient {
         try {
             response = await this.fetchResponse(path, {
                 method: 'POST', headers, credentials: 'same-origin', body: JSON.stringify(proxyPayload), signal,
-            }, root);
+            }, root, stream);
             diagnostics.ttfbMs = elapsed(startedAt);
         } catch (error) {
             if (error.diagnostics) throw error;

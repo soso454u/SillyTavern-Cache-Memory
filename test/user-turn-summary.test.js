@@ -138,7 +138,7 @@ test('known changed user input is automatically repaired at the next injection w
     const first = await f.summarizer.summarizeMessage(f.entry().messageId, { deferAggregates: true });
     f.chat[0].mes = '三年过去，两人的合作已经结束。';
     assert.equal(f.summarizer.getMissingMemoryPlan().summaries.length, 1);
-    const result = await f.summarizer.completeBeforeInjection();
+    const result = await f.summarizer.resumeAutomaticBackfill();
     assert.equal(result.created, 1); assert.equal(result.remaining, 0); assert.equal(f.calls.length, 2);
     assert.notEqual(summaryVersion(first), summaryVersion(f.store.getSummary(f.entry().messageId)));
     assert.equal(Object.keys(f.store.current().summaries).length, 1);
@@ -148,7 +148,7 @@ test('legacy frozen summaries remain unchanged until explicitly regenerated', as
     const f = fixture(), entry = f.entry();
     f.store.addSummary({ messageId: entry.messageId, floor: entry.floor, event: '旧摘要原文', sourceContentFingerprint: entry.contentFingerprint, status: 'frozen' });
     const before = structuredClone(f.store.current());
-    assert.equal((await f.summarizer.completeBeforeInjection()).remaining, 0);
+    assert.equal(await f.summarizer.resumeAutomaticBackfill(), null);
     assert.deepEqual(f.store.current(), before); assert.equal(f.calls.length, 0);
     await f.summarizer.summarizeMessage(entry.messageId, { overwrite: true, deferAggregates: true });
     assert.ok(f.calls[0].userContent.includes(user)); assert.equal(f.store.getSummary(entry.messageId).event, event);
@@ -157,7 +157,7 @@ test('legacy frozen summaries remain unchanged until explicitly regenerated', as
 test('user source identities survive reload metadata changes without regenerating the same content', async () => {
     const f = fixture(); await f.summarizer.summarizeMessage(f.entry().messageId, { deferAggregates: true });
     f.chat[0].send_date = 'different-import-time'; f.chat[0].gen_started = 'different-import-id';
-    assert.equal((await f.summarizer.completeBeforeInjection()).remaining, 0); assert.equal(f.calls.length, 1);
+    assert.equal(await f.summarizer.resumeAutomaticBackfill(), null); assert.equal(f.calls.length, 1);
 });
 
 test('user-origin table evidence is accepted, but an edited user source does not inherit obsolete state changes', async () => {
