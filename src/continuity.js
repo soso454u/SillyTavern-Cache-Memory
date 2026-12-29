@@ -1,9 +1,9 @@
-import { fnv1a } from './utils.js?v=1.27.80';
-import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.80';
-import { storyTimeForEvidence, anchorStoryTime, storyTimeRangeLabel } from './story-metadata.js?v=1.27.80';
-import { isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState } from './active-state.js?v=1.27.80';
-import { isRejectedSummary } from './response-quality.js?v=1.27.80';
-import { nameField } from './identity-evidence.js?v=1.27.80';
+import { fnv1a } from './utils.js?v=1.27.81';
+import { buildStructuredSummary, parseStructuredSummary, stripStructuredSections } from './summary-format.js?v=1.27.81';
+import { storyTimeForEvidence, anchorStoryTime, storyTimeRangeLabel } from './story-metadata.js?v=1.27.81';
+import { isTrackedActive, isAtomicTrackedEntry, matchesTrackedFact, matchesTrackedHistory, matchesTrackedValue, projectActiveState } from './active-state.js?v=1.27.81';
+import { isRejectedSummary } from './response-quality.js?v=1.27.81';
+import { nameField } from './identity-evidence.js?v=1.27.81';
 
 export const hasAggregateContent = item => Boolean(String(item?.content ?? '').trim() || item?.memoryKind === 'facts' && Array.isArray(item.factUpdates));
 

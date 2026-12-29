@@ -1,10 +1,10 @@
-import { getSummaryEntries } from './opening-source.js?v=1.27.80';
-import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.80';
-import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.80';
-import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.80';
-import { isRejectedSummary } from './response-quality.js?v=1.27.80';
-import { extractSummarySource, summaryUserSource, timeJumpEvidence, isLongTimeJump } from './summary-source.js?v=1.27.80';
-import { summaryTurnMetadata } from './story-metadata.js?v=1.27.80';
+import { getSummaryEntries } from './opening-source.js?v=1.27.81';
+import { chatFloorOffset, chatInheritedThrough, fnv1a, resetBranchNumbering } from './utils.js?v=1.27.81';
+import { extractSummaryKeepEntries, hasAggregateContent, isUsableMemory, normalizeKeepText, parseFactUpdates, projectLongFacts, readSection, summaryText } from './continuity.js?v=1.27.81';
+import { projectActiveState, stateId, ACTIVE_THREAD_STATUSES, activeStateVersion } from './active-state.js?v=1.27.81';
+import { isRejectedSummary } from './response-quality.js?v=1.27.81';
+import { extractSummarySource, summaryUserSource, timeJumpEvidence, isLongTimeJump } from './summary-source.js?v=1.27.81';
+import { needsStoryDate, summaryTurnMetadata, withSceneDate } from './story-metadata.js?v=1.27.81';
 
 export const STORE_VERSION = 6;
 const completeSummaryIndexes = new WeakSet();
@@ -377,19 +377,28 @@ export class MemoryStore {
 
     // Read-only recovery for old frozen summaries. Leave saved raw text and
     // dependency versions untouched, including a deliberately blank manual time.
-    storyTimeForEntry(record, entry, chat) {
-        if (record.storyTime || record.manualEdited || record.status === 'manual-edited' || !isUsableMemory(record)
+    storyTimeForEntry(record, entry, chat, { forDisplay = false } = {}) {
+        if (record.storyTime && (!forDisplay || !needsStoryDate(record.storyTime))) return record.storyTime;
+        if (record.manualEdited || record.status === 'manual-edited' || !isUsableMemory(record)
             || !entry?.message || !summaryMatchesEntry(record, entry)) return record.storyTime;
         const filter = this.getSummaryFilter() ?? {};
         const user = record.userSourceFingerprint ? summaryUserSource(chat, entry) : null;
-        if (user && user.fingerprint !== record.userSourceFingerprint) return '';
-        const key = JSON.stringify([entry.contentFingerprint, entry.fingerprint, user?.fingerprint, filter.summaryFilterMode, filter.summaryFilterTags]);
+        if (user && user.fingerprint !== record.userSourceFingerprint) return record.storyTime || '';
+        const key = JSON.stringify([entry.contentFingerprint, entry.fingerprint, user?.fingerprint, filter.summaryFilterMode, filter.summaryFilterTags, record.storyTime]);
+        const display = forDisplay ? entry.message.extra?.display_text : undefined;
         const cached = this.recoveredTimes.get(record);
-        if (cached?.key === key) return cached.time;
+        if (cached?.key === key && (!forDisplay || cached.display === display)) return forDisplay ? cached.visible : cached.time;
         const raw = entry.message.mes;
-        const time = summaryTurnMetadata(raw, extractSummarySource(raw, filter).text, user?.messages.map(m => m.text).join('\n')).storyTime;
-        this.recoveredTimes.set(record, { key, time });
-        return time;
+        const readTime = (text, input) => summaryTurnMetadata(text, extractSummarySource(text, filter).text, input).storyTime;
+        const time = readTime(raw, user?.messages.map(m => m.text).join('\n'));
+        let visible = withSceneDate(record.storyTime, time) || time;
+        // TT can show a formatted copy instead of mes. Keep it out of stored
+        // summaries, model input and the timeline used for injection.
+        if (needsStoryDate(visible) && typeof display === 'string' && display && display !== raw) {
+            visible = withSceneDate(visible, readTime(display, ''));
+        }
+        this.recoveredTimes.set(record, { key, time, visible, display });
+        return forDisplay ? visible : time;
     }
 
     effectiveStore(chat, entries = getSummaryEntries(chat)) {

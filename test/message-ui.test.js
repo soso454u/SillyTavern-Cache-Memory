@@ -5,9 +5,9 @@ import { MemoryStore } from '../src/memory-store.js';
 import { getAssistantMessages } from '../src/utils.js';
 import { parseStructuredSummary } from '../src/summary-format.js';
 
-function fixture() {
+function fixture(message = {}) {
     let chatId = 'synthetic-message';
-    const chat = [{ mes: '合成正文', gen_started: 'synthetic-generation' }];
+    const chat = [{ mes: '合成正文', gen_started: 'synthetic-generation', ...message }];
     const store = new MemoryStore({ getChatId: () => chatId, getMetadata: () => metadata, saveMetadata: () => {} });
     const metadata = {};
     const entry = getAssistantMessages(chat)[0];
@@ -75,6 +75,49 @@ test('message editing uses the saved record key when the current message ID diff
     assert.equal(f.store.getSummary('legacy-key').event, '手动编辑已存摘要');
     assert.equal(f.store.getSummary(f.entry.messageId), null);
     assert.equal(Object.keys(f.store.current().summaries).length, 1);
+});
+
+test('a saved clock can show a matching scene date without modifying the frozen summary', () => {
+    const { ui, chat, store, entry } = fixture({ mes: '「2009/06/27 周六 10:48｜楼梯下」\n<content>合成正文</content>' });
+    const record = store.getSummary(entry.messageId);
+    const read = () => ui.summaryDisplayTime(record, getAssistantMessages(chat)[0], chat);
+    record.storyTime = '10:48';
+    const before = structuredClone(record);
+    assert.equal(read(), '2009/06/27 周六 10:48');
+    assert.deepEqual(record, before);
+    record.storyTime = '0:48';
+    assert.equal(read(), '0:48');
+    record.storyTime = '10:48';
+    record.manualEdited = true;
+    assert.equal(read(), '10:48');
+    record.manualEdited = false;
+    chat[0].mes = '「2010/06/27 10:48｜其他场景」';
+    assert.equal(read(), '10:48');
+});
+
+test('TT display_text can supply a date only to the matching UI, never to injection or storage', () => {
+    const { ui, chat, store, entry } = fixture({ send_date: '2026/02/03', extra: { display_text: '' } });
+    const record = store.getSummary(entry.messageId);
+    const read = () => ui.summaryDisplayTime(record, entry, chat);
+    assert.equal(read(), '');
+    const before = structuredClone(record);
+    chat[0].extra.display_text = '<span>2009/06/27</span><span>周六</span><span>10:48</span>｜楼梯下';
+    assert.equal(read(), '2009/06/27 周六 10:48');
+    ui.managerView = 'summaries';
+    ui.getSettings = () => ({});
+    assert.equal(ui.managerListPage({ chat, entries: [entry] }, store.current()).items[0].displayTime, read());
+    assert.deepEqual(store.effectiveStore(chat).summaries[entry.messageId], before);
+    assert.deepEqual(record, before);
+    record.storyTime = '10:48';
+    assert.equal(read(), '2009/06/27 周六 10:48');
+    chat[0].extra.display_text = '「2009/06/28 周日 11:48｜另一场景」';
+    assert.equal(read(), '10:48');
+    chat[0].extra.display_text = '<choices>「2009/06/28 周日 10:48｜备选」</choices>';
+    assert.equal(read(), '10:48');
+    record.status = 'manual-edited';
+    record.storyTime = '';
+    chat[0].extra.display_text = '2009/06/27 周六 10:48';
+    assert.equal(read(), '');
 });
 
 test('manager displays recovered dates against the latest scene even when a search hides that scene', () => {

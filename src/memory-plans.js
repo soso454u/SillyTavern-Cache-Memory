@@ -1,8 +1,8 @@
-import { hasAggregateContent, isUsableMemory } from './continuity.js?v=1.27.80';
-import { indexSummaries, summaryForEntry } from './memory-store.js?v=1.27.80';
-import { getSummaryEntries } from './opening-source.js?v=1.27.80';
-import { summaryUserSource } from './summary-source.js?v=1.27.80';
-import { chatInheritedThrough } from './utils.js?v=1.27.80';
+import { hasAggregateContent, isUsableMemory } from './continuity.js?v=1.27.81';
+import { indexSummaries, summaryForEntry } from './memory-store.js?v=1.27.81';
+import { getSummaryEntries } from './opening-source.js?v=1.27.81';
+import { summaryUserSource } from './summary-source.js?v=1.27.81';
+import { chatInheritedThrough } from './utils.js?v=1.27.81';
 
 export function needsSummary(entry, record, chat, getChat) {
     return !isUsableMemory(record) || Object.hasOwn(record, 'userSourceFingerprint')

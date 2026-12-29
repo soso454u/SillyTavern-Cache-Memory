@@ -50,6 +50,26 @@ const weekPart = '(?:[（(]?' + weekday.source + '[）)]?)';
 const timePart = '(?:' + period.source + '(?:[ \\t]*' + clock.source + ')?|' + clock.source + ')';
 const dated = new RegExp('(?:' + datePart.source + ')(?:' + separator + weekPart + ')?', 'u');
 const naturalTime = new RegExp('(?:(?:' + dated.source + '|' + weekPart + '|' + day.source + ')(?:' + separator + timePart + ')?|' + timePart + ')', 'gu');
+const clockOnly = new RegExp('^(?:' + weekPart + separator + ')?(' + timePart + ')$', 'u');
+const sceneDate = new RegExp('^(' + dated.source + ')(?:' + separator + '(' + timePart + '))?$', 'u');
+
+export function needsStoryDate(time) {
+    const saved = cleanValue(time);
+    return !saved || clockOnly.test(saved);
+}
+
+// A saved clock is evidence too. Never replace it with a different scene's clock.
+export function withSceneDate(time, source) {
+    const saved = cleanValue(time);
+    const match = cleanValue(source).match(sceneDate);
+    if (!match || !parsedDate(match[1], false)) return saved;
+    if (!saved) return match[0];
+    const clock = saved.match(clockOnly)?.[1];
+    if (!clock || (match[2] && match[2] !== clock)) return saved;
+    const week = saved.match(weekday)?.[0];
+    if (week && week !== match[1].match(weekday)?.[0]) return saved;
+    return match[2] ? match[0] : match[1] + ' ' + clock;
+}
 
 function numberText(text) {
     const digits = text.replace(/〇/gu, '零').replace(/两/gu, '二')
@@ -68,10 +88,12 @@ function parsedDate(value, requireYear = true) {
 }
 
 function sceneColumns(line) {
-    const parts = line.split(/[|｜]/u).map(part => part.trim().replace(/^[「『【\[]+|[」』】\]]+$/gu, '').trim());
+    const parts = line.split(/[|｜]/u).map(part => part.trim()
+        .replace(/^[「『【\[*]+|[」』】\]*]+$/gu, '').trim()
+        .replace(/^(?:📅|📆|🕒|⏰|🕰|📍)\uFE0F?\s*/u, ''));
     const fields = [];
     for (const part of parts.slice(0, 3)) {
-        const value = part.replace(/^(?:日期|时间|时刻)\s*[:：]\s*/u, '');
+        const value = part.replace(/^(?:日期|时间|时刻)\s*[:：]\s*/u, '').replace(/\s+/gu, ' ');
         if (!value || narrationTime(value) !== value) break;
         fields.push(value);
     }
@@ -79,10 +101,11 @@ function sceneColumns(line) {
         .replace(/^(?:剧情地点|故事地点|Scene[ _-]?Location|Location|地点|场所)\s*[:：]\s*/i, '') : '' };
 }
 
-function lastStatusBar(text) {
-    const lines = plainText(text).split(/[\n\r]+/u);
+function lastStatusBar(text, includeDateLine) {
+    // Inline spans in formatted messages can split one date into several nodes.
+    const lines = plainText(text.replace(/<\/?(?:span|strong|b|em|i|small|font)\b[^>]*>/gi, ' ')).split(/[\n\r]+/u);
     for (const line of lines.reverse()) {
-        if (!/[|｜]/u.test(line)) continue;
+        if (!/[|｜]/u.test(line) && !((includeDateLine || /[*📅📆]/u.test(line)) && datePart.test(line))) continue;
         const scene = sceneColumns(line);
         if (scene.storyTime) return scene;
     }
@@ -133,7 +156,6 @@ function narrationTime(text, candidate = '', headingsOnly = false) {
 
 export function extractStoryMetadata(message, { sceneOnly = false, fieldsOnly = false } = {}) {
     const text = timeSource(message);
-    const bar = lastStatusBar(text);
     const field = (tags, labels) => {
         const value = lastTaggedValue(text, tags) || lastBracketValue(text, labels) || lastLabeledValue(text, labels);
         return value.search(datePart) === 0 && !parsedDate(value, false) ? '' : value;
@@ -141,7 +163,10 @@ export function extractStoryMetadata(message, { sceneOnly = false, fieldsOnly = 
     const date = field(['date', 'story_date'], ['剧情日期', '故事日期', '日期', 'Date']);
     const time = field(['storytime', 'story_time', 'story-time', 'datetime', 'time'],
         ['剧情日期/时间', '剧情时间', '故事时间', 'Story[ _-]?Time', '时间', 'Time']);
-    const storyTime = (date && time && !datePart.test(time) ? date + ' ' + time : time || date)
+    const fieldTime = date && time && !datePart.test(time) ? date + ' ' + time : time || date;
+    const separateClock = clockOnly.test(fieldTime) && !sceneChange.test(text);
+    const bar = lastStatusBar(text, separateClock || !fieldTime && /<span\b/i.test(text));
+    const storyTime = (separateClock ? withSceneDate(fieldTime, bar.storyTime) : fieldTime)
         || bar.storyTime || (fieldsOnly ? '' : narrationTime(text, '', sceneOnly));
     const location = lastTaggedValue(text, ['location', 'place', 'scene_location', 'scene-location'])
         || lastBracketValue(text, ['Scene[ _-]?Location', 'Location', '剧情地点', '故事地点', '地点', '场所'])

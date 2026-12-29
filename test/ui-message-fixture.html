@@ -31,6 +31,13 @@ try {
     await settle();
     assert('单个居中入口，无原生箭头', document.querySelectorAll('#chat .cache-memory-message').length === 1 && getComputedStyle(widget().querySelector('summary')).textAlign === 'center' && getComputedStyle(widget().querySelector('summary'), '::marker').content === '""');
     widget().querySelector('summary').click(); await settle();
+    const timeLine = () => widget().querySelector('.cache-memory-message-body p');
+    chat[0].extra = { display_text: '<span>2009/06/27</span><span>周六</span><span>10:48</span>｜楼梯下' };
+    ui.renderMessageMemories(new Set([0]));
+    assert('楼层展开可见展示文本里的剧情日期和时刻', timeLine().textContent.includes('2009/06/27 周六 10:48') && timeLine().getBoundingClientRect().height > 0);
+    delete chat[0].extra.display_text;
+    ui.renderMessageMemories(new Set([0]));
+    assert('撤去展示日期后不残留旧值', !timeLine().textContent.includes('2009/06/27'));
     widget().querySelector('[data-memory-action=edit]').click();
     assert('楼层下只编辑五个基本字段，无管理窗口', widget().querySelectorAll('[data-edit-field]').length === 5 && !widget().querySelector('[data-edit-field=state], [data-edit-field=open], [data-edit-field=quote], [data-edit-field=keep]') && ui.config.hidden);
     await settle();

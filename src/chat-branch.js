@@ -1,10 +1,10 @@
-import { createEmptyStore, normalizeStore } from './memory-store.js?v=1.27.80';
-import { chatFileIdentity } from './chat-file.js?v=1.27.80';
-import { chatFloorOffset, chatInheritedThrough, getAssistantMessages, resetBranchNumbering } from './utils.js?v=1.27.80';
-import { currentInjectionBlocks } from './injection.js?v=1.27.80';
-import { refreshSnapshot } from './cache-control.js?v=1.27.80';
-import { getOpeningSource, getSummaryEntries } from './opening-source.js?v=1.27.80';
-import { isUsableMemory } from './continuity.js?v=1.27.80';
+import { createEmptyStore, normalizeStore } from './memory-store.js?v=1.27.81';
+import { chatFileIdentity } from './chat-file.js?v=1.27.81';
+import { chatFloorOffset, chatInheritedThrough, getAssistantMessages, resetBranchNumbering } from './utils.js?v=1.27.81';
+import { currentInjectionBlocks } from './injection.js?v=1.27.81';
+import { refreshSnapshot } from './cache-control.js?v=1.27.81';
+import { getOpeningSource, getSummaryEntries } from './opening-source.js?v=1.27.81';
+import { isUsableMemory } from './continuity.js?v=1.27.81';
 
 const clone = value => structuredClone(value);
 function uniqueId() {

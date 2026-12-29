@@ -1,6 +1,6 @@
-import { CHARACTER_TABLES, normalizeCharacterTables } from './character-tables.js?v=1.27.80';
-import { DEFAULT_PROMPTS, withGlobalPrompt, NORMAL_SUMMARY_LENGTH_RULES } from './defaults.js?v=1.27.80';
-import { STATE_EXTRACTION_RULES } from './active-state.js?v=1.27.80';
+import { CHARACTER_TABLES, normalizeCharacterTables } from './character-tables.js?v=1.27.81';
+import { DEFAULT_PROMPTS, withGlobalPrompt, NORMAL_SUMMARY_LENGTH_RULES } from './defaults.js?v=1.27.81';
+import { STATE_EXTRACTION_RULES } from './active-state.js?v=1.27.81';
 
 function summaryBudget(limit = 350) {
     const event = Math.floor(limit * 0.7);

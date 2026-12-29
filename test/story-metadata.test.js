@@ -31,6 +31,24 @@ test('prefers complete story date, weekday and time in status bars', () => {
     assert.equal(extractStoryMetadata('2025/01/01 周天 10:21｜地点｜人物').storyTime, '2025/01/01 周天 10:21');
 });
 
+test('formatted scene headers retain the date and weekday alongside a separate clock', () => {
+    for (const header of [
+        '2009/06/27 周六｜时间：10:48｜地点：楼梯下',
+        '<span>2009/06/27</span><span>周六</span><span>10:48</span>',
+        '<div>2009/06/27 周六</div><time>10:48</time>',
+        '「2009/06/27 周六 10:48｜楼梯下」\n<time>10:48</time>',
+        '**2009/06/27 周六 10:48**｜楼梯下',
+        '📅 2009/06/27 周六 | 🕒 10:48 | 📍 楼梯下',
+    ]) {
+        const source = header + '\r\n<content>他停下来。</content>';
+        assert.equal(summaryTurnMetadata(source, '他停下来。', '').storyTime, '2009/06/27 周六 10:48', header);
+    }
+    for (const header of ['2009/02/29 周六', '2009/06/27 周六 11:48', '2009/06/27 周六\n次日，他醒来。']) {
+        const source = header + '\n<time>10:48</time>';
+        assert.equal(summaryTurnMetadata(source, source, '').storyTime, '10:48');
+    }
+});
+
 test('filtered summary source receives extracted metadata without exposing the complete message', () => {
     const input = summarySourceWithMetadata('只保留的正文', { storyTime: '2025/01/02 10:35', location: '湖畔酒店' });
     assert.match(input, /^\[SOURCE_METADATA\]/);
