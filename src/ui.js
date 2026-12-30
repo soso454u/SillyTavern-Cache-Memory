@@ -7,19 +7,19 @@ import { stageStartLabel, getSummaryEntries, getSummaryEntryAt, captureTimeline,
 import { generationPrompt } from './generation-prompts.js?v=1.27.81';
 import { bindDialogViewport, resolveUIRoot, viewportSize } from './ui-context.js?v=1.27.81';
 import { effectiveInjectionMode, refreshSnapshot } from './cache-control.js?v=1.27.81';
-import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, INJECTION_MODES } from './defaults.js?v=1.27.81';
+import { API_PROVIDERS, memoryGenerationSettings, modePromptDefaults, globalPromptText, INJECTION_MODES } from './defaults.js?v=1.27.82';
 import { HistoryBackfill, parseFloorSelection } from './history-backfill.js?v=1.27.81';
 import { chatFloorOffset, chatInheritedThrough, downloadJson, downloadText, formatDate, getAssistantMessages } from './utils.js?v=1.27.81';
 import { collectKeepItems, isUsableMemory, projectLongFacts } from './continuity.js?v=1.27.81';
 import { buildStructuredSummary, summaryLength } from './summary-format.js?v=1.27.81';
 import { storyReferenceTime, SUMMARY_FILTER_MODES } from './summary-source.js?v=1.27.81';
-import { parseFloorSummary } from './summarizer.js?v=1.27.81';
+import { parseFloorSummary } from './summarizer.js?v=1.27.82';
 import { projectActiveState, isTrackedActive } from './active-state.js?v=1.27.81';
 
-import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.81';
+import { memoryHealth, summaryForEntry, summaryVersion, indexSummaries, mergeMemoryStores, memoryContentDigest } from './memory-store.js?v=1.27.82';
 import { inspectMemoryImport, prepareMemoryImport } from './memory-import.js?v=1.27.81';
 
-import { ROOT_ID, CONFIG_ID, MANAGER_ID, settingsTemplate, configTemplate } from './ui-templates.js?v=1.27.81';
+import { ROOT_ID, CONFIG_ID, MANAGER_ID, settingsTemplate, configTemplate } from './ui-templates.js?v=1.27.82';
 import { compactRanges, memoryOverviewStats, summarySourceAudit } from './memory-overview.js?v=1.27.81';
 import { CHECKPOINT_SECTIONS, isEmptyAggregateSection, longMemoryFields, hasLongStory, isLegacyLong, aggregateLengthStatus,
     aggregateReadingSections, parseCheckpointSections, buildCheckpointContent, parseLongMemorySections, buildLongMemoryContent } from './aggregate-format.js?v=1.27.81';

@@ -250,6 +250,8 @@ test('read-only source bookkeeping stays clean without replacing the server merg
     const f = fixture();
     f.metadata.cache_memory.summaries.m1.sourceFingerprint = 'rebound-source';
     f.p.noteReadOnlySnapshot(f.metadata.cache_memory);
+    f.metadata.cache_memory.injectionSnapshot = { value: 'changed window', blocks: [] };
+    f.p.noteReadOnlySnapshot(f.metadata.cache_memory, { projectionOnly: true });
     await f.p.enqueue(f.metadata.cache_memory); assert.equal(f.p.pending.size, 0);
     f.metadata.cache_memory.summaries.m1.event = 'real edit after bookkeeping';
     await f.p.enqueue(f.metadata.cache_memory);

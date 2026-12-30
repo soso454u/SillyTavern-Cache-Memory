@@ -1,6 +1,6 @@
 import { summaryStoryBlock, summaryUserSource } from './summary-source.js?v=1.27.81';
 import { isUsableMemory } from './continuity.js?v=1.27.81';
-import { summaryVersionMatches } from './memory-store.js?v=1.27.81';
+import { summaryVersionMatches } from './memory-store.js?v=1.27.82';
 import { getAssistantMessages, isNormalAssistant, messageFingerprint, messageIdentity } from './utils.js?v=1.27.81';
 import { getOpeningSource, getSummaryEntries, publishedOpeningCoverage } from './opening-source.js?v=1.27.81';
 import { isRejectedSummary } from './response-quality.js?v=1.27.81';
@@ -22,6 +22,7 @@ const identity = message => `${message.is_user === true ? 'user' : 'assistant'}:
 const unique = messages => {
     const found = new Map();
     for (const message of messages) {
+        if (!message) continue;
         const key = identity(message);
         found.set(key, found.has(key) ? null : message);
     }
@@ -35,16 +36,16 @@ function hasNonTextContext(message) {
         || Array.isArray(extra?.tool_invocations) || Object.getOwnPropertySymbols(extra ?? {}).length > 0;
 }
 
-function promptSourceResolver(chat) {
-    const originalById = unique(chat);
+function promptSourceResolver(chat, originalById) {
     // ST's index is assigned before interceptors, after system filtering. It
     // also identifies undated openings whose text has been changed by regex.
-    const sourceSequences = [chat.filter(row => !row.is_system),
-        chat.filter(row => !row.is_system || Array.isArray(row.extra?.tool_invocations))];
+    let sourceSequences;
     return row => {
         const direct = originalById.get(identity(row));
         if (direct) return direct;
         if (!Number.isInteger(row.index) || row.index < 0) return null;
+        sourceSequences ??= [chat.filter(row => row && !row.is_system),
+            chat.filter(row => row && (!row.is_system || Array.isArray(row.extra?.tool_invocations)))];
         const candidates = sourceSequences.map(sequence => sequence[row.index]);
         const source = candidates[0];
         return source && candidates.every(candidate => candidate === source)
@@ -66,33 +67,45 @@ function sameBodySourceFingerprints(entry) {
     return fingerprints;
 }
 
-export function promptHistoryFloor(coreChat, chat, summaries = {}) {
+// One synchronous request only. Never retain host messages across an await.
+function promptSources(coreChat, chat) {
+    const originalById = unique(chat);
+    const resolve = promptSourceResolver(chat, originalById);
+    const sources = new Map();
+    for (const row of coreChat) if (row) sources.set(row, resolve(row));
+    return { originalById, sourceFor: row => sources.get(row), available: new Set(sources.values()) };
+}
+
+export function promptHistoryFloor(coreChat, chat, summaries = {}, view = {}) {
     if (!Array.isArray(coreChat) || !Array.isArray(chat)) return 0;
-    const sourceFor = promptSourceResolver(chat);
-    const available = new Set(coreChat.map(sourceFor));
-    const entries = getAssistantMessages(chat);
-    const byMessage = new Map(), bySource = new Map(), byContent = new Map();
+    const { available } = view.sources ??= promptSources(coreChat, chat);
+    const entries = view.entries ?? getAssistantMessages(chat);
+    // Collapse duplicate anchors up front. Repeated identical replies must
+    // remain ambiguous without comparing every occurrence to every other one.
+    const byContent = new Map(), byMessage = new Map(), bySource = new Map();
+    const add = (map, key, floor) => {
+        if (key) map.set(key, map.has(key) && map.get(key) !== floor ? null : floor);
+    };
     for (const row of Object.values(summaries)) {
         if (!Number.isInteger(row.floor)) continue;
-        for (const [index, key] of [[byMessage, row.messageId], [bySource, row.sourceMessageKey], [byContent, row.sourceContentFingerprint]]) {
-            const rows = index.get(key) ?? [];
-            rows.push(row); index.set(key, rows);
+        add(byContent, row.sourceContentFingerprint, row.floor);
+        if (row.sourceFingerprint) {
+            if (row.messageId) add(byMessage, row.messageId + ':' + row.sourceFingerprint, row.floor);
+            if (row.sourceMessageKey) add(bySource, row.sourceMessageKey + ':' + row.sourceFingerprint, row.floor);
         }
     }
-    // A loaded tail may start at historical floor 101, not floor 1. Use only
-    // unique, body-verified anchors with a consistent offset; never infer an
-    // absolute floor from the highest saved record alone.
+    // A loaded tail may start at historical floor 101. Only unambiguous
+    // body-verified anchors with one consistent offset can establish that.
     const offsets = new Set();
     for (const entry of entries) {
-        const candidates = new Set([...(byMessage.get(entry.messageId) ?? []), ...(bySource.get(entry.sourceMessageKey) ?? []),
-            ...(byContent.get(entry.contentFingerprint) ?? [])]);
-        const matches = [...candidates].filter(row => Number.isInteger(row.floor)
-            && (row.messageId === entry.messageId || row.sourceMessageKey === entry.sourceMessageKey || row.sourceContentFingerprint === entry.contentFingerprint)
-            && (row.sourceContentFingerprint === entry.contentFingerprint || row.sourceFingerprint === entry.fingerprint));
-        const floors = new Set(matches.map(row => row.floor));
-        if (floors.size === 1) offsets.add(matches[0].floor - entry.floor);
+        if (entry.isOpening) continue;
+        const floors = new Set([byContent.get(entry.contentFingerprint),
+            byMessage.get(entry.messageId + ':' + entry.fingerprint), bySource.get(entry.sourceMessageKey + ':' + entry.fingerprint)]);
+        floors.delete(undefined);
+        if (floors.size === 1 && !floors.has(null)) offsets.add(floors.values().next().value - entry.floor);
+        if (offsets.size > 1) break;
     }
-    const floor = entries.filter(entry => available.has(entry.message)).at(-1)?.floor ?? 0;
+    const floor = entries.findLast(entry => !entry.isOpening && available.has(entry.message))?.floor ?? 0;
     return floor ? Math.max(0, floor + (offsets.size === 1 ? [...offsets][0] : 0)) : 0;
 }
 
@@ -100,7 +113,7 @@ export function promptHistoryFloor(coreChat, chat, summaries = {}) {
  * history pruning; Rolling also caps normal assistant replies independently.
  */
 export function filterCoveredHistory(coreChat, chat, snapshot, publishedValue, {
-    type, summaries = {}, historyHandoff = snapshot?.historyHandoff === true, lastUserOnly = false,
+    type, summaries = {}, view, historyHandoff = snapshot?.historyHandoff === true, lastUserOnly = false,
     injectionMode = snapshot?.mode, recentRawFloors = snapshot?.recentRawFloors ?? 3,
 } = {}) {
     const unchanged = reason => ({ messages: coreChat, removed: 0, reason });
@@ -115,12 +128,10 @@ export function filterCoveredHistory(coreChat, chat, snapshot, publishedValue, {
     const adaptive = rolling || shortHistory;
     if (!historyHandoff && !lastUserOnly && !adaptive) return unchanged('selection-disabled');
     if (shortHistory && (snapshot?.mode !== injectionMode || snapshot.value !== publishedValue)) return unchanged('unconfirmed-frozen-prefix');
-    const originalById = unique(chat);
-    const sourceFor = promptSourceResolver(chat);
+    const { originalById, sourceFor, available: availableSources } = view?.sources ?? promptSources(coreChat, chat);
     const openingMessage = getOpeningSource(chat)?.message;
-    const entries = adaptive ? getSummaryEntries(chat) : getAssistantMessages(chat);
+    const entries = adaptive ? view?.entries ?? getSummaryEntries(chat) : getAssistantMessages(chat);
     const separateOpening = entries.find(entry => entry.isOpening)?.message;
-    const availableSources = adaptive ? new Set(coreChat.map(sourceFor)) : null;
     const openingRecent = adaptive && entries.filter(entry => availableSources.has(entry.message))
         .slice(-recentRawFloors).some(entry => entry.message === openingMessage);
     const floorLabelOffset = snapshot?.summaryFloorOffset ?? (Object.values(summaries).some(row => row.floor === 0) ? 1 : 0);
@@ -128,6 +139,7 @@ export function filterCoveredHistory(coreChat, chat, snapshot, publishedValue, {
         && !row.is_system && !Array.isArray(row.extra?.tool_invocations));
     const openingCovered = (!shortHistory || !hasNonTextContext(openingMessage)) && publishedOpeningCoverage(chat, snapshot, publishedValue);
     const selected = coreChat.filter(row => {
+        if (!row) return false;
         if (row.is_system || Array.isArray(row.extra?.tool_invocations)) return true;
         const source = sourceFor(row);
         if (!source) return true;
@@ -257,7 +269,7 @@ export function filterCoveredHistory(coreChat, chat, snapshot, publishedValue, {
         // the independent latest-user-only selection already excluded it.
         for (let i = startIndex; i <= entry.messageIndex; i++) {
             const original = chat[i];
-            if (original === openingMessage && !entry.isOpening) continue;
+            if (!original || original === openingMessage && !entry.isOpening) continue;
             if (i !== entry.messageIndex && original.is_user !== true) continue;
             if ((lastUserOnly || adaptive) && original === latestUser) continue;
             if (original.is_system || Array.isArray(original.extra?.tool_invocations)) continue;

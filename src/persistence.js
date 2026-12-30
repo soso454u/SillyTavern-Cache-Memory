@@ -1,5 +1,5 @@
 import { LocalMemoryStorage } from './local-memory-storage.js?v=1.27.81';
-import { aggregateVersion, summaryVersion, memoryContentDigest, mergeForCurrentChat, mergeMemoryStoresSafely, normalizeStore } from './memory-store.js?v=1.27.81';
+import { aggregateVersion, summaryVersion, memoryContentDigest, mergeForCurrentChat, mergeMemoryStoresSafely, normalizeStore } from './memory-store.js?v=1.27.82';
 import { retryOperation, waitForRetry } from './retry.js?v=1.27.81';
 import { chatFileIdentity, memoryFromChatFile } from './chat-file.js?v=1.27.81';
 
@@ -425,13 +425,33 @@ export class MemoryPersistenceCoordinator {
             && (remoteDigest ?? memoryContentDigest(remote)) === localDigest;
     }
 
-    noteReadOnlySnapshot(value) {
+    // A prompt changes only the derived projection. Keep the immutable
+    // projection beside the verified base; hash it only on a later sync.
+    comparisonDigest(id) {
+        const base = this.baselines.get(id);
+        if (base?.readProjection) {
+            base.readDigest = memoryContentDigest({ ...(base.readSnapshot ?? base.snapshot), injectionSnapshot: base.readProjection });
+            delete base.readProjection;
+        }
+        return base?.readDigest ?? base?.digest;
+    }
+
+    noteReadOnlySnapshot(value, { projectionOnly = false } = {}) {
         const id = String(value?.chatId ?? '');
         if (!id || this.pending.has(id) || this.conflicts.has(id)) return;
         const baseline = this.baselines.get(id);
         // Keep the actual server comparison base. Source bookkeeping may change
         // local bytes, but must not make unchanged server records look edited.
-        if (baseline) this.baselines.set(id, { ...baseline, readDigest: memoryContentDigest(value) });
+        if (!baseline) return;
+        if (projectionOnly && baseline.snapshot && value.injectionSnapshot) {
+            baseline.readProjection = value.injectionSnapshot;
+        } else {
+            delete baseline.readProjection;
+            baseline.readDigest = memoryContentDigest(value);
+            // Source rebinding is local bookkeeping. Preserve it for the next
+            // projection comparison without modifying the server merge base.
+            baseline.readSnapshot = baseline.readDigest === baseline.digest ? null : clone(value);
+        }
     }
 
     validateVerifiedBackup(chatId, saved) {
@@ -608,8 +628,7 @@ export class MemoryPersistenceCoordinator {
         if (String(this.getChatId()) !== chatId || this.epoch !== epoch || this.readSequence !== readSequence || memoryContentDigest(this.getMetadata().cache_memory) !== digest || this.pending.has(chatId)) return this.getState(chatId);
         // A loaded cache is a read baseline, not an independent edit. In
         // particular, absent records are not additions to a newer server copy.
-        const known = this.baselines.get(chatId);
-        if (!this.pending.has(chatId) && memoryContentDigest(local) === (known?.readDigest ?? known?.digest)) {
+        if (!this.pending.has(chatId) && memoryContentDigest(local) === this.comparisonDigest(chatId)) {
             this.getMetadata().cache_memory = clone(remote);
             this.baselines.set(chatId, { digest: memoryContentDigest(remote), revision: remote.sync.revision, snapshot: clone(remote), authoritative });
             return this.setState(chatId, MEMORY_SAVE_STATES.CONFIRMED, '已采用服务器最新记忆');
@@ -848,7 +867,7 @@ export class MemoryPersistenceCoordinator {
         // Rendering/reloading the same snapshot must not restart a failed save.
         // An explicit upload remains available even when the content is unchanged.
         if (!explicit && (previous?.digest === digest || !previous
-            && (this.baselines.get(chatId)?.readDigest ?? this.baselines.get(chatId)?.digest) === digest)) return Promise.resolve(this.getState(chatId));
+            && this.comparisonDigest(chatId) === digest)) return Promise.resolve(this.getState(chatId));
         if (this.conflicts.has(chatId)) {
             const conflict = this.conflicts.get(chatId);
             // Preserve new edits as the recoverable local branch of the conflict.

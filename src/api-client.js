@@ -1,4 +1,4 @@
-import { normalizeOutputLimits, normalizeOutputTokenLimit } from './defaults.js?v=1.27.81';
+import { normalizeOutputLimits, normalizeOutputTokenLimit } from './defaults.js?v=1.27.82';
 
 export const API_PROFILE_FIELDS = Object.freeze(['apiBaseUrl', 'model', 'temperature', 'thinkingMode', 'summaryMaxTokens', 'checkpointMaxTokens', 'longMemoryMaxTokens', 'maxTokens', 'outputLimitVersion', 'limitOutputTokens', 'tokenLimitParameter', 'generationTransport']);
 
@@ -825,6 +825,9 @@ export class SummaryApiClient {
             try { request.onGeneration?.(safeLogValue({ type, ...detail }, [connection.key])); } catch { /* Observers cannot affect generation. */ }
         };
         const send = async payload => {
+            // Transport/parameter fallbacks are additional sends too.
+            const ready = request.beforeSend?.();
+            if (ready) await ready;
             try {
                 return await this.requestOpenAICompatible({ payload, signal: request.signal, connection,
                     onTrace: request.onGeneration ? event => report(event.type, event) : undefined });

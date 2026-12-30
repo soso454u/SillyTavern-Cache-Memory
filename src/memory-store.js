@@ -463,10 +463,17 @@ export class MemoryStore {
 
     // Later summaries and aggregates may have used the changed floor as model
     // background. Retire that suffix rather than guessing which prose mentions it.
-    discardTimelineFrom(floor, { notify = true } = {}) {
+    discardTimelineFrom(floor, { notify = true, persist = true, draft } = {}) {
         if (!Number.isSafeInteger(floor) || floor < 0) return false;
         const store = this.current(), deletedAt = new Date().toISOString();
         const retire = (type, id) => { store.tombstones[`${type}:${id}`] = { deletedAt, sourceFloor: floor }; };
+        // A generated record may still be in the save journal, invisible to
+        // current(). Its server acknowledgement must not resurrect this suffix.
+        if (draft?.chatId === store.chatId) {
+            for (const [key, row] of Object.entries(draft.summaries)) if (row.floor >= floor) retire('Summary', key);
+            for (const row of draft.checkpoints) if (row.endFloor >= floor) retire('Checkpoint', row.id);
+            for (const row of draft.longMemories) if (row.endFloor >= floor) retire('Long Memory', row.id);
+        }
         for (const [key, item] of Object.entries(store.summaries)) {
             if (item.floor >= floor) { retire('Summary', key); delete store.summaries[key]; }
         }
@@ -485,7 +492,7 @@ export class MemoryStore {
         store.stateOverrides = {};
         delete store.injectionSnapshot;
         this.summaryLinks.clear();
-        this.persist('timeline changed', { notify });
+        if (persist) this.persist('timeline changed', { notify });
         return true;
     }
 

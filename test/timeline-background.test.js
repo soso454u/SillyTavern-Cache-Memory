@@ -175,3 +175,21 @@ test('TT fills only null history slots and keeps the absolute message indexes', 
     context.chat[0] = null; context.chat[2].mes = '未保存的本机改动';
     await assert.rejects(hydrateHostChat(() => context, root), /未覆盖/); assert.equal(context.chat[0], null);
 });
+
+test('other-chat repair waits for foreground idle and its wait is independently cancellable', async () => {
+    for (const cancel of [false, true]) {
+        const f = backgroundFixture();
+        let busy = true;
+        f.tasks.canStartRequest = () => !busy;
+        const running = f.tasks.start('b.png', ['one']);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(f.calls.length, 0);
+        assert.equal(typeof f.tasks.resumeRequest, 'function');
+        if (cancel) f.tasks.cancel();
+        else { busy = false; f.tasks.resumeIfIdle(); }
+        const result = await running;
+        assert.equal(result.status, cancel ? 'cancelled' : 'completed');
+        assert.equal(f.calls.length, cancel ? 0 : 5);
+        assert.equal(f.tasks.resumeRequest, null);
+    }
+});

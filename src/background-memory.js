@@ -1,6 +1,6 @@
-import { MemoryStore, normalizeStore, memoryContentDigest } from './memory-store.js?v=1.27.81';
-import { MemorySummarizer } from './summarizer.js?v=1.27.81';
-import { MemoryPersistenceCoordinator } from './persistence.js?v=1.27.81';
+import { MemoryStore, normalizeStore, memoryContentDigest } from './memory-store.js?v=1.27.82';
+import { MemorySummarizer } from './summarizer.js?v=1.27.82';
+import { MemoryPersistenceCoordinator } from './persistence.js?v=1.27.82';
 import { chatFileIdentity } from './chat-file.js?v=1.27.81';
 import { trimBranchTimeline } from './utils.js?v=1.27.81';
 
@@ -11,8 +11,8 @@ const stopped = message => Object.assign(new Error(message), { code: 'REQUEST_AB
 // Independent contexts: no openCharacterChat, global chat assignment, prompt
 // injection or use of the foreground model client's abort controller.
 export class BackgroundMemoryTasks {
-    constructor({ getContext, getSettings, createApiClient, fetchImpl = globalThis.fetch, memoryServer, onChange = () => {} }) {
-        Object.assign(this, { getContext, getSettings, createApiClient, fetchImpl, memoryServer, onChange });
+    constructor({ getContext, getSettings, createApiClient, fetchImpl = globalThis.fetch, memoryServer, canStartRequest = () => true, onChange = () => {} }) {
+        Object.assign(this, { getContext, getSettings, createApiClient, fetchImpl, memoryServer, canStartRequest, onChange });
         this.state = { status: 'idle', message: '选择其他角色的聊天，在本页面后台补全记忆。' };
     }
 
@@ -66,6 +66,29 @@ export class BackgroundMemoryTasks {
         // markup. Keep just the visible transcript in the current page.
         return rows.slice(1).map(row => ({ text: row.mes,
             name: String(row.name || (row.is_system ? '系统' : row.is_user ? '用户' : character.name)) }));
+    }
+
+    // One sequential worker. The foreground's existing idle check wakes it;
+    // stopping either chat never borrows the other client's abort signal.
+    resumeIfIdle() {
+        if (this.canStartRequest()) this.resumeRequest?.();
+    }
+
+    async waitForIdle(signal, recheck) {
+        this.assertRunning();
+        while (!this.canStartRequest()) {
+            await new Promise(resolve => {
+                const resume = () => {
+                    signal.removeEventListener('abort', resume);
+                    this.resumeRequest = null;
+                    resolve();
+                };
+                this.resumeRequest = resume;
+                signal.addEventListener('abort', resume, { once: true });
+            });
+            this.assertRunning();
+            if (recheck) await recheck();
+        }
     }
 
     cancel() {
@@ -189,8 +212,9 @@ export class BackgroundMemoryTasks {
         const client = this.client;
         this.summarizer = new MemorySummarizer({ store, getChat: () => chat, getSettings: () => settings,
             apiClient: { complete: async request => {
+                await this.waitForIdle(signal);
                 await readChecked();
-                const response = await client.complete(request);
+                const response = await client.complete({ ...request, beforeSend: () => this.waitForIdle(signal, readChecked) });
                 await readChecked();
                 return response;
             } },

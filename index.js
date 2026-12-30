@@ -13,22 +13,22 @@ import {
 } from '../../../../script.js';
 import { extension_settings, getContext } from '../../../extensions.js';
 import { promptManager } from '../../../openai.js';
-import { SummaryApiClient } from './src/api-client.js?v=1.27.81';
+import { SummaryApiClient } from './src/api-client.js?v=1.27.82';
 import { ApiCacheAdapterBridge, describeApiConnection } from './src/api-cache-adapter.js?v=1.27.81';
-import { API_KEY_STORAGE_KEY, INJECTION_KEY, INJECTION_MODES, MODULE_ID, normalizeLoadedSettings, normalizeSettings } from './src/defaults.js?v=1.27.81';
+import { API_KEY_STORAGE_KEY, INJECTION_KEY, INJECTION_MODES, MODULE_ID, normalizeLoadedSettings, normalizeSettings } from './src/defaults.js?v=1.27.82';
 import { CacheDiagnostics, refreshSnapshot, shouldRefreshInjection } from './src/cache-control.js?v=1.27.81';
 import { CacheMemoryInjectionPublisher } from './src/injection-target.js?v=1.27.81';
 import { chatFloorOffset, chatInheritedThrough, getAssistantMessages, trimBranchTimeline, resetBranchNumbering } from './src/utils.js?v=1.27.81';
-import { MemoryStore } from './src/memory-store.js?v=1.27.81';
-import { MemorySummarizer } from './src/summarizer.js?v=1.27.81';
-import { CacheMemoryUI } from './src/ui.js?v=1.27.81';
-import { createMemoryVerificationScheduler, MemoryPersistenceCoordinator, readSillyTavernRemoteStore } from './src/persistence.js?v=1.27.81';
+import { MemoryStore } from './src/memory-store.js?v=1.27.82';
+import { MemorySummarizer } from './src/summarizer.js?v=1.27.82';
+import { CacheMemoryUI } from './src/ui.js?v=1.27.82';
+import { createMemoryVerificationScheduler, MemoryPersistenceCoordinator, readSillyTavernRemoteStore } from './src/persistence.js?v=1.27.82';
 import { MemoryServerClient } from './src/memory-server.js?v=1.27.81';
-import { filterCoveredHistory, promptHistoryFloor } from './src/history-handoff.js?v=1.27.81';
+import { filterCoveredHistory, promptHistoryFloor } from './src/history-handoff.js?v=1.27.82';
 import { chatFileIdentity } from './src/chat-file.js?v=1.27.81';
 import { captureChatFile, chatFileDownload, prepareChatBranch, saveChatBranch } from './src/chat-branch.js?v=1.27.81';
-import { memoryContentDigest } from './src/memory-store.js?v=1.27.81';
-import { BackgroundMemoryTasks } from './src/background-memory.js?v=1.27.81';
+import { memoryContentDigest } from './src/memory-store.js?v=1.27.82';
+import { BackgroundMemoryTasks } from './src/background-memory.js?v=1.27.82';
 import { hydrateHostChat, saveHostMetadata, hostMessageIndex } from './src/host-chat.js?v=1.27.81';
 import { characterCardSources, normalizeCharacterTables, characterTablesEnabled } from './src/character-tables.js?v=1.27.81';
 import { CharacterReferenceTracker, cardReferences, structuredReferenceRows } from './src/character-sources.js?v=1.27.81';
@@ -69,6 +69,7 @@ let memoryProbeAttempted = false;
 let refreshRevision = 0;
 let publishedMemoryValue = null;
 let promptPinned = false;
+const rollingProjections = new WeakMap();
 let backgroundTasks = null;
 const characterReferences = new CharacterReferenceTracker();
 const activeCharacterReferences = () => [...cardReferences(getContext()), ...characterReferences.get(memoryChatId())];
@@ -76,6 +77,7 @@ const activeCharacterReferences = () => [...cardReferences(getContext()), ...cha
 function getBackgroundTasks() {
     return backgroundTasks ??= new BackgroundMemoryTasks({
         getContext, getSettings: () => settings, memoryServer,
+        canStartRequest: () => !isGenerating() && !promptPinned,
         fetchImpl: (...args) => window.fetch(...args),
         createApiClient: getSettings => {
             // Keep the startup endpoint paired with its own credentials even
@@ -229,7 +231,7 @@ const persistence = new MemoryPersistenceCoordinator({
             // A verified replacement has its own change notification once the draft is released.
             if (status.state === 'confirmed' && store.replacementView) return;
             if (status.state === 'confirmed' || status.state === 'conflict') {
-                if (status.state === 'confirmed' && store.current().injectionSnapshot?.value !== publishedMemoryValue) updateInjection('chat changed');
+                if (!promptPinned && status.state === 'confirmed' && store.current().injectionSnapshot?.value !== publishedMemoryValue) updateInjection('chat changed');
                 ui?.refreshSummaryMode();
                 ui?.queueManagerRender();
                 ui?.queueMessageRender();
@@ -258,6 +260,9 @@ const store = new MemoryStore({
                 ui?.queueMessageRender(changedStore.injectionSnapshot?.needsRebuild ? undefined : messageIndex);
                 ui?.queueManagerRender();
             }
+            // Replacement drafts already contain the projection prepared for
+            // this boundary. Publish it at idle if a prompt is pinned.
+            if (promptPinned && ['new summary', 'new checkpoint', 'new long memory'].includes(reason)) return;
             if (settings && shouldRefreshInjection(settings, reason)) updateInjection(reason);
         });
     },
@@ -277,7 +282,7 @@ const summarizer = new MemorySummarizer({
     getChat: () => chat,
     getCharacterCards: () => characterCardSources(getContext()),
     getCharacterReferences: activeCharacterReferences,
-    canStartAutomatic: () => !isGenerating() && !promptPinned && document.visibilityState !== 'hidden'
+    canStartAutomatic: () => !isGenerating() && !promptPinned && !refreshingChat && document.visibilityState !== 'hidden'
         && window.navigator.onLine !== false && activeChatId === memoryChatId()
         && !chat.some(row => row == null),
     getPersistenceState: () => persistence.getState(),
@@ -294,26 +299,39 @@ const summarizer = new MemorySummarizer({
 });
 
 // Prepare derived bytes with the candidate. Publish only after confirmation.
-function prepareSnapshot(reason, injectionFloor) {
+function prepareSnapshot(reason, injectionFloor, view = {}) {
     if (!settings || !shouldRefreshInjection(settings, reason)) return;
     const current = store.current();
-    injectionFloor ??= promptHistoryFloor(chat, chat, current.summaries);
-    const sourceStore = store.effectiveStore(chat);
-    return refreshSnapshot(current, { ...settings, injectionFloor, inheritedThrough: chatInheritedThrough(chat),
-        sourceOnlyFacts: structuredReferenceRows(activeCharacterReferences()),
-        summaryFloorOffset: displayFloor(chat, 0) }, reason, sourceStore);
+    const entries = view.entries ??= getSummaryEntries(chat);
+    injectionFloor ??= promptHistoryFloor(chat, chat, current.summaries, view);
+    const inheritedThrough = chatInheritedThrough(chat), summaryFloorOffset = displayFloor(chat, 0);
+    const sourceOnlyFacts = view.facts ??= structuredReferenceRows(activeCharacterReferences());
+    // Only reuse a projection of this exact published snapshot. Replacements,
+    // manual edits, changed settings, references and range boundaries invalidate it.
+    const rolling = settings.injectionMode === INJECTION_MODES.ROLLING;
+    const key = rolling && JSON.stringify([current.chatId, current.updatedAt, injectionFloor, inheritedThrough, summaryFloorOffset, sourceOnlyFacts]);
+    const snapshot = current.injectionSnapshot;
+    const cached = rolling && rollingProjections.get(snapshot);
+    if (reason === 'before generation' && cached && cached.settings === settings && cached.key === key && !snapshot.needsRebuild)
+        return { value: snapshot.value, changed: false };
+    const result = refreshSnapshot(current, { ...settings, injectionFloor, inheritedThrough, sourceOnlyFacts, summaryFloorOffset },
+        reason, store.effectiveStore(chat, entries));
+    if (rolling && current.injectionSnapshot) rollingProjections.set(current.injectionSnapshot, { settings, key });
+    return result;
 }
 
-function updateInjection(reason = 'manual edit', injectionFloor) {
-    const result = prepareSnapshot(reason, injectionFloor);
+function updateInjection(reason = 'manual edit', injectionFloor, view) {
+    const result = prepareSnapshot(reason, injectionFloor, view);
     if (!result) return;
     const current = store.current();
     // Publish this format migration once through the existing confirmed save
     // queue; ordinary reloads still never upload an unchanged window snapshot.
     const migration = reason === 'chat changed' && result.migrated;
     const readOnly = !migration && ['before generation', 'chat changed', 'history metadata changed', 'store migration'].includes(reason);
-    if (readOnly && (reason !== 'before generation' || result.changed)) persistence.noteReadOnlySnapshot(current);
-    if ((result.changed || result.coverageChanged) && !readOnly) store.persist('injection snapshot', { notify: false });
+    if (readOnly && (reason !== 'before generation' || result.changed)) {
+        persistence.noteReadOnlySnapshot(current, { projectionOnly: reason === 'before generation' || reason === 'chat changed' });
+    }
+    if ((result.changed || result.coverageChanged) && !readOnly && reason !== 'timeline changed') store.persist('injection snapshot', { notify: false });
     // A confirmed save may finish while ST is still assembling the prompt.
     // Keep the bytes selected by the interceptor until the next idle boundary.
     if (promptPinned && reason !== 'before generation' && settings.enabled) return result;
@@ -333,16 +351,18 @@ async function refreshChatState({ serverLoaded = false } = {}) {
     const signal = runtimeController.signal;
     refreshingChat = true;
     reconcileMemoryVerification?.();
-    try { await loadChatState(revision, serverLoaded, signal); }
+    let loaded;
+    try { loaded = await loadChatState(revision, serverLoaded, signal); }
     finally {
         if (revision === refreshRevision) {
             refreshingChat = false;
             reconcileMemoryVerification?.();
+            if (loaded) resumeVerifiedMemory(loaded.chatId, signal, loaded.preferredIndex);
         }
     }
 }
 
-function resumeVerifiedMemory(chatId, signal, preferredIndex) {
+function resumeVerifiedMemory(chatId, signal, preferredIndex = chat.length - 1) {
     if (signal.aborted || !chatId || activeChatId !== chatId || memoryChatId() !== chatId
         || document.visibilityState === 'hidden' || window.navigator.onLine === false
         || !settings.enabled || (!settings.autoSummarize && !(summarizer.injectionThrough >= 0))
@@ -383,7 +403,7 @@ async function loadChatState(revision, serverLoaded, signal) {
     const chatId = current.chatId;
     if (!chatId) return;
     if (chatId !== activeChatId || serverLoaded) {
-        summarizer.invalidateContext();
+        summarizer.invalidateContext({ sameChat: chatId === activeChatId });
         persistence.activate(chatId, current);
         await persistence.loadLatest(chatId);
     }
@@ -420,8 +440,8 @@ async function loadChatState(revision, serverLoaded, signal) {
         updateInjection('chat changed');
     } else if (serverLoaded) updateInjection('chat changed');
     else if (!settings.strictCacheMode) updateInjection('history metadata changed');
-    if (switched || serverLoaded) resumeVerifiedMemory(chatId, signal);
     nextFrame(() => { ui?.refreshSummaryMode(); ui?.queueMessageRender(); ui?.queueManagerRender(); });
+    if (switched || serverLoaded) return { chatId, preferredIndex: entries.at(-1)?.messageIndex };
 }
 
 function reportCacheDebug(key, report, warning = false) {
@@ -474,10 +494,10 @@ function prepareInjection() {
     queueReplyCheck();
 }
 
-function applyHistorySelection(coreChat, type, snapshot, publishedValue, summaries) {
-    if (snapshot) snapshot = referenceSafeSnapshot(snapshot, store.current(), structuredReferenceRows(activeCharacterReferences()));
+function applyHistorySelection(coreChat, type, snapshot, publishedValue, summaries, view) {
+    if (snapshot) snapshot = referenceSafeSnapshot(snapshot, store.current(), view?.facts ?? structuredReferenceRows(activeCharacterReferences()));
     const result = filterCoveredHistory(coreChat, chat, snapshot, publishedValue, {
-        type, summaries, historyHandoff: settings.historyHandoff, lastUserOnly: settings.lastUserOnly,
+        type, summaries, view, historyHandoff: settings.historyHandoff, lastUserOnly: settings.lastUserOnly,
         injectionMode: settings.injectionMode, recentRawFloors: settings.recentRawFloors,
     });
     if (result.removed || result.replacedWithSummaries) coreChat.splice(0, coreChat.length, ...result.messages);
@@ -501,15 +521,28 @@ function historyInterceptor(coreChat, _contextSize, _abort, type) {
     promptPinned = false;
     try {
         if (chatId && chatId === activeChatId && !chat.some(row => row == null)) {
-            for (const key of pendingMessageEdits.keys()) reconcileQueuedMessageEdit(key, { beforeGeneration: true });
-            // A fast follow-up may arrive before the previous end-event timer.
-            // Retire a changed source locally, never summarize it on this path.
+            // The host can send again before the edit debounce fires. Fold the
+            // entire burst into one source check; keep rendering and repair idle.
+            for (const { id, index, chatId: owner } of pendingMessageEdits.values()) {
+                cancelScheduled(id);
+                if (owner === chatId) pendingMessageChanges.add(index);
+            }
+            pendingMessageEdits.clear();
+            const view = {};
             if (pendingMessageChanges.size) {
-                const floor = store.changedTimelineFloor(chat);
-                if (floor !== null) {
-                    retireTimeline(floor);
-                    observedAssistantEntries = new Map(getSummaryEntries(chat).map(entry => [entry.messageIndex, entry]));
+                const entries = view.entries = getSummaryEntries(chat);
+                const byIndex = new Map(entries.map(entry => [entry.messageIndex, entry]));
+                let floor = store.changedTimelineFloor(chat, entries);
+                for (const index of pendingMessageChanges) {
+                    const previous = observedAssistantEntries.get(index);
+                    if (previous && previous.contentFingerprint !== byIndex.get(index)?.contentFingerprint)
+                        floor = Math.min(floor ?? previous.floor, previous.floor);
                 }
+                if (floor !== null) {
+                    if (retireTimeline(floor, { rollingPrompt: rolling })) view.entries = getSummaryEntries(chat);
+                    observedAssistantEntries = new Map(view.entries.map(entry => [entry.messageIndex, entry]));
+                }
+                pendingMessageChanges.clear();
             }
             const current = store.current();
             if (current.chatId === chatId) {
@@ -519,11 +552,14 @@ function historyInterceptor(coreChat, _contextSize, _abort, type) {
                     ui?.setStatus('warning', '短正文策略需要 Chat Completion 和启用的 chatHistory 标记。本次沿用原文。');
                     return;
                 }
-                if (rolling) updateInjection('before generation', promptHistoryFloor(coreChat, chat, current.summaries));
+                if (rolling) {
+                    view.entries ??= getSummaryEntries(chat);
+                    updateInjection('before generation', promptHistoryFloor(coreChat, chat, current.summaries, view), view);
+                }
                 else if (current.injectionSnapshot?.value !== publishedMemoryValue) updateInjection('chat changed');
                 promptPinned = true;
                 if (rolling || shortHistory || settings.historyHandoff || settings.lastUserOnly)
-                    applyHistorySelection(coreChat, type, current.injectionSnapshot, publishedMemoryValue, current.summaries);
+                    applyHistorySelection(coreChat, type, current.injectionSnapshot, publishedMemoryValue, current.summaries, view);
                 return;
             }
         }
@@ -537,23 +573,32 @@ function historyInterceptor(coreChat, _contextSize, _abort, type) {
     } catch (error) { console.warn(LOG_PREFIX, error.message); }
 }
 
-function invalidateTimelineWork() {
-    summarizer.invalidateContext();
+function invalidateTimelineWork(fromFloor) {
+    summarizer.invalidateContext({ sameChat: Number.isInteger(fromFloor), fromFloor });
     apiClient.abortAll();
     ui?.backfill?.cancel({ discard: true });
     ui?.cancelMissingCheckpointBackfill({ discard: true });
 }
 
-function retireTimeline(floor, { saveBranch = true } = {}) {
-    invalidateTimelineWork();
+function retireTimeline(floor, { saveBranch = true, rollingPrompt = false } = {}) {
+    invalidateTimelineWork(floor);
     const renumbered = floor === 0 ? (resetBranchNumbering(chat), true) : trimBranchTimeline(chat, floor);
-    // Publish the replacement before returning. The normal change callback
-    // would rebuild the same injection again in a microtask.
-    store.discardTimelineFrom(floor, { notify: false });
-    updateInjection('timeline changed');
+    const pending = persistence.pending.get(memoryChatId());
+    store.discardTimelineFrom(floor, { persist: false, draft: pending?.replacementFallback && pending.snapshot });
+    // Rolling will project the selected prompt immediately below the edit
+    // check. Do not render the whole chat first or persist a prompt-only view.
+    try { if (!rollingPrompt) updateInjection('timeline changed'); }
+    finally { store.persist('timeline changed', { notify: false }); }
     ui?.queueMessageRender();
     ui?.queueManagerRender();
-    if (renumbered && saveBranch) void getContext().saveChat?.().catch(error => ui?.setStatus('error', `分支楼层重置尚未保存：${error.message}`));
+    if (renumbered && saveBranch) {
+        const owner = memoryChatId();
+        schedule(async () => {
+            if (owner !== memoryChatId()) return;
+            try { await getContext().saveChat?.(); }
+            catch (error) { ui?.setStatus('error', `分支楼层重置尚未保存：${error.message}`); }
+        });
+    }
     return renumbered;
 }
 
@@ -595,15 +640,16 @@ function reconcileMessageSummary(messageIndex, { autoSummarize = true } = {}) {
 // Keep one idle check for the chat, never summarize an intermediate chunk.
 function queueReplyCheck(delay = 100) {
     const chatId = memoryChatId();
-    if (!chatId) return;
+    if (!chatId && !backgroundTasks?.active) return;
     if (replyCheckTimer !== null) cancelScheduled(replyCheckTimer);
     replyCheckTimer = schedule(() => {
         replyCheckTimer = null;
-        if (memoryChatId() !== chatId || activeChatId !== chatId) return;
+        if (memoryChatId() !== chatId) return;
         if (isGenerating() || refreshingChat) return queueReplyCheck(Math.min(2000, Math.max(400, delay * 2)));
         const pinned = promptPinned;
         promptPinned = false;
-        if (!settings.enabled || chat.some(row => row == null)) return;
+        backgroundTasks?.resumeIfIdle();
+        if (!chatId || activeChatId !== chatId || !settings.enabled || chat.some(row => row == null)) return;
         if (pinned) {
             if (store.current().injectionSnapshot?.value !== publishedMemoryValue) updateInjection('chat changed');
             ui?.queueMessageRender();
@@ -628,19 +674,18 @@ function clearPendingMessageEdits() {
     promptPinned = false;
 }
 
-function reconcileQueuedMessageEdit(key, { beforeGeneration = false } = {}) {
-    const { id, chatId, index, message } = pendingMessageEdits.get(key);
+function reconcileQueuedMessageEdit(key) {
+    const { chatId, index, message } = pendingMessageEdits.get(key);
     pendingMessageEdits.delete(key);
-    if (beforeGeneration) cancelScheduled(id);
     if (memoryChatId() !== chatId) return;
     const currentIndex = chat[index] === message ? index : message ? chat.indexOf(message) : -1;
     if (currentIndex < 0) return;
-    if (beforeGeneration || isGenerating() || refreshingChat) {
+    if (isGenerating() || promptPinned || refreshingChat) {
         pendingMessageChanges.add(currentIndex);
         queueReplyCheck(400);
-        if (!beforeGeneration) return;
+        return;
     }
-    reconcileMessageSummary(currentIndex, { autoSummarize: !beforeGeneration });
+    reconcileMessageSummary(currentIndex);
 }
 
 function queueMessageEdit(messageIndex) {
@@ -649,7 +694,7 @@ function queueMessageEdit(messageIndex) {
     const key = JSON.stringify([chatId, index]);
     const pending = pendingMessageEdits.get(key);
     if (pending) cancelScheduled(pending.id);
-    if (isGenerating() || refreshingChat) {
+    if (isGenerating() || promptPinned || refreshingChat) {
         pendingMessageEdits.delete(key);
         pendingMessageChanges.add(index);
         queueReplyCheck(400);
@@ -663,13 +708,19 @@ function queueMessageEdit(messageIndex) {
 
 function bindEvents() {
     bindEvent(event_types.GENERATION_STOPPED, () => { diagnostics.clearPending(); queueReplyCheck(); });
-    bindEvent(event_types.GENERATION_STARTED, () => { diagnostics.clearPending(); characterReferences.reset(memoryChatId()); });
+    bindEvent(event_types.GENERATION_STARTED, type => {
+        diagnostics.clearPending();
+        characterReferences.reset(memoryChatId());
+        if (settings?.enabled && MAIN_GENERATION_TYPES.has(type)) {
+            promptPinned = true;
+            queueReplyCheck(400);
+        }
+        if (!event_types.CHAT_COMPLETION_SETTINGS_READY) cacheDebugSnapshot();
+    });
     if (event_types.CHAT_COMPLETION_SETTINGS_READY) {
         bindEvent(event_types.CHAT_COMPLETION_SETTINGS_READY, data => {
             try { cacheDebugSnapshot(data); } catch { /* The settings event must continue to other listeners. */ }
         });
-    } else {
-        bindEvent(event_types.GENERATION_STARTED, () => cacheDebugSnapshot());
     }
     bindEvent(event_types.GENERATION_ENDED, () => {
         diagnostics.clearPending();
@@ -684,6 +735,7 @@ function bindEvents() {
             injectionPublisher.publish(''); publishedMemoryValue = '';
         }
         backgroundTasks?.stopIfOpened();
+        backgroundTasks?.resumeIfIdle();
         diagnostics.clearPending();
         cacheDebugState = {};
         ui?.setCacheDebug(cacheDebugState);

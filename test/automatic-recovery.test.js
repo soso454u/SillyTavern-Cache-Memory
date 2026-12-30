@@ -585,3 +585,73 @@ for (const error of [{ code: 'REQUEST_TIMEOUT' }, { status: 429 }, { status: 503
     assert.equal(f.summarizer.automaticBackfill, null);
     assert.equal(f.summarizer.pendingSummaries.size, 0);
 });
+
+test('two cooling ranges do not block an appended reply or repeat either failed call', async () => {
+    const f = fixture(5), complete = f.summarizer.apiClient.complete;
+    let bad = 0;
+    f.summarizer.apiClient.complete = async request => {
+        if (/^\[SUMMARY_SOURCE\]\n合成正文[13](?:\n|$)/.test(request.userContent)) {
+            bad++;
+            throw Object.assign(new Error('empty'), { code: 'EMPTY_RESPONSE' });
+        }
+        return complete(request);
+    };
+    await f.summarizer.resumeAutomaticBackfill();
+    assert.equal(bad, 8);
+    f.chat.push({ mes: '第六层', gen_started: 'g6' });
+    await f.summarizer.resumeAutomaticBackfill({ preferredIndex: 5 });
+    assert.equal(bad, 8);
+    f.summarizer.invalidateContext({ sameChat: true, fromFloor: 6 });
+    f.store.discardTimelineFrom(6);
+    f.chat[5].mes = '切换后的第六层';
+    await f.summarizer.resumeAutomaticBackfill({ preferredIndex: 5 });
+    assert.equal(bad, 8);
+    assert.equal(f.store.current().checkpoints.length, 0);
+    assert.equal(f.store.getSummaryForEntry(getAssistantMessages(f.chat).at(-1)).status, 'frozen');
+});
+
+test('manual stop survives a same-chat timeline retirement', async () => {
+    const f = fixture(2);
+    f.summarizer.pauseAutomaticBackfill();
+    f.summarizer.invalidateContext({ sameChat: true });
+    f.summarizer.requestInjectionBackfill(1);
+    await f.summarizer.resumeAutomaticBackfill();
+    assert.deepEqual(f.calls, []);
+});
+
+test('changed prior narrative invalidates an in-flight summary even without active state tracking', async () => {
+    const f = fixture(2);
+    f.seedSummaries();
+    const [first, last] = getAssistantMessages(f.chat);
+    delete f.store.current().summaries[last.messageId];
+    f.settings.activeStateEnabled = f.settings.continuityEnabled = false;
+    f.summarizer.apiClient.complete = async () => {
+        f.store.getSummary(first.messageId).event = '手动更正过的前序剧情';
+        return { content: summary };
+    };
+    await assert.rejects(f.summarizer.summarizeMessage(last.messageId), { code: 'SOURCE_CHANGED' });
+    assert.equal(f.store.getSummary(last.messageId), null);
+});
+
+test('browser yields before the initial gap scan and rechecks a newly started foreground turn', async t => {
+    const f = fixture(2);
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    t.after(() => {
+        if (previous) Object.defineProperty(globalThis, 'document', previous);
+        else delete globalThis.document;
+    });
+    globalThis.document = {};
+    let busy = false;
+    f.summarizer.canStartAutomatic = () => !busy;
+    const scan = t.mock.method(f.summarizer, 'getMissingMemoryPlan');
+    const task = f.summarizer.resumeAutomaticBackfill();
+    await Promise.resolve();
+    busy = true;
+    await task;
+    assert.equal(scan.mock.callCount(), 0);
+    assert.deepEqual(f.calls, []);
+    busy = false;
+    await f.summarizer.resumeAutomaticBackfill({ preferredIndex: 1 });
+    assert.equal(f.calls.length, 2);
+    assert.match(f.calls[0].request.userContent, /合成正文2/);
+});

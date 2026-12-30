@@ -489,7 +489,7 @@ test('a new floor is queued once while an earlier automatic gap is still waiting
     f.hold.resolve();
     await f.summarizer.waitForAutomaticBackfill();
     assert.equal(f.remote.summaries[getAssistantMessages(f.chat).at(-1).messageId]?.status, 'frozen');
-    assert.deepEqual(f.calls, ['Summary', 'CP', 'Long', 'Summary']);
+    assert.deepEqual(f.calls, ['Summary', 'Summary', 'CP', 'Long']);
 });
 
 test('an idle check for a streaming reply is cancelled when leaving the chat', async t => {
@@ -650,4 +650,94 @@ test('hidden/offline gaps resume after verification, disabling cancels the memor
     assert.equal(f.summarizer.automaticBackfill, null);
     assert.equal(f.summarizer.pendingSummaries.size, 0);
     assert.equal(Object.keys(f.remote.summaries).length, 4);
+});
+
+test('120s memory request and 1500 gaps never put a scan, save or model call in the synchronous interceptor', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const f = await runtimeFixture(t, { blocked: true, generating: false });
+    f.updateSettings({ autoSummarize: true });
+    const pending = f.summarizer.resumeAutomaticBackfill();
+    await settle();
+    assert.deepEqual(f.calls, ['Summary']);
+    setTimeout(f.hold.resolve, 120000);
+    f.setGenerating(true);
+    for (let i = 0; i < 1500; i++) f.chat.push({ mes: '未总结正文' + i, gen_started: 'gap' + i });
+    const scan = t.mock.method(f.summarizer, 'getMissingMemoryPlan');
+    const save = t.mock.method(f.persistence, 'enqueue');
+    const project = t.mock.method(f.store, 'effectiveStore');
+    for (const type of ['normal', 'swipe', 'regenerate', 'continue']) {
+        f.handlers.get('started')(type);
+        const prompt = clone(f.chat);
+        assert.equal(f.historyInterceptor(prompt, 8000, assert.fail, type), undefined);
+        assert.deepEqual(prompt, f.chat.slice(-3));
+        t.mock.timers.tick(29999);
+    }
+    assert.equal(scan.mock.callCount(), 0);
+    assert.equal(save.mock.callCount(), 0);
+    assert.equal(project.mock.callCount(), 1);
+    assert.deepEqual(f.calls, ['Summary']);
+    t.mock.timers.tick(4);
+    await pending;
+    assert.deepEqual(f.calls, ['Summary']);
+    assert.ok(f.remote.summaries[getAssistantMessages(f.chat)[1].messageId]);
+});
+
+test('a swipe during a stalled save retires the invisible candidate as well as the published suffix', async t => {
+    const f = await runtimeFixture(t, { generating: false });
+    const hold = gate(), start = gate(), save = f.context.saveMetadata;
+    f.context.saveMetadata = async () => { start.resolve(); await hold.promise; await save(); };
+    f.updateSettings({ autoSummarize: true });
+    const task = f.summarizer.resumeAutomaticBackfill();
+    await start.promise;
+    const old = getAssistantMessages(f.chat)[1];
+    Object.assign(f.chat[1], { mes: '完全不同的备选', swipe_id: 1, gen_started: 'new' });
+    f.handlers.get('swiped')(1);
+    f.setGenerating(true);
+    f.historyInterceptor(clone(f.chat), 8000, assert.fail, 'swipe');
+    hold.resolve();
+    await task;
+    await f.persistence.flush();
+    assert.equal(f.remote.summaries[old.messageId], undefined);
+    assert.equal(f.store.getSummary(old.messageId), null);
+    assert.doesNotMatch(f.publications.at(-1), /信使确认明天送信/);
+});
+
+test('sparse TT history clears stale publication and still caps Rolling without starting repair', async t => {
+    const f = await runtimeFixture(t);
+    const prompt = clone(f.chat.slice(1));
+    f.chat[0] = null;
+    f.historyInterceptor(prompt, 8000, assert.fail, 'normal');
+    assert.deepEqual(prompt, f.chat.slice(-3));
+    assert.equal(f.publications.at(-1), '');
+    assert.deepEqual(f.calls, []);
+});
+
+test('a memory timeout during a new prompt never aborts the host or restarts on native stop', async t => {
+    const f = await runtimeFixture(t, { generating: false });
+    f.updateSettings({ autoSummarize: true });
+    let sends = 0;
+    f.summarizer.apiClient.complete = async () => {
+        sends++;
+        await f.hold.promise;
+        throw Object.assign(new Error('timeout'), { code: 'REQUEST_TIMEOUT' });
+    };
+    const task = f.summarizer.resumeAutomaticBackfill();
+    await settle();
+    f.setGenerating(true);
+    f.handlers.get('started')('normal');
+    const prompt = clone(f.chat);
+    assert.equal(f.historyInterceptor(prompt, 8000, assert.fail, 'normal'), undefined);
+    assert.deepEqual(prompt, f.chat.slice(-3));
+    f.hold.resolve();
+    await task;
+    f.handlers.get('stopped')();
+    await idle(f);
+    assert.equal(sends, 1);
+    assert.equal(f.summarizer.recovery.attempts, 1);
+    assert.equal(f.store.getSummaryForEntry(getAssistantMessages(f.chat)[1]).status, 'failed');
+    assert.deepEqual(f.summarizer.getMissingMemoryPlan().summaries.map(row => row.floor), [2]);
+    const next = clone(f.chat);
+    f.historyInterceptor(next, 8000, assert.fail, 'continue');
+    assert.deepEqual(next, f.chat.slice(-3));
+    assert.doesNotMatch(f.publications.at(-1), /生成失败|timeout/);
 });

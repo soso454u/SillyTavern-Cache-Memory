@@ -511,3 +511,18 @@ test('partial SSE with no completion marker and an insufficient quota response n
     await assert.rejects(client.complete({ userContent: 'synthetic' }), { category: 'quota_error' });
     assert.equal(client.activeControllers.size, 0);
 });
+
+test('automatic transport fallback rechecks foreground priority before a second send', async t => {
+    const { client, root } = fixture(t);
+    let sends = 0;
+    root.fetch = async () => {
+        sends++;
+        return new Response('{"error":{"status":400,"message":"stream is not supported by this endpoint"}}', {
+            headers: { 'Content-Type': 'application/json' },
+        });
+    };
+    await assert.rejects(client.complete({ userContent: 'body', beforeSend() {
+        if (sends) throw Object.assign(new Error('等待正文空闲'), { code: 'REQUEST_ABORTED' });
+    } }), { code: 'REQUEST_ABORTED' });
+    assert.equal(sends, 1);
+});
